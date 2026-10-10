@@ -435,7 +435,9 @@ impl<W: BandWord> Adapter for Ribbon<W> {
             seed_bytes: 88,
             map_bytes: 0,
             aux_bytes: 0,
-            basis: PlanBasis::Model,
+            // The built rho comes from a placement fit (it can grow by a retry step), so the plan is a
+            // fitted number within a few percent, not an exact formula.
+            basis: PlanBasis::Fitted,
             window: Some(Window {
                 segments,
                 tau: 1,

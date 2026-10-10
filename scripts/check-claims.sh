@@ -39,7 +39,7 @@ for label in $labels; do
   n=$((n + 1))
   [ "$label" = "app:proofs" ] && continue
   page="docs/math/$(printf '%s' "$label" | tr ':' '-').md"
-  tfile="$(printf '%s' "$label" | tr ':' '_').rs"
+  tfile="$(printf '%s' "$label" | tr ':-' '__').rs"
   [ -f "$page" ] || bad "$label: missing page $page"
   if ! ls crates/*/*/tests/"$tfile" >/dev/null 2>&1; then
     bad "$label: missing test file crates/*/*/tests/$tfile"

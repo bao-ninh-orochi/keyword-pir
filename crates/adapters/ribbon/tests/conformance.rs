@@ -1,0 +1,90 @@
+//! The testkit conformance macros on the real Ribbon types (D86: this crate owns them).
+//!
+//! - `Ribbon<u128>` (and `Ribbon<u64>`): `Adapter`, `Windowed` (W1, W2), `UnitWindowed` (U1) and
+//!   `SumDecode` (S1, S2) with the M1 twin `mergeable = false`: the coefficients are key dependent,
+//!   so the plain Ribbon is not `Mergeable` (D26).
+//! - `RibbonLanes<u128>` (and `<u32>`): the lane laws T1 to T4.
+//! - `LanePlacement<RibbonLanes<u128>>` under AnyLane and HashLane: the linear-adapter laws L1 to L3.
+//!
+//! Tiny-profile configurations use `small_f = 8` (D84 (1)).
+use keyword_pir_compose::LanePlacement;
+use keyword_pir_core::lane::RhoPolicy;
+use keyword_pir_ribbon::lane::Lane;
+use keyword_pir_ribbon::{Ribbon, RibbonLanes};
+use keyword_pir_testkit::*;
+
+fn r128(f: u32) -> Ribbon<u128> {
+    Ribbon::<u128>::new(f).unwrap()
+}
+fn r64(f: u32) -> Ribbon<u64> {
+    Ribbon::<u64>::new(f).unwrap()
+}
+
+adapter_conformance!(ribbon128, r128(64), small_f = r128(8));
+windowed_conformance!(ribbon128_windowed, r128(64), sum_decode = true);
+unit_windowed_conformance!(ribbon128_unit, r128(64));
+sum_decode_conformance!(
+    ribbon128_sum,
+    r128(64),
+    small_f = r128(8),
+    mergeable = false
+);
+
+adapter_conformance!(ribbon64, r64(64), small_f = r64(8));
+windowed_conformance!(ribbon64_windowed, r64(64), sum_decode = true);
+unit_windowed_conformance!(ribbon64_unit, r64(64));
+sum_decode_conformance!(ribbon64_sum, r64(64), small_f = r64(8), mergeable = false);
+
+lane_structure_conformance!(
+    lanes128,
+    RibbonLanes::<u128>::new(),
+    digest = |l: &Lane<u128>| format!("{l:?}").into_bytes()
+);
+lane_structure_conformance!(
+    lanes32,
+    RibbonLanes::<u32>::new(),
+    digest = |l: &Lane<u32>| format!("{l:?}").into_bytes()
+);
+
+type Lp = LanePlacement<RibbonLanes<u128>>;
+
+fn any(f: u32) -> Lp {
+    LanePlacement::any_lane(
+        RibbonLanes::<u128>::new(),
+        4,
+        0,
+        RhoPolicy::FitSquare { fill: 0.9 },
+    )
+    .unwrap()
+    .with_fingerprint_bits(f)
+    .unwrap()
+}
+fn hash(f: u32) -> Lp {
+    LanePlacement::hash_lane(
+        RibbonLanes::<u128>::new(),
+        4,
+        RhoPolicy::TargetLoadNoBump {
+            load: 0.6,
+            step: 0.1,
+            max_retries: 30,
+        },
+    )
+    .unwrap()
+    .with_fingerprint_bits(f)
+    .unwrap()
+}
+
+linear_adapter_conformance!(
+    lane_any,
+    any(64),
+    small_f = any(8),
+    mismatch = hash(64),
+    plan_tolerance = 0.9
+);
+linear_adapter_conformance!(
+    lane_hash,
+    hash(64),
+    small_f = hash(8),
+    mismatch = any(64),
+    plan_tolerance = 0.9
+);
