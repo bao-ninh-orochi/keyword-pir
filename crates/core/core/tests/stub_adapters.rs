@@ -419,19 +419,20 @@ fn placer_any_lane_hash_lane_and_single() {
         Offer::Unplaced { .. }
     ));
     assert_eq!((s.stats().placed, s.stats().unplaced), (1, 1));
-    // HashLane: one attempt at lane_hash % lanes
+    // HashLane: one attempt at the public lane (a value >= lanes is an error)
     let mut h = Placer::new(&Toy, PlacementPolicy::HashLane { lanes: 2 }, rho, 8).unwrap();
     assert!(matches!(
-        h.offer(&Toy, &0, 0, 5).unwrap(),
+        h.offer(&Toy, &0, 0, 1).unwrap(),
         Offer::Placed { lane: 1, .. }
     ));
     assert!(matches!(
-        h.offer(&Toy, &0, 1, 5).unwrap(),
+        h.offer(&Toy, &0, 1, 1).unwrap(),
         Offer::Unplaced { walks: 1, .. }
     ));
     // errors: rho below beta, more lanes than allowed
     assert!(Placer::new(&Toy, PlacementPolicy::Single, 1, 8).is_err());
     assert!(Placer::new(&Toy, PlacementPolicy::HashLane { lanes: 9 }, rho, 8).is_err());
+    assert!(h.offer(&Toy, &0, 2, 2).is_err());
 }
 
 #[test]
