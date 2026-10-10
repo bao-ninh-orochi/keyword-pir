@@ -1,0 +1,213 @@
+//! The keyword-level erased object (`07` section 2.3): [`ErasedKeywordPir`] and [`Erase`], which wraps any typed
+//! [`KeywordPir`] so that dispatcher arms and `assemble` yield the same object type.
+//!
+//! The dyn path costs a few boxes per message. It is for exploration, tests and the matrix test, never for
+//! contract timing (D34).
+use crate::pir::{ClientBox, ServerBox, StateBox, client_mut, server_ref, take_box};
+use crate::wire::{DynPublic, Msg, bind_as};
+use keyword_pir_core::rand_core::CryptoRng;
+use keyword_pir_core::{
+    Bounds, BuildCtx, ConstructionKind, CostReport, KeywordPir, KeywordPlan, KvSource, Result,
+    SetupReport, StoreShape, Wire,
+};
+use std::any::Any;
+
+/// What an erased keyword setup returns.
+pub struct ErasedKeywordSetup {
+    /// `pp`, bound.
+    pub public: DynPublic,
+    /// `cpriv`.
+    pub client: ClientBox,
+    /// `DB~` and the adapter's server data.
+    pub server: ServerBox,
+    /// All phase records plus the adapter's counters.
+    pub report: SetupReport,
+}
+
+/// A JSON-serialisable description of how a key travels through a construction (probes, partitions, lanes,
+/// query-vector support). The server view is shown only on request.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TraceTree {
+    /// Node label.
+    pub node: String,
+    /// Named facts.
+    pub fields: Vec<(String, String)>,
+    /// Sub-nodes.
+    pub children: Vec<TraceTree>,
+}
+
+impl TraceTree {
+    /// A leaf with no facts.
+    pub fn new(node: impl Into<String>) -> Self {
+        TraceTree {
+            node: node.into(),
+            fields: Vec::new(),
+            children: Vec::new(),
+        }
+    }
+
+    /// Add a fact.
+    #[must_use]
+    pub fn field(mut self, name: impl Into<String>, value: impl ToString) -> Self {
+        self.fields.push((name.into(), value.to_string()));
+        self
+    }
+
+    /// Add a child.
+    #[must_use]
+    pub fn child(mut self, c: TraceTree) -> Self {
+        self.children.push(c);
+        self
+    }
+}
+
+/// Object-safe keyword PIR.
+pub trait ErasedKeywordPir: Send + Sync {
+    /// [`KeywordPir::name`].
+    fn name(&self) -> String;
+    /// [`KeywordPir::kind`].
+    fn kind(&self) -> ConstructionKind;
+    /// [`KeywordPir::plan`].
+    fn plan(&self, store: &StoreShape) -> Result<KeywordPlan>;
+    /// [`KeywordPir::setup`].
+    fn setup(
+        &self,
+        kv: &dyn KvSource,
+        ctx: &mut BuildCtx,
+        rng: &mut dyn CryptoRng,
+    ) -> Result<ErasedKeywordSetup>;
+    /// [`KeywordPir::client_init`].
+    fn client_init(&self, pp: &DynPublic) -> Result<ClientBox>;
+    /// [`KeywordPir::query`].
+    fn query(
+        &self,
+        pp: &DynPublic,
+        cp: &mut ClientBox,
+        key: &[u8],
+        rng: &mut dyn CryptoRng,
+    ) -> Result<(Msg, StateBox)>;
+    /// [`KeywordPir::answer`].
+    fn answer(&self, pp: &DynPublic, db: &(dyn Any + Send + Sync), q: &Msg) -> Result<Msg>;
+    /// [`KeywordPir::recover`].
+    fn recover(
+        &self,
+        pp: &DynPublic,
+        cp: &mut ClientBox,
+        st: StateBox,
+        a: &Msg,
+    ) -> Result<Option<Vec<u8>>>;
+    /// [`KeywordPir::bounds`].
+    fn bounds(&self, pp: &DynPublic) -> Result<Bounds>;
+    /// [`KeywordPir::cost`].
+    fn cost(&self, pp: &DynPublic) -> Result<CostReport>;
+    /// Decode the inner encoding of a `Public`, validate it (its bounds must be computable) and cache it.
+    fn bind_public(&self, bytes: &[u8]) -> Result<DynPublic>;
+    /// Describe how `key` travels; `db` (the server view) is shown only when given.
+    fn trace(
+        &self,
+        pp: &DynPublic,
+        db: Option<&(dyn Any + Send + Sync)>,
+        key: &[u8],
+    ) -> Result<TraceTree>;
+}
+
+/// Erases any typed [`KeywordPir`].
+pub struct Erase<K>(pub K);
+
+impl<K: KeywordPir + Send + Sync + 'static> ErasedKeywordPir for Erase<K> {
+    fn name(&self) -> String {
+        self.0.name()
+    }
+    fn kind(&self) -> ConstructionKind {
+        self.0.kind()
+    }
+    fn plan(&self, store: &StoreShape) -> Result<KeywordPlan> {
+        self.0.plan(store)
+    }
+    fn setup(
+        &self,
+        kv: &dyn KvSource,
+        ctx: &mut BuildCtx,
+        rng: &mut dyn CryptoRng,
+    ) -> Result<ErasedKeywordSetup> {
+        let s = self.0.setup(kv, ctx, rng)?;
+        Ok(ErasedKeywordSetup {
+            public: DynPublic::bound(s.public),
+            client: Box::new(s.client),
+            server: Box::new(s.server),
+            report: s.report,
+        })
+    }
+    fn client_init(&self, pp: &DynPublic) -> Result<ClientBox> {
+        Ok(Box::new(self.0.client_init(pp.borrow::<K::Public>()?)?))
+    }
+    fn query(
+        &self,
+        pp: &DynPublic,
+        cp: &mut ClientBox,
+        key: &[u8],
+        rng: &mut dyn CryptoRng,
+    ) -> Result<(Msg, StateBox)> {
+        let (q, st) = self.0.query(
+            pp.borrow::<K::Public>()?,
+            client_mut::<K::ClientPriv>(cp)?,
+            key,
+            rng,
+        )?;
+        Ok((Msg::typed(q), Box::new(st)))
+    }
+    fn answer(&self, pp: &DynPublic, db: &(dyn Any + Send + Sync), q: &Msg) -> Result<Msg> {
+        let q = q.decoded::<K::Query>()?;
+        Ok(Msg::typed(self.0.answer(
+            pp.borrow::<K::Public>()?,
+            server_ref::<K::ServerDb>(db)?,
+            &q,
+        )?))
+    }
+    fn recover(
+        &self,
+        pp: &DynPublic,
+        cp: &mut ClientBox,
+        st: StateBox,
+        a: &Msg,
+    ) -> Result<Option<Vec<u8>>> {
+        let st = take_box::<K::QueryState>(st, "query state of another construction")?;
+        let a = a.decoded::<K::Answer>()?;
+        self.0.recover(
+            pp.borrow::<K::Public>()?,
+            client_mut::<K::ClientPriv>(cp)?,
+            st,
+            &a,
+        )
+    }
+    fn bounds(&self, pp: &DynPublic) -> Result<Bounds> {
+        self.0.bounds(pp.borrow::<K::Public>()?)
+    }
+    fn cost(&self, pp: &DynPublic) -> Result<CostReport> {
+        self.0.cost(pp.borrow::<K::Public>()?)
+    }
+    fn bind_public(&self, bytes: &[u8]) -> Result<DynPublic> {
+        bind_as::<K::Public>(bytes, |pp| self.0.bounds(pp).map(drop))
+    }
+    fn trace(
+        &self,
+        pp: &DynPublic,
+        db: Option<&(dyn Any + Send + Sync)>,
+        key: &[u8],
+    ) -> Result<TraceTree> {
+        let typed = pp.borrow::<K::Public>()?;
+        let b = self.0.bounds(typed)?;
+        let mut t = TraceTree::new(self.0.name())
+            .field("construction", format!("{:?}", self.0.kind()))
+            .field("theorem", b.theorem)
+            .field("probes", b.d)
+            .field("instances", b.instances)
+            .field("key_bytes", key.len())
+            .field("public_payload_bytes", Wire::payload_len(typed));
+        if let Some(db) = db {
+            server_ref::<K::ServerDb>(db)?;
+            t = t.field("server_view", "attached");
+        }
+        Ok(t)
+    }
+}
