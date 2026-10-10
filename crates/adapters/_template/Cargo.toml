@@ -1,0 +1,21 @@
+[package]
+name        = "keyword-pir-template-adapter"
+description = "TEMPLATE, NOT FOR USE: a one-probe hash-to-bins pick adapter to copy when adding a real one"
+
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+authors.workspace      = true
+repository.workspace   = true
+license.workspace      = true
+publish.workspace      = true
+
+[lints]
+workspace = true
+
+[dependencies]
+keyword-pir-core = { workspace = true }
+keyword-pir-hash = { workspace = true }
+
+[dev-dependencies]
+keyword-pir-testkit = { workspace = true }
