@@ -35,7 +35,7 @@ crates/
   dev/testkit             MockPir, toy adapters, conformance macros, statistics
   tools/{recipe,zoo,erased,registry,catalogue,cli}
   bench/bench             measurement contract, benches, report
-  facade/keyword-pir      facade crate
+  facade/keyword-pir      facade: `keyword_pir::prelude`
 recipes/                  the paper's variants as TOML
 docs/                     design, decisions, math pages, parameters, testing, bench
 scripts/                  CI checks, smoke test, paper reproduction
@@ -75,7 +75,7 @@ the claim pages and the conformance suites. Deferred, with the reason each is no
 `implement-design/14-future-extensions.md`: Spiral and Respire, client-preprocessing PIRs
 (Piano, Plinko), hintless PIRs, two-server PIRs, the shared-secret Sigma_hom, weighted queries,
 updatable and batch keyword PIR, `HashedLanes` and `HashedSlots`, a RecSplit MPHF, Python and
-WASM bindings. The facade crate re-exports nothing yet.
+WASM bindings.
 
 This is research code. It has not been audited (see `SECURITY.md`), and the security smoke tests
 are sanity checks, not proofs.

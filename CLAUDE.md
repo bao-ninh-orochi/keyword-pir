@@ -28,7 +28,7 @@ crates/compose/compose    keyword-pir-compose    compilers, the four reductions,
 crates/dev/testkit        keyword-pir-testkit    MockPir, toy adapters, conformance macros
 crates/tools/{recipe,zoo,erased,registry,catalogue,cli}
 crates/bench/bench        keyword-pir-bench      measurement contract, benches, report
-crates/facade/keyword-pir keyword-pir            facade (no prelude yet)
+crates/facade/keyword-pir keyword-pir            facade: `prelude` re-exports
 crates/{pir,adapters}/_template   keyword-pir-template-{pir,adapter}   copy-me templates, registered nowhere
 ```
 

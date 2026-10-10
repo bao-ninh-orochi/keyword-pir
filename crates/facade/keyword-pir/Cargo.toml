@@ -29,3 +29,7 @@ keyword-pir-bins = { workspace = true }
 keyword-pir-mphf = { workspace = true }
 keyword-pir-recipe = { workspace = true }
 keyword-pir-testkit = { workspace = true, optional = true }
+
+[dev-dependencies]
+# The doc test of the prelude seeds a ChaCha20 client rng.
+rand_chacha = { workspace = true }

@@ -89,7 +89,7 @@ Anything that changes decoding (codec, `d`, `beta`, window, lane rule) is stored
 | `keyword-pir-zoo` | `crates/tools/zoo` | Typed visitor dispatcher, one monomorphic arm per zoo triple. Feature `mock`. |
 | `keyword-pir-bench` | `crates/bench/bench` | Measurement contract, CSV, benches, report, expansion study, drift. Feature `mock`. |
 | `keyword-pir-erased`, `-registry`, `-catalogue`, `-cli` | `crates/tools/*` | Erased layer, registry, plugin list, command line. |
-| `keyword-pir` | `crates/facade/keyword-pir` | Facade crate; feature `testkit`. |
+| `keyword-pir` | `crates/facade/keyword-pir` | Facade: `keyword_pir::prelude` re-exports the core types and traits, the compilers and reductions, `FrodoPir`/`SimplePir`, the six adapters and the recipe parser; feature `testkit` re-exports the testkit. |
 | `keyword-pir-template-pir`, `-template-adapter` | `crates/pir/_template`, `crates/adapters/_template` | Insecure templates to copy; registered nowhere. |
 
 Normal dependency edges as built (every edge points one way):
@@ -113,7 +113,7 @@ bench    -> zoo, and the crates the zoo uses; testkit only under feature `mock`
   set; the registry holds the macros and the compatibility logic, the catalogue holds the declarations.
 - The templates depend on `core` (and `hash`) and the testkit as a dev-dependency, like any plugin.
 
-The facade crate re-exports no prelude yet; use the crates directly.
+The facade is the single dependency for users: `use keyword_pir::prelude::*;` (its doc test builds a tiny scheme end to end). Its only extra dependency is `rand_chacha`, as a dev-dependency of that doc test.
 
 ## Profiles and the measurement boundary
 
