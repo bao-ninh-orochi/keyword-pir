@@ -1,0 +1,78 @@
+//! The testkit conformance suites on both LWE flavors at toy n (n = 64, kappa = 8) and the shapes
+//! OnePerRow, Square and Lanes(4). Toy n keeps the Hoeffding bound far below 2^-30, so the
+//! "zero failures" statistics apply. The LWE index bound is rho * L (D82 (3)).
+use keyword_pir_lwe::{FrodoPir, ShapePolicy, SimplePir};
+use keyword_pir_testkit::*;
+
+index_pir_conformance!(
+    frodo_one_idx,
+    FrodoPir::tiny().with_shape(ShapePolicy::OnePerRow)
+);
+index_pir_conformance!(
+    frodo_square_idx,
+    FrodoPir::tiny().with_shape(ShapePolicy::Square)
+);
+index_pir_conformance!(
+    frodo_lanes4_idx,
+    FrodoPir::tiny().with_shape(ShapePolicy::Lanes(4))
+);
+index_pir_conformance!(
+    simple_one_idx,
+    SimplePir::tiny().with_shape(ShapePolicy::OnePerRow)
+);
+index_pir_conformance!(
+    simple_square_idx,
+    SimplePir::tiny().with_shape(ShapePolicy::Square)
+);
+index_pir_conformance!(
+    simple_lanes4_idx,
+    SimplePir::tiny().with_shape(ShapePolicy::Lanes(4))
+);
+additive_conformance!(
+    frodo_one_add,
+    FrodoPir::tiny().with_shape(ShapePolicy::OnePerRow)
+);
+additive_conformance!(
+    frodo_square_add,
+    FrodoPir::tiny().with_shape(ShapePolicy::Square)
+);
+additive_conformance!(
+    frodo_lanes4_add,
+    FrodoPir::tiny().with_shape(ShapePolicy::Lanes(4))
+);
+additive_conformance!(
+    simple_one_add,
+    SimplePir::tiny().with_shape(ShapePolicy::OnePerRow)
+);
+additive_conformance!(
+    simple_square_add,
+    SimplePir::tiny().with_shape(ShapePolicy::Square)
+);
+additive_conformance!(
+    simple_lanes4_add,
+    SimplePir::tiny().with_shape(ShapePolicy::Lanes(4))
+);
+linear_answer_conformance!(
+    frodo_one_lin,
+    FrodoPir::tiny().with_shape(ShapePolicy::OnePerRow)
+);
+linear_answer_conformance!(
+    frodo_square_lin,
+    FrodoPir::tiny().with_shape(ShapePolicy::Square)
+);
+linear_answer_conformance!(
+    frodo_lanes4_lin,
+    FrodoPir::tiny().with_shape(ShapePolicy::Lanes(4))
+);
+linear_answer_conformance!(
+    simple_one_lin,
+    SimplePir::tiny().with_shape(ShapePolicy::OnePerRow)
+);
+linear_answer_conformance!(
+    simple_square_lin,
+    SimplePir::tiny().with_shape(ShapePolicy::Square)
+);
+linear_answer_conformance!(
+    simple_lanes4_lin,
+    SimplePir::tiny().with_shape(ShapePolicy::Lanes(4))
+);
