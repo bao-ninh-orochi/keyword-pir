@@ -82,6 +82,8 @@ pub struct Observed {
     pub built_expansion: f64,
     /// Whether the arm offers an aggregation probe.
     pub has_agg: bool,
+    /// Whether `probe_shape` (adapter alone) agrees with the built cost report.
+    pub probe_matches_built: bool,
     /// Construction name.
     pub name: String,
 }
@@ -110,6 +112,14 @@ impl KeywordVisitor for EndToEnd {
         let setup = k.setup(&kv as &dyn KvSource, &mut ctx, &mut rng)?;
         let (pp, mut cpriv, db) = (setup.public, setup.client, setup.server);
         let built = k.cost(&pp)?;
+        let mut pctx = BuildCtx::new(recipe.seed.clone());
+        let probe = k.probe_shape(&kv as &dyn KvSource, &mut pctx)?;
+        let probe_matches_built = probe.n_cells == built.n_cells
+            && probe.rho == built.rho
+            && probe.lanes == built.lanes
+            && probe.w == built.w
+            && probe.map_bytes == built.client_map_bytes
+            && (probe.expansion - built.expansion).abs() < 1e-9;
         let (mut present_ok, mut absent_bot) = (0, 0);
         let (mut wq, mut wa) = (0, 0);
         let mut has_agg = false;
@@ -152,6 +162,7 @@ impl KeywordVisitor for EndToEnd {
             plan_expansion: plan.cost.expansion,
             built_expansion: built.expansion,
             has_agg,
+            probe_matches_built,
             name: k.name(),
         })
     }

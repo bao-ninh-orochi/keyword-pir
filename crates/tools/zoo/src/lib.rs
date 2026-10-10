@@ -17,6 +17,7 @@ pub mod params;
 pub mod recipes;
 
 pub use arms::{
-    ARMS, AggProbe, ArmInfo, ArmKey, BenchKeyword, KeywordVisitor, arm_key_of, dispatch, has_arm,
+    ARMS, AggProbe, ArmInfo, ArmKey, BenchKeyword, KeywordVisitor, ShapeProbe, arm_key_of,
+    dispatch, has_arm,
 };
 pub use recipes::{EMBEDDED, embedded_text, load_embedded};

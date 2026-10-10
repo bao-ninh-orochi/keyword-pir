@@ -40,6 +40,10 @@ fn check(base: &str) -> Observed {
         o.built_hint + o.built_other_public,
         "{base}: public payload = hint + PIR public + seed + map"
     );
+    assert!(
+        o.probe_matches_built,
+        "{base}: the adapter-alone probe must give the shape setup builds"
+    );
     // The plan before setup agrees on the payload columns, except where the cell width depends on the data:
     // HashBins pads every bin to its largest load, which `plan` models (D92).
     if base.starts_with("kpir-hash") {

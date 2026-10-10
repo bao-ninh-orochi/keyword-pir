@@ -14,8 +14,8 @@ use keyword_pir_compose::{
     PartiteReduction, RowShape, WholeRows,
 };
 use keyword_pir_core::{
-    Adapter, AdditivePir, Error, IndexPir, KeywordPir, LinearAdapter, LinearAnswerPir, Partite,
-    Result,
+    Adapter, AdditivePir, BuildCtx, Error, IndexPir, KeywordPir, KvSource, LinearAdapter,
+    LinearAnswerPir, Partite, PayloadCodec, PlainSpace, Result, StoreShape,
 };
 use keyword_pir_lwe::{Frodo, LwePir, LweScheme, Simple};
 use keyword_pir_mphf::{Mphf, MphfAlgo};
@@ -59,8 +59,94 @@ impl ArmInfo {
     }
 }
 
-/// A keyword PIR the bench and the end-to-end tests can drive. Blanket-like impls exist for the four reductions.
+/// The shape of a store as the adapter alone fixes it, found without a PIR (fit, place, solve, peel only): what
+/// `keyword-pir-bench pins` records and `answer` re-checks. The values are those of the built cost report.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ShapeProbe {
+    /// Cells `N` of the relaxed database (summed over parts).
+    pub n_cells: u64,
+    /// Rows `rho` of the adapter's matrix (linear adapters only).
+    pub rho: Option<u32>,
+    /// Lanes `L` of the adapter's matrix (linear adapters only).
+    pub lanes: Option<u32>,
+    /// Elements per record `w`.
+    pub w: u32,
+    /// Bytes of the part of `pp_R` that grows with the store.
+    pub map_bytes: u64,
+    /// Expansion `e = N / m`.
+    pub expansion: f64,
+}
+
+fn store_shape(kv: &dyn KvSource) -> Result<StoreShape> {
+    Ok(StoreShape {
+        m: u64::try_from(kv.len()).map_err(|_| Error::invalid("m"))?,
+        value_bytes: u32::try_from(kv.value_len()).map_err(|_| Error::invalid("value length"))?,
+    })
+}
+
+fn probe_adapter<A: Adapter>(
+    a: &A,
+    space: PlainSpace,
+    kv: &dyn KvSource,
+    ctx: &mut BuildCtx,
+) -> Result<ShapeProbe> {
+    let store = store_shape(kv)?;
+    let codec = PayloadCodec::new(a.fingerprint_bits(), store.value_bytes, space)?;
+    let mut child = ctx.child("adapter");
+    let enc = a.encode(kv, &codec, &mut child)?;
+    ctx.absorb(child, None);
+    let (geo, built) = (a.geometry(&enc.public), a.codec(&enc.public));
+    let plan = a.plan(store, &codec);
+    let slots = u64::from(geo.cell_width / built.width().max(1)).max(1);
+    let n_cells = geo.total_cells();
+    // m and N are far below 2^53: the ratio is exact to f64 precision (as in compose).
+    #[allow(clippy::cast_precision_loss)]
+    let expansion = n_cells.saturating_mul(slots) as f64 / store.m.max(1) as f64;
+    Ok(ShapeProbe {
+        n_cells,
+        rho: None,
+        lanes: None,
+        w: built.width(),
+        map_bytes: plan.map_bytes,
+        expansion,
+    })
+}
+
+fn probe_linear<L: LinearAdapter>(
+    l: &L,
+    space: PlainSpace,
+    kv: &dyn KvSource,
+    ctx: &mut BuildCtx,
+) -> Result<ShapeProbe> {
+    let store = store_shape(kv)?;
+    let codec = PayloadCodec::new(l.fingerprint_bits(), store.value_bytes, space)?;
+    let mut child = ctx.child("adapter");
+    let enc = l.encode(kv, &codec, &mut child)?;
+    ctx.absorb(child, None);
+    let (g, built) = (l.geometry(&enc.public), l.codec(&enc.public));
+    let plan = l.plan(store, &codec);
+    let n_cells = u64::from(g.rows) * u64::from(g.lanes);
+    #[allow(clippy::cast_precision_loss)]
+    let expansion = n_cells as f64 / store.m.max(1) as f64;
+    Ok(ShapeProbe {
+        n_cells,
+        rho: Some(g.rows),
+        lanes: Some(g.lanes),
+        w: built.width(),
+        map_bytes: plan.map_bytes,
+        expansion,
+    })
+}
+
+/// A keyword PIR the bench and the end-to-end tests can drive: implemented by the four reductions.
 pub trait BenchKeyword: KeywordPir {
+    /// Run the adapter alone (fit, place, solve, peel; no PIR setup) and report the shape it fixes. The adapter's
+    /// phases are appended to `ctx`.
+    ///
+    /// # Errors
+    /// Whatever the adapter's `encode` reports.
+    fn probe_shape(&self, kv: &dyn KvSource, ctx: &mut BuildCtx) -> Result<ShapeProbe>;
+
     /// Sigma_hom only: a probe that lets the bench time the aggregation alone (`agg_*` columns). `None` for the
     /// other constructions.
     fn agg_probe<'a>(
@@ -82,15 +168,33 @@ pub struct AggProbe<'a> {
     pub run: Box<dyn FnMut(Box<dyn Any + Send>) -> Result<usize> + 'a>,
 }
 
-impl<P: IndexPir, A: Adapter> BenchKeyword for GenericReduction<P, A> {}
-impl<P: IndexPir, A: Adapter + Partite> BenchKeyword for PartiteReduction<P, A> {}
-impl<P: LinearAnswerPir, A: LinearAdapter> BenchKeyword for LinearReduction<P, A> {}
+impl<P: IndexPir, A: Adapter> BenchKeyword for GenericReduction<P, A> {
+    fn probe_shape(&self, kv: &dyn KvSource, ctx: &mut BuildCtx) -> Result<ShapeProbe> {
+        probe_adapter(self.adapter(), self.pir().plain_space(), kv, ctx)
+    }
+}
+
+impl<P: IndexPir, A: Adapter + Partite> BenchKeyword for PartiteReduction<P, A> {
+    fn probe_shape(&self, kv: &dyn KvSource, ctx: &mut BuildCtx) -> Result<ShapeProbe> {
+        probe_adapter(self.adapter(), self.pir().plain_space(), kv, ctx)
+    }
+}
+
+impl<P: LinearAnswerPir, A: LinearAdapter> BenchKeyword for LinearReduction<P, A> {
+    fn probe_shape(&self, kv: &dyn KvSource, ctx: &mut BuildCtx) -> Result<ShapeProbe> {
+        probe_linear(self.adapter(), self.pir().plain_space(), kv, ctx)
+    }
+}
 
 impl<P, A> BenchKeyword for HomomorphicReduction<P, A>
 where
     P: AdditivePir,
     A: Adapter + Partite + keyword_pir_core::Mergeable,
 {
+    fn probe_shape(&self, kv: &dyn KvSource, ctx: &mut BuildCtx) -> Result<ShapeProbe> {
+        probe_adapter(self.adapter(), self.pir().plain_space(), kv, ctx)
+    }
+
     fn agg_probe<'a>(
         &'a self,
         pp: &'a Self::Public,
