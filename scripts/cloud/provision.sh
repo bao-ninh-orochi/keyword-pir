@@ -48,6 +48,8 @@
 # On a bare image run it twice, in this order: `provision.sh`, then
 # `provision.sh --verify`.
 
+# Adapted from LanePIR scripts/aws/provision-r7a.sh @ 13b6a5a (Apache-2.0).
+
 set -euo pipefail
 
 log()  { printf '[provision] %s\n' "$*" >&2; }

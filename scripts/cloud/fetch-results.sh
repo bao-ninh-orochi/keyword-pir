@@ -25,6 +25,8 @@
 #   scripts/cloud/fetch-results.sh kwpir-a us-central1-c
 #   scripts/cloud/fetch-results.sh kwpir-b us-central1-c --local-dir results/vm-b
 
+# Adapted from LanePIR scripts/aws/fetch-results.sh @ 13b6a5a (Apache-2.0).
+
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib.sh

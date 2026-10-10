@@ -26,6 +26,8 @@
 # Examples:
 #   KWPIR_ALLOW_UNWIRED=1 scripts/smoke.sh
 
+# Adapted from LanePIR scripts/smoke.sh @ 13b6a5a (Apache-2.0).
+
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib.sh

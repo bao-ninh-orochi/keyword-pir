@@ -138,6 +138,10 @@ impl std::str::FromStr for BaselineMode {
 }
 
 /// The variants each table needs (design 09 section 11: 21, 12 and 4).
+///
+/// The default is the paper's list. It mirrors what `keyword-pir-bench list`
+/// prints for the recipes tagged for each table; PR 9b adds a test that compares
+/// the two, so the recipe files stay the single source (D36).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Expected {
     /// Table II variants.

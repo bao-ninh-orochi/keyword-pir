@@ -52,6 +52,8 @@
 # KWPIR_CHALAMET_REPO_URL (scripts/lib.sh; the commits are not overridable);
 # KWPIR_BASELINES_DIR (checkout location). Runs alone: check_idle first.
 
+# Adapted from LanePIR scripts/baselines.sh @ 13b6a5a (Apache-2.0).
+
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib.sh
@@ -294,13 +296,11 @@ run_ikpir() {
       [ -n "$nb" ] && extra=(--num-buckets "$nb")
       log_file="$LOG_DIR/ikpir-a${arity}-b${bs}-vb${vb}-${be}.log"
       started=$(_utc_now)
-      set +e
+      rc=0
       run_timed_capturing_rss "$log_file" bash -c "$_CD_THEN_EXEC" bash "$dir" \
         env "IKPIR_RESULTS_BASE=$DIR/ikpir" ./scripts/bench.sh headtohead_answer \
         --arity "$arity" --bucket-size "$bs" ${extra[@]+"${extra[@]}"} \
-        --num-keys "$num_keys" --value-bits "$vb" --backend "$be"
-      rc=$?
-      set -e
+        --num-keys "$num_keys" --value-bits "$vb" --backend "$be" || rc=$?
       finished=$(_utc_now)
       script_desc="scripts/bench.sh headtohead_answer --arity $arity --bucket-size $bs${nb:+ --num-buckets $nb} --num-keys $num_keys --value-bits $vb --backend $be"
       _append_provenance_row ikpir "$KWPIR_IKPIR_REPO_URL" "$KWPIR_IKPIR_COMMIT" "$TOOLCHAIN" "$crit_ver" \
@@ -337,11 +337,9 @@ run_kpir_index() {
   local log_file started finished rc script_desc
   log_file="$LOG_DIR/kpir-index-headtohead.log"
   started=$(_utc_now)
-  set +e
+  rc=0
   run_timed_capturing_rss "$log_file" bash -c "$_CD_THEN_EXEC" bash "$dir" \
-    env "KPIR_RESULTS_BASE=$DIR/kpir" ./scripts/headtohead.sh "$m"
-  rc=$?
-  set -e
+    env "KPIR_RESULTS_BASE=$DIR/kpir" ./scripts/headtohead.sh "$m" || rc=$?
   finished=$(_utc_now)
   script_desc="scripts/headtohead.sh $m"
   _append_provenance_row kpir-index "$KWPIR_KPIR_INDEX_REPO_URL" "$KWPIR_KPIR_INDEX_COMMIT" "$TOOLCHAIN" "$crit_ver" \
@@ -389,14 +387,12 @@ run_chalamet() {
     fi
     log_file="$LOG_DIR/chalamet-answer-only-vb${vb}.log"
     started=$(_utc_now)
-    set +e
+    rc=0
     run_timed_capturing_rss "$log_file" bash -c "$_CD_THEN_EXEC" bash "$dir" \
       env "CHALAMET_NUM_KEYS=$num_keys" "CHALAMET_VALUE_BITS=$vb" "CHALAMET_LWE_DIM=1566" \
       "CHALAMET_BATCH=64" "CHALAMET_SAMPLE_SIZE=100" "CHALAMET_WARMUP_SECS=3" \
       "CHALAMET_MEASUREMENT_SECS=5" "CHALAMET_MAX_MEM_GB=64" \
-      cargo "+$PINNED_RUSTC" bench --locked --bench server_answer
-    rc=$?
-    set -e
+      cargo "+$PINNED_RUSTC" bench --locked --bench server_answer || rc=$?
     finished=$(_utc_now)
     script_desc="cargo +$PINNED_RUSTC bench --locked --bench server_answer (CHALAMET_NUM_KEYS=$num_keys CHALAMET_VALUE_BITS=$vb)"
     _copy_chalamet_results "$dir"

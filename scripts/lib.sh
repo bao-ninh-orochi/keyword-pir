@@ -14,6 +14,8 @@
 # check_rustflags, check_idle, check_clean_tree); timed-run capture and
 # run_step; machine information for scripts/machine-info.sh.
 
+# Adapted from LanePIR scripts/lib.sh @ 13b6a5a (Apache-2.0).
+
 # shellcheck disable=SC2034  # the registry variables are read by the scripts that source this file
 
 # ---------------------------------------------------------------------------
@@ -269,29 +271,25 @@ MAJOR_PAGE_FAULTS="unknown"
 run_timed_capturing_rss() {
   local log_file="$1"
   shift
-  local time_err rc os
+  local time_err rc=0 os
   time_err=$(mktemp "${TMPDIR:-/tmp}/kwpir-time.XXXXXX")
   os=$(uname -s)
+  # `|| rc=$?` keeps a failing command from tripping the caller's errexit while
+  # leaving the caller's shell options alone.
   if ! command -v /usr/bin/time >/dev/null 2>&1; then
     warn "run_timed_capturing_rss: /usr/bin/time not found -- running without RSS capture"
-    set +e
-    "$@" 2>"$time_err"
-    rc=$?
-    set -e
+    "$@" 2>"$time_err" || rc=$?
     cat "$time_err" >>"$log_file"
     rm -f "$time_err"
     PEAK_RSS_MIB="unknown"
     MAJOR_PAGE_FAULTS="unknown"
     return $rc
   fi
-  set +e
   case "$os" in
-    Darwin) /usr/bin/time -l "$@" 2>"$time_err" ;;
-    Linux)  /usr/bin/time -v "$@" 2>"$time_err" ;;
-    *)      "$@" 2>"$time_err" ;;
+    Darwin) /usr/bin/time -l "$@" 2>"$time_err" || rc=$? ;;
+    Linux)  /usr/bin/time -v "$@" 2>"$time_err" || rc=$? ;;
+    *)      "$@" 2>"$time_err" || rc=$? ;;
   esac
-  rc=$?
-  set -e
   cat "$time_err" >>"$log_file"
   # Parsed per OS: GNU time's "Minor ... page faults" line also contains the
   # substring "page faults", so one format-agnostic pattern would misfire.
@@ -394,10 +392,8 @@ run_step() {
   decompressions_before=$(vm_decompressions)
   printf '[%s] swap before: %s\n' "$id" "$swap_before" | tee -a "$log_file"
   start=$(date +%s)
-  set +e
-  run_timed_capturing_rss "$log_file" "$@"
-  rc=$?
-  set -e
+  rc=0
+  run_timed_capturing_rss "$log_file" "$@" || rc=$?
   end=$(date +%s)
   elapsed=$((end - start))
   swap_after=$(swap_usage)

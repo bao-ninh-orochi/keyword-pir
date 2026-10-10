@@ -68,6 +68,8 @@
 #   scripts/reproduce-paper.sh --only pins
 #   scripts/reproduce-paper.sh --results-dir results/run-A --resume-from table2
 
+# Adapted from LanePIR scripts/reproduce-all.sh @ 13b6a5a (Apache-2.0).
+
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib.sh

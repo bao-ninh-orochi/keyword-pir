@@ -18,6 +18,8 @@
 #   scripts/machine-info.sh
 #   scripts/machine-info.sh --markdown
 
+# Adapted from LanePIR scripts/machine-info.sh @ 13b6a5a (Apache-2.0).
+
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib.sh
