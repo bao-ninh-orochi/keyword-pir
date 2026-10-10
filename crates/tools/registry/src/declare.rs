@@ -289,7 +289,7 @@ macro_rules! declare_adapter {
         module: $m:ident, ty: $ty:ty, shape: $shape:ident,
         id: $id:expr, name: $name:expr, maturity: $mat:expr, cites: $cites:expr,
         summary: $sum:expr, notes: $notes:expr, crate_name: $cn:expr,
-        caps: [$($cap:ident),* $(,)?], flags: $flags:expr,
+        caps: [$($cap:ident),* $(,)?], flags: $flags:expr, lane_twin: $twin:expr,
         decode: $decode:expr, typical_e: $te:expr, pp_r: $pp:expr, probes: $probes:expr, tau: $tau:expr,
         params: $params:expr, build: $build:expr,
         ctor: $ctor:expr,
@@ -319,6 +319,7 @@ macro_rules! declare_adapter {
                     pp_r: $pp,
                     probes: $probes,
                     tau: $tau,
+                    lane_twin: $twin,
                     params: $params,
                     build: $build,
                 }

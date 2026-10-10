@@ -23,10 +23,20 @@ const fn int(name: &'static str, default: i64, lo: i64, hi: i64) -> ParamSpec {
     }
 }
 const ARITY: &[ParamSpec] = &[int("arity", 3, 2, 8)];
-const BETA: &[ParamSpec] = &[int("beta", 32, 1, 512)];
+const BETA: &[ParamSpec] = &[int("beta", 32, 1, 512), int("f", 64, 1, 64)];
 const EPS: &[ParamSpec] = &[int("eps", 4, 1, 64)];
 const NONE: &[ParamSpec] = &[];
-const ANYLANE: &[ParamSpec] = &[int("eta", 4, 1, 64), int("l0", 0, 0, 64)];
+const ANYLANE: &[ParamSpec] = &[
+    int("eta", 4, 1, 64),
+    int("l0", 0, 0, 64),
+    ParamSpec {
+        name: "rho",
+        ty: ParamTy::Str,
+        default: ParamDefault::Str("fit_square(0.99)"),
+        range: None,
+        doc: "rho policy",
+    },
+];
 const HASHLANE: &[ParamSpec] = &[int("lanes", 64, 1, 4096)];
 const ROWS: &[ParamSpec] = &[ParamSpec {
     name: "shape",
@@ -84,7 +94,7 @@ declare_adapter! {
     module: bff_decl, ty: ToyBff, shape: Probe,
     id: "bff", name: "ToyBff", maturity: Maturity::Reference, cites: NOCITE,
     summary: "toy binary fuse filter: windowed, key-free merge", notes: "", crate_name: TESTKIT,
-    caps: [Windowed, SumDecode, Mergeable], flags: AdapterCaps::NONE,
+    caps: [Windowed, SumDecode, Mergeable], flags: AdapterCaps::NONE, lane_twin: None,
     decode: DecodeKind::Sum,
     typical_e: ExpansionInfo { lo: 1.13, hi: 1.23, basis: "formula" },
     pp_r: PpRClass::Seeds, probes: ProbeRule::Param("arity"),
@@ -104,7 +114,7 @@ declare_adapter! {
     module: ribbon_decl, ty: ToyRibbon, shape: Probe,
     id: "ribbon", name: "ToyRibbon", maturity: Maturity::Reference, cites: NOCITE,
     summary: "toy ribbon: unit window, key-dependent coefficients", notes: "", crate_name: TESTKIT,
-    caps: [Windowed, UnitWindowed, SumDecode], flags: AdapterCaps::NONE,
+    caps: [Windowed, UnitWindowed, SumDecode], flags: AdapterCaps::NONE, lane_twin: Some("ribbon-lane"),
     decode: DecodeKind::Sum,
     typical_e: ExpansionInfo { lo: 1.03, hi: 1.10, basis: "formula" },
     pp_r: PpRClass::SeedsPlusInts, probes: ProbeRule::Param("beta"),
@@ -121,7 +131,7 @@ declare_adapter! {
     module: scf_decl, ty: ToyCuckoo, shape: Probe,
     id: "scf", name: "ToyCuckoo (plays scf)", maturity: Maturity::Reference, cites: NOCITE,
     summary: "toy cuckoo filter: partite, pick decode", notes: "", crate_name: TESTKIT,
-    caps: [Partite, PickDecode], flags: AdapterCaps::NONE,
+    caps: [Partite, PickDecode], flags: AdapterCaps::NONE, lane_twin: None,
     decode: DecodeKind::Pick,
     typical_e: ExpansionInfo { lo: 1.05, hi: 1.05, basis: "formula" },
     pp_r: PpRClass::Seeds, probes: ProbeRule::Param("arity"),
@@ -139,7 +149,7 @@ declare_adapter! {
     module: pla_decl, ty: ToyUnitPick, shape: Probe,
     id: "pla", name: "ToyUnitPick (plays pla)", maturity: Maturity::Reference, cites: NOCITE,
     summary: "toy unit-window pick adapter", notes: "", crate_name: TESTKIT,
-    caps: [Windowed, UnitWindowed, PickDecode], flags: AdapterCaps::NEEDS_MAP,
+    caps: [Windowed, UnitWindowed, PickDecode], flags: AdapterCaps::NEEDS_MAP, lane_twin: None,
     decode: DecodeKind::Pick,
     typical_e: ExpansionInfo { lo: 1.0, hi: 1.01, basis: "formula" },
     pp_r: PpRClass::Map { bits_per_key: 2.0 },
@@ -160,7 +170,7 @@ declare_adapter! {
     module: ribbon_lane_decl, ty: ToyRibbonLane, shape: LaneStructure,
     id: "ribbon-lane", name: "ToyRibbonLane", maturity: Maturity::Reference, cites: NOCITE,
     summary: "toy ribbon as a lane structure", notes: "", crate_name: TESTKIT,
-    caps: [], flags: AdapterCaps::NONE,
+    caps: [], flags: AdapterCaps::NONE, lane_twin: None,
     decode: DecodeKind::LaneSumPick,
     typical_e: ExpansionInfo { lo: 1.01, hi: 1.02, basis: "measured, 4+ lanes" },
     pp_r: PpRClass::Seeds, probes: ProbeRule::Fixed(1),
@@ -283,25 +293,37 @@ fn registry() -> Registry {
             "lanepir-f",
             Linear,
             "mock",
-            "anylane{eta=4,l0=0}(ribbon-lane{beta=128})",
+            "anylane{eta=4,l0=0}(ribbon{beta=128})",
         ),
         (
             "lanepir-s",
             Linear,
             "mock-lanes",
-            "anylane{eta=4,l0=0}(ribbon-lane{beta=128})",
+            "anylane{eta=4,l0=0}(ribbon{beta=128})",
+        ),
+        (
+            "lanepir-f-full",
+            Linear,
+            "mock",
+            "anylane{eta=4,l0=0,rho=fit_square(0.99)}(ribbon{beta=128,f=64})",
+        ),
+        (
+            "lanepir-s-full",
+            Linear,
+            "mock-lanes",
+            "anylane{eta=4,l0=0,rho=fit_square(0.99)}(ribbon{beta=128,f=64})",
         ),
         (
             "hashlane-ribbon-f",
             Linear,
             "mock",
-            "hashlane{lanes=64}(ribbon-lane{beta=128})",
+            "hashlane{lanes=64}(ribbon{beta=128})",
         ),
         (
             "hashlane-ribbon-s",
             Linear,
             "mock-lanes",
-            "hashlane{lanes=64}(ribbon-lane{beta=128})",
+            "hashlane{lanes=64}(ribbon{beta=128})",
         ),
     ] {
         r.register_zoo(recipe, k, pir, e);
@@ -335,13 +357,13 @@ fn rows() -> Vec<(&'static str, AdapterExpr)> {
             leaf("pla", "eps", 4).wrap("wholerows", ParamMap::new().with("shape", "kpir")),
         ),
         (
-            "anylane{eta=4,l0=0}(ribbon-lane{beta=128})",
-            leaf("ribbon-lane", "beta", 128)
+            "anylane{eta=4,l0=0}(ribbon{beta=128})",
+            leaf("ribbon", "beta", 128)
                 .wrap("anylane", ParamMap::new().with("eta", 4).with("l0", 0)),
         ),
         (
-            "hashlane{lanes=64}(ribbon-lane{beta=128})",
-            leaf("ribbon-lane", "beta", 128).wrap("hashlane", ParamMap::new().with("lanes", 64)),
+            "hashlane{lanes=64}(ribbon{beta=128})",
+            leaf("ribbon", "beta", 128).wrap("hashlane", ParamMap::new().with("lanes", 64)),
         ),
     ]
 }
@@ -774,4 +796,60 @@ fn layer_two_catches_under_and_over_claims() {
         ..good
     };
     assert!(compiler_agrees("interleave", &wrong_shape, i, o).is_err());
+}
+
+#[test]
+fn lane_twin_resolution_d99() {
+    let r = registry();
+    let m = 1_000_000;
+    // `ribbon` under a lane-input compiler is the lane structure; the spelling stays `ribbon{..}`
+    let full = AdapterExpr::leaf("ribbon", ParamMap::new().with("beta", 128).with("f", 64)).wrap(
+        "anylane",
+        ParamMap::new()
+            .with("eta", 4)
+            .with("l0", 0)
+            .with("rho", "fit_square(0.99)"),
+    );
+    assert_eq!(
+        full.to_string(),
+        "anylane{eta=4,l0=0,rho=fit_square(0.99)}(ribbon{beta=128,f=64})"
+    );
+    let d = r.resolve(&full, m).unwrap().unwrap();
+    assert_eq!(d.shape, AdapterShape::Linear);
+    assert_eq!(d.root, "ribbon");
+    for pir in ["mock", "mock-lanes"] {
+        let v = r.evaluate(ConstructionKind::Linear, pir, &full, m).unwrap();
+        assert_eq!(v.cell, Cell::Ok, "{pir}: {v}");
+    }
+    // written explicitly, the lane entry works too
+    let explicit =
+        leaf("ribbon-lane", "beta", 128).wrap("hashlane", ParamMap::new().with("lanes", 64));
+    assert!(
+        r.evaluate(ConstructionKind::Linear, "mock", &explicit, m)
+            .unwrap()
+            .is_valid()
+    );
+    // everywhere else `ribbon` stays the probe adapter
+    let il = leaf("ribbon", "beta", 32).wrap("interleave", ParamMap::new());
+    assert_eq!(
+        r.resolve(&il, m).unwrap().unwrap().shape,
+        AdapterShape::Probe
+    );
+    for pir in ["mock", "mock-lanes"] {
+        let v = r
+            .evaluate(ConstructionKind::Homomorphic, pir, &il, m)
+            .unwrap();
+        assert_eq!(v.code, Some(Code::MergeCoef), "{pir}");
+    }
+    // bff has no lane twin: a clear `no`
+    let bad = leaf("bff", "arity", 3).wrap("anylane", ParamMap::new());
+    let v = r
+        .evaluate(ConstructionKind::Linear, "mock", &bad, m)
+        .unwrap();
+    assert_eq!(v.cell, Cell::No);
+    assert!(
+        v.detail.contains("no lane twin") && v.detail.contains("anylane"),
+        "{}",
+        v.detail
+    );
 }

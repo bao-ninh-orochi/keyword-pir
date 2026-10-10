@@ -39,3 +39,12 @@ either). `NeedsMap` is metadata only.
 `keyword_pir_core::MISALIGNED_TEXT`), `E-TAU`, `E-SUMDECODE`, `E-SHAPE`, `E-UNSERVABLE`.
 `Registry::why_not` lists valid single-slot edits (another chain around the root, another root under the
 chain, another construction, another PIR) ranked by edit distance, then cost.
+
+## Lane twins (D99)
+
+One expression id can name two entries. `AdapterEntry::lane_twin` names the entry used when the leaf sits
+directly under a compiler whose input shape is `LaneStructure` (`anylane`, `hashlane`, `firstfit`,
+`single`): `ribbon` (probe-shaped) resolves to `ribbon-lane` there, and stays `ribbon` everywhere else.
+The canonical spelling is always `ribbon{..}`; `ribbon-lane` may be written explicitly. An adapter without
+a twin (`bff`) under such a compiler is `no E-UNSERVABLE` with the text "has no lane twin". This is data
+on the entry, not a case in the resolver.

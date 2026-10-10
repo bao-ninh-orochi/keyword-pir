@@ -244,6 +244,9 @@ pub struct AdapterEntry {
     pub probes: ProbeRule,
     /// Segment length.
     pub tau: TauRule,
+    /// The id of the entry that stands for this adapter when it sits directly under a compiler whose input is a
+    /// lane structure (`ribbon` under `anylane` is `ribbon-lane`, D99). Data, not a special case in the resolver.
+    pub lane_twin: Option<&'static str>,
     /// Parameters.
     pub params: &'static [ParamSpec],
     /// Build the erased adapter.

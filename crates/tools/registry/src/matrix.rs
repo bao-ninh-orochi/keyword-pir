@@ -269,11 +269,30 @@ impl Registry {
         expr: &AdapterExpr,
         ref_m: u64,
     ) -> Result<std::result::Result<AdapterDesc, Failure>> {
+        self.resolve_in(expr, ref_m, None)
+    }
+
+    /// `resolve`, knowing the input shape of the compiler directly above. A leaf that is not of that shape but
+    /// names a `lane_twin` resolves to the twin (D99); the canonical spelling is unchanged.
+    fn resolve_in(
+        &self,
+        expr: &AdapterExpr,
+        ref_m: u64,
+        above: Option<AdapterShape>,
+    ) -> Result<std::result::Result<AdapterDesc, Failure>> {
         let spelling = expr.to_string();
         let Some(inner) = &expr.inner else {
-            let e = self
+            let mut e = self
                 .adapter(&expr.id)
                 .ok_or_else(|| Error::invalid(format!("unknown adapter `{}`", expr.id)))?;
+            if above == Some(AdapterShape::LaneStructure) && e.shape != AdapterShape::LaneStructure
+            {
+                if let Some(twin) = e.lane_twin {
+                    e = self.adapter(twin).ok_or_else(|| {
+                        Error::invalid(format!("unknown lane twin `{twin}` of `{}`", expr.id))
+                    })?;
+                }
+            }
             let p = expr.params.resolve(e.params)?;
             return Ok(Ok(AdapterDesc {
                 spelling,
@@ -291,12 +310,19 @@ impl Registry {
             .compiler(&expr.id)
             .ok_or_else(|| Error::invalid(format!("unknown compiler `{}`", expr.id)))?;
         let p = expr.params.resolve(c.params)?;
-        let mut d = match self.resolve(inner, ref_m)? {
+        let mut d = match self.resolve_in(inner, ref_m, Some(c.sig.input))? {
             Ok(d) => d,
             Err(f) => return Ok(Err(f)),
         };
         let fail = |code: Code, d: &AdapterDesc| Ok(Err((code, detail_for(code, d))));
         if d.shape != c.sig.input {
+            if c.sig.input == AdapterShape::LaneStructure {
+                let detail = format!(
+                    "`{}` needs a lane structure; `{}` is not one and has no lane twin",
+                    expr.id, d.spelling
+                );
+                return Ok(Err((Code::Unservable, detail)));
+            }
             return fail(shape_code(c.sig.input), &d);
         }
         if let Some(name) = d.caps.first_missing(c.sig.requires) {
