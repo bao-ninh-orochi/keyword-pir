@@ -1,13 +1,15 @@
-//! `keyword-pir-bench`: one binary with the subcommands `list`, `params`, `pins`, `expand`, `appb` and `setup`.
-//! `report` and `drift` are declared and answer "not yet wired" until the report PR (9b).
+//! `keyword-pir-bench`: one binary with the subcommands `list`, `params`, `pins`, `expand`, `appb`, `setup`,
+//! `report` and `drift`.
 //!
-//! Exit codes: 0 ok, 1 error, 2 usage (clap), 3 pin drift.
+//! Exit codes: 0 ok, 1 error, 2 usage (clap), 3 pin drift, 4 `report --verify` failed, 5 `drift` FAIL,
+//! 6 the expansion gate (D70).
 
 use clap::Parser;
 use keyword_pir_bench::catalog::Catalog;
 use keyword_pir_bench::cli::{Cli, Cmd, parse_format};
 use keyword_pir_bench::error::BenchError;
 use keyword_pir_bench::pins::PinMode;
+use keyword_pir_bench::report::{self, BaselineMode, ReportOptions};
 use keyword_pir_bench::{list, run};
 
 fn main() {
@@ -114,11 +116,90 @@ fn dispatch(cli: Cli) -> Result<i32, BenchError> {
             run::setup(&args)?;
             Ok(0)
         }
-        Cmd::Report => Err(BenchError::NotWired {
-            what: "report".into(),
-        }),
-        Cmd::Drift => Err(BenchError::NotWired {
-            what: "drift".into(),
-        }),
+        Cmd::Report {
+            common,
+            table2_from,
+            table3_from,
+            out_dir,
+            baselines,
+            session,
+            verify,
+            figure_baseline,
+        } => {
+            let results = common.results();
+            let out = out_dir.unwrap_or_else(|| results.join("report"));
+            let opts = ReportOptions {
+                results_dir: results,
+                table2_from,
+                table3_from,
+                out_dir: Some(out.clone()),
+                baselines: baselines.parse::<BaselineMode>().map_err(invalid)?,
+                session,
+                verify,
+                dev: common.dev,
+                figure_baseline,
+                recipes_dir: common
+                    .recipes_dir
+                    .is_dir()
+                    .then(|| common.recipes_dir.clone()),
+                ..ReportOptions::default()
+            };
+            let report = report::run(&opts);
+            report::write(&report, &out).map_err(invalid)?;
+            for i in &report.issues {
+                eprintln!("report: {:?} {:?}: {}", i.severity, i.kind, i.message);
+            }
+            println!("report: {} files -> {}", report.files.len(), out.display());
+            let code = report.exit_code(verify);
+            if code != 0 {
+                eprintln!("keyword-pir-bench: report --verify failed (exit {code})");
+            }
+            Ok(code)
+        }
+        Cmd::Drift {
+            common,
+            table3_from,
+            out_dir,
+            session,
+        } => {
+            let results = common.results();
+            let out = out_dir.unwrap_or_else(|| results.join("report"));
+            let opts = ReportOptions {
+                results_dir: results,
+                table3_from,
+                session,
+                dev: common.dev,
+                ..ReportOptions::default()
+            };
+            let (table, errors) = report::drift_only(&opts);
+            for (f, e) in &errors {
+                eprintln!("drift: error reading {f}: {e}");
+            }
+            std::fs::create_dir_all(&out).map_err(|e| invalid(e.to_string()))?;
+            std::fs::write(out.join("drift.md"), table.to_markdown())
+                .map_err(|e| invalid(e.to_string()))?;
+            std::fs::write(out.join("drift.csv"), table.to_csv())
+                .map_err(|e| invalid(e.to_string()))?;
+            for i in &table.issues {
+                eprintln!("drift: {}", i.message);
+            }
+            println!(
+                "drift: {} comparisons -> {}",
+                table.rows.len(),
+                out.display()
+            );
+            let failed = table.failed()
+                || table
+                    .issues
+                    .iter()
+                    .any(|i| i.severity == report::Severity::Fail);
+            Ok(if failed { 5 } else { 0 })
+        }
+    }
+}
+
+fn invalid(what: impl ToString) -> BenchError {
+    BenchError::InvalidArgs {
+        what: what.to_string(),
     }
 }
