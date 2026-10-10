@@ -31,4 +31,5 @@ sha2 = { workspace = true }
 keyword-pir-testkit = { workspace = true, optional = true }
 
 [dev-dependencies]
+keyword-pir-testkit = { workspace = true }
 rand_chacha = { workspace = true }
