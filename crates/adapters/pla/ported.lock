@@ -1,1 +1,2 @@
 path,source_repo,commit,sha256,verbatim
+crates/adapters/pla/src/map.rs,KPIR-index,a448323c29a024061c070f339391bae45f759915,cd550728bce790867eec2765e779d68699a56b1278ce7af7c8d9d2de3910980a,false
