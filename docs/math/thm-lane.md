@@ -1,0 +1,52 @@
+---
+paper_label: thm:lane
+paper_number: Theorem 4
+status: statistical
+---
+
+# Theorem 4: the linear reduction Sigma_lane
+
+## Statement
+
+Let `Pi` be a linear-answer PIR (it answers `y = x . DB` on all `omega = L w` columns, Def. 7) and `R` a linear
+adapter whose `Locate(k)` is a query vector `x` and whose `Decode` reads `y` (Def. 9). Sending `x` as the PIR query
+gives one query, one answer and one run of `Answer` on `rho * L` cells; the failure probability on a present key is
+at most `delta_R + delta_lin`, with `delta_lin` the union over **all** `omega` columns, the false-positive
+probability at most `xi_R + delta_lin`, and `eps <= eps_lin` for `Q_Pi >= Q`. For any-lane Ribbon placement
+(Prop. 4), `delta_R <= (L - 1) 2^-f` and `xi_R <= L 2^-f` for the `L` lanes actually opened.
+
+## Hypotheses as traits
+
+`Pi: LinearAnswerPir`, `R: LinearAdapter` (not a subtrait of `Adapter`, P6). `OneLane<A: SumDecode>`,
+`WholeRows<A: UnitWindowed>` and `LanePlacement<S: LaneStructure>` are linear adapters; a plain `Adapter` is the
+compile-fail case CF4, an index-only PIR is CF5.
+
+## Proof sketch
+
+1. The reduction forwards `Locate(k)` to `Pi.query_vector` unchanged, so the PIR query *is* the adapter's vector.
+2. `y = x . DB` is the sum of the rows selected by `x`; every adapter decodes from `y` alone (merged cell for
+   `OneLane`, the lanes of one row for `WholeRows`, the lane holding `fp(k)` for `LanePlacement`).
+3. Placement sees bands only, never a fingerprint, so which lane holds a key is independent of `fp`; a lane that
+   does not hold the key shows `fp(k)` with probability `2^-f`, giving the two error terms.
+
+## Enforced by
+
+`LinearReduction`, `LanePlacement` (`Placer`, `fit_square`, constant-time lane walk), `OneLane`, `WholeRows`,
+`compose_bounds` (`Linear` arm, `delta_lin` of the PIR plan).
+
+## Tests
+
+- `thm_lane.rs::counted_costs_over_the_linear_adapters`: one query, one answer, one run on `rho * L` cells for
+  `OneLane`, `WholeRows` (`Kpir`, `Tight`, slack variants) and `LanePlacement` (AnyLane, HashLane, FirstFit,
+  Single, both lane structures)
+- `thm_lane.rs::the_query_is_locate_forwarded_to_query_vector`: byte for byte with the same rng
+- `thm_lane.rs::bounds_use_all_omega_columns_and_the_lanes_actually_opened`
+- `thm_lane.rs::any_lane_failure_and_false_positive_rates_respect_prop_4` (Clopper-Pearson, `f = 8`)
+- `thm_lane.rs::lane_that_holds_the_key_shows_its_fingerprint_others_at_2_pow_minus_f` (law L3)
+- `thm_lane.rs::placement_never_sees_the_fingerprint`, `a_wrong_policy_tag_in_pp_gives_none`,
+  `hash_lane_has_exactly_the_configured_lanes`, `hash_lane_failure_is_a_build_error_after_the_retries`
+
+## Known gaps
+
+`Prop. 4` is stated here on the toy Ribbon lane structure; the real Ribbon (`RibbonLanes`, `prop_anylane`) arrives
+with the Ribbon crate. `delta_lin` for LWE PIRs is the LWE crate's claim.
