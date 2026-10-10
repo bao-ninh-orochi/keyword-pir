@@ -104,8 +104,16 @@ separate disclosure (`docs/ai-disclosure.md`).
   Downcast `Box<dyn Any>` with `&mut **b`.
 - `compile_fail` tests (CF1 to CF12) need a passing control. `trybuild` stays `=1.0.119`
   and its `.stderr` files change only with the toolchain.
-- rand 0.10 names are recorded here by the PR-03 implementer after the first compile.
-  Erased RNGs are `&mut dyn CryptoRng` through `RngRef` (no `&mut dyn RngCore`, D60).
+- rand 0.10 names (rand_core 0.10.1, rand 0.10.3, rand_chacha 0.10.0; core depends on
+  `rand_core` only and re-exports it as `keyword_pir_core::rand_core`):
+  `rand_core::Rng` is the infallible base trait (over `TryRng`); `RngCore` and
+  `TryRngCore` are deprecated stubs and never appear in this repo. `CryptoRng` (over
+  `TryCryptoRng`) is the bound `R: CryptoRng + ?Sized`, and `&mut dyn CryptoRng` is
+  object safe. The extension trait is `rand::RngExt` (`random`, `random_range`,
+  `random_bool`, ...), needed only by the testkit and bench. `SeedableRng` keeps its
+  names, and `ChaCha20Rng` produces the same stream as under 0.9 (pinned in `rng.rs`),
+  so known-answer values computed under 0.9 stay valid. Erased RNGs are
+  `&mut dyn CryptoRng` through `RngRef` (no `&mut dyn RngCore`, D60).
 - Statistical-test seeds are never changed to make a test pass.
 
 ## 8. Doc-sync
