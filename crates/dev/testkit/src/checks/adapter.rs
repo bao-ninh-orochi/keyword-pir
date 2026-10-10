@@ -682,7 +682,7 @@ pub fn no_panic_lite<A: Adapter>(a: &A, k: &Knobs) -> Check {
         build(a, k, 100, k.seed_u64(PROP, 0), 1)
     );
     let pp = &b.enc.public;
-    let w = a.cell_width(&b.codec) as usize;
+    let w = a.geometry(pp).cell_width as usize;
     let d = a.probes();
     let p = u64::from(k.space().modulus());
     let mut probes = Vec::new();

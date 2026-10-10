@@ -32,26 +32,8 @@ partite_conformance!(partite, hb());
 windowed_conformance!(windowed, hb(), sum_decode = true);
 unit_windowed_conformance!(unit_windowed, hb());
 pick_decode_conformance!(pick_decode, hb(), small_f = hb_small());
-// `sum_decode` and `mergeable` build their merged cell from `cell_width(codec)`, the slot width `w`; a bin is
-// `b_max * w` wide (D92: the pre-build width is only a lower bound for data-dependent widths). Both laws are
-// checked by hand in `hashbins.rs::sum_decode_laws_on_random_bins` at the built width.
-sum_decode_conformance!(
-    sum_decode,
-    hb(),
-    small_f = hb_small(),
-    skip = [(
-        "sum_decode",
-        "merged cell length is b_max * w, not cell_width(codec)"
-    )]
-);
-mergeable_conformance!(
-    mergeable,
-    hb(),
-    skip = [(
-        "mergeable",
-        "merged cell length is b_max * w, not cell_width(codec)"
-    )]
-);
+sum_decode_conformance!(sum_decode, hb(), small_f = hb_small());
+mergeable_conformance!(mergeable, hb());
 
 // The planned answer bytes use the modelled `b_max`; the built ones the real one.
 macro_rules! combo {

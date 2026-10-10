@@ -374,7 +374,7 @@ pub fn sum_decode<A: SumDecode>(a: &A, small: Option<&A>, k: &Knobs) -> Check {
     );
     let pp = &b.enc.public;
     let mut rng = k.rng(PROP, 0);
-    let (w, d) = (a.cell_width(&b.codec) as usize, a.probes());
+    let (w, d) = (a.geometry(pp).cell_width as usize, a.probes());
     let mask = u64::from(k.space().mask());
     let mut probes = Vec::new();
     for i in 0..m.min(300) {
@@ -433,7 +433,7 @@ pub fn sum_decode<A: SumDecode>(a: &A, small: Option<&A>, k: &Knobs) -> Check {
         build(s, k, 50, k.seed_u64(PROP, 1), 1)
     );
     let n = k.absent_keys();
-    let (ws, ds) = (s.cell_width(&bs.codec) as usize, s.probes());
+    let (ws, ds) = (s.geometry(&bs.enc.public).cell_width as usize, s.probes());
     let mut hits = 0u64;
     let key = SyntheticKv::key(0);
     for _ in 0..n {
@@ -449,7 +449,9 @@ pub fn sum_decode<A: SumDecode>(a: &A, small: Option<&A>, k: &Knobs) -> Check {
             hits += 1;
         }
     }
-    let claim = (-f64::from(s.fingerprint_bits())).exp2();
+    // Random cells pass if any of the cell's slots carries a matching fingerprint, so a bucket adapter's rate is
+    // `b_max 2^-f`, not `2^-f`: the claim is the adapter's own `xi_R` (as in A4), which equals `2^-f` for one slot.
+    let claim = s.bounds(&bs.enc.public).log2_xi.log2().exp2();
     claim_not_refuted("sum_decode_garbage_rate", hits, n, claim)
         .map_err(|e| k.stamp(FailureKind::SumDecode, PROP, 1, e))?;
     PASS
@@ -518,7 +520,7 @@ pub fn mergeable<A: Mergeable>(a: &A, k: &Knobs) -> Check {
         let Some(cells) = cells_of(&b.enc.db, &probes) else {
             continue;
         };
-        let w = a.cell_width(&b.codec) as usize;
+        let w = a.geometry(pp).cell_width as usize;
         let (mut m1, mut m2) = (vec![0u16; w], vec![0u16; w]);
         a.merge(pp, &cells, &mut m1);
         a.merge(pp, &cells, &mut m2);
