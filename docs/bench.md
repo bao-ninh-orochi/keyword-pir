@@ -30,7 +30,8 @@ The binary `keyword-pir-bench` has the subcommands below. Exit codes: 0 ok, 1 er
 | `expand` | `expansion.csv`: smallest rho placing every key, lanes {1,2,4,8,16,33,66,128}, any-lane and hash-lane, `single` only at L = 1 (D70); `--dev`: m = 16384, lanes 1,4,16, seeds 1..2 |
 | `appb` | `appb.csv`: keys whose BFF probes share a lane of a row-major layout (`--lanes 69 --seeds 1..3`); `--dev`: m = 20000, lanes 7 |
 | `setup` | as the `setup` bench target |
-| `report`, `drift` | declared, answer "not yet wired" until the report PR (9b) |
+| `report` | the report generator: `tables.tex`, `summary.md`, `est-map.md`, `setup.tex`, the figure data and the drift table from the CSVs; `--verify` exits 4 on a contract violation, a missing row, pin drift or a failed gate, 6 on the expansion gate alone |
+| `drift` | drift of the native Table III rows against the authors' code; exit 5 on FAIL |
 
 Scale flags (all subcommands that run a recipe): `--dev` is `m = 8192` with 32-byte values; `--m` and `--value-bytes`
 override either. A rescaled run has `table = dev` and `dev = 1`, and its pins live in the results-directory cache.

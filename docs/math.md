@@ -1,9 +1,9 @@
 # Claim index
 
 One row per claim of the paper that has a claim-named test. `scripts/check-claims.sh` checks that every row has a
-page `docs/math/<label with ':' as '-'>.md` and a test file `crates/*/*/tests/<label with ':' as '_'>.rs`, and that
-the `paper_label` of every page is in this index. The number is front matter only (D71); renumbering the paper
-changes no file name.
+page `docs/math/<label with ':' as '-'>.md` and a test file `crates/*/*/tests/<label with ':' and '-' as '_'>.rs`
+(D95: `cor:bff-merge` gives `cor_bff_merge.rs` and `cor-bff-merge.md`), and that the `paper_label` of every page is
+in this index. The number is front matter only (D71); renumbering the paper changes no file name.
 
 | Label | Paper number | Status | Test | Page |
 |---|---|---|---|---|
@@ -22,3 +22,12 @@ changes no file name.
 | `prop:frodo-hom` | Proposition 2 | statistical | `crates/pir/lwe/tests/prop_frodo_hom.rs` | [prop-frodo-hom](math/prop-frodo-hom.md) |
 | `prop:lin` | Proposition 3 | exact | `crates/pir/lwe/tests/prop_lin.rs` | [prop-lin](math/prop-lin.md) |
 | `app:pq` | Appendix (plaintext modulus) | exact | `crates/pir/lwe/tests/app_pq.rs` | [app-pq](math/app-pq.md) |
+
+## Notes
+
+- **`app:proofs` is exempt.** It is the appendix that holds the proofs of the claims above, not a claim itself, so it
+  has no row, page or test; `scripts/check-claims.sh` skips the label by name.
+- **`app:lanepir` is an alias of `cor:lanepir`** (D95). The index has no alias column, so the alias is recorded on the
+  page [cor-lanepir](math/cor-lanepir.md) only; a paper that uses either label resolves to the same page and test.
+- A claim whose status is `statistical` uses the Clopper-Pearson helpers of the testkit at alpha = 1e-6 with fixed
+  seeds (`docs/testing.md`); `exact` claims are checked exhaustively or by an identity.
