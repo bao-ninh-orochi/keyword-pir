@@ -1,0 +1,203 @@
+// PORTED-FROM: LanePIR crates/lanepir-lwe/src/scheme.rs @ 13b6a5a4cc3f17970893baf998638be9bd0509ad (Apache-2.0)
+// Changed: `rand::CryptoRng` becomes `rand_core::CryptoRng` (rand_core 0.10) in the trait, both
+// impls and their docs; the tests import `rand_core::SeedableRng`. No behavioural edit.
+
+// PORTED-FROM: IKPIR crates/ikpir-common/src/backend/frodo/params.rs @ fcfb2b5 (Apache-2.0)
+// PORTED-FROM: IKPIR crates/ikpir-common/src/backend/simple/params.rs @ fcfb2b5 (Apache-2.0)
+// Changed: `FrodoParams`/`SimpleParams`'s `DEFAULT_LWE_DIM`/`DEFAULT_SIGMA` become associated
+// constants (`LweScheme::DEFAULT_LWE_DIM`, `Simple::SIGMA`) on the two zero-sized marker types
+// `Simple`/`Frodo`, instead of fields on a runtime-constructed params value; adds
+// `DEFAULT_CENTERING` (new, not in IKPIR: Appendix C's centering split). The `FrodoConfig`/
+// `SimpleConfig` user-facing-knob split, and the runtime `seed`/`plaintext_bits` fields IKPIR's
+// `FrodoParams`/`SimpleParams` carried, are dropped: seed and shape live in this crate's
+// `PublicParams`/`Database`, not in the scheme marker.
+
+//! The `LweScheme` trait and its two instantiations, SimplePIR and
+//! FrodoPIR (paper: the two LA-PIR shapes LanePIR is built over,
+//! `03-prelim.tex` §"LWE-Based Index PIR").
+//!
+//! # Purpose
+//!
+//! `lanepir-lwe`'s engine (`pir.rs`) is written once, generic over `S:
+//! LweScheme`; this module is the two-line specialization that picks a
+//! secret/error distribution and a default `(n, centering)` per shape.
+//! Selecting the scheme at a type parameter (rather than a runtime enum)
+//! keeps the hot paths free of dynamic dispatch (workspace convention,
+//! `CLAUDE.md` "Engineering conventions").
+//!
+//! # Design / architecture
+//!
+//! - **SimplePIR** (`Simple`): uniform secret over `Z_q`, discrete
+//!   Gaussian error of width `σ = 6.4`, `n = 1275`, centered database
+//!   cells (Appendix C — the tighter tail SimplePIR's own analysis
+//!   assumes).
+//! - **FrodoPIR** (`Frodo`): ternary secret and error, `n = 1566`,
+//!   canonical database cells (Appendix C).
+//! - Both marker types are zero-sized; every behavioural difference lives
+//!   in the trait's associated constants and the two `sample_*` methods,
+//!   which forward to `sampler.rs`.
+//!
+//! # Related files
+//!
+//! `sampler.rs` (the actual sampling primitives), `params.rs`
+//! (`LweParams::for_scheme`, `Centering`), `pir.rs` (every `query`/
+//! `prepare` call site is generic over `S: LweScheme`).
+
+use crate::params::Centering;
+use crate::sampler;
+
+/// The error (and, for FrodoPIR, secret) distribution a scheme samples
+/// from.
+///
+/// # Purpose
+///
+/// The runtime counterpart of `LweScheme::ERROR`: `bounds.rs`'s tail
+/// formulas branch on it, and it is `Copy` so a caller can read
+/// `S::ERROR` once and pass it around without touching `S` again.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ErrorDist {
+    /// A discrete Gaussian of standard deviation `sigma` (SimplePIR,
+    /// `03-prelim.tex`).
+    Gaussian {
+        /// Standard deviation `σ`.
+        sigma: f64,
+    },
+    /// Uniform over `{−1, 0, +1}` (FrodoPIR).
+    Ternary,
+}
+
+/// The per-scheme specialization the LA-PIR engine (`pir.rs`) is generic
+/// over.
+///
+/// # Purpose
+///
+/// Bundles everything that differs between SimplePIR and FrodoPIR: the
+/// secret and error distributions (Lemma 1's `χ`), the default LWE
+/// dimension `n` (Appendix C), the default `Centering` (Appendix C), and
+/// a human-readable name.
+///
+/// # Constraints
+///
+/// `sample_secret`/`sample_error` must draw from a cryptographically
+/// secure source (`R: rand_core::CryptoRng`) — the query's indistinguishability
+/// (`03-prelim.tex`, Definition "Security") reduces to LWE only when the
+/// secret and error are drawn from the scheme's stated distribution using
+/// fresh, unpredictable randomness.
+pub trait LweScheme: Copy + Default + Send + Sync + core::fmt::Debug + 'static {
+    /// Human-readable scheme name (`"simple"` or `"frodo"`).
+    const NAME: &'static str;
+    /// Default LWE dimension `n` (Appendix C: `1275` for SimplePIR,
+    /// `1566` for FrodoPIR).
+    const DEFAULT_LWE_DIM: u32;
+    /// Default database cell representation (Appendix C).
+    const DEFAULT_CENTERING: Centering;
+    /// The scheme's error distribution (and, for FrodoPIR, its secret
+    /// distribution too).
+    const ERROR: ErrorDist;
+
+    /// Fill `out` with a fresh LWE secret of length `out.len()` (uniform
+    /// over `Z_q` for SimplePIR, uniform ternary for FrodoPIR).
+    fn sample_secret<R: rand_core::CryptoRng + ?Sized>(rng: &mut R, out: &mut [u32]);
+
+    /// Fill `out` with fresh LWE error terms of length `out.len()`
+    /// (discrete Gaussian for SimplePIR, uniform ternary for FrodoPIR).
+    fn sample_error<R: rand_core::CryptoRng + ?Sized>(rng: &mut R, out: &mut [u32]);
+}
+
+/// SimplePIR: uniform secret over `Z_q`, discrete-Gaussian error, `n =
+/// 1275`, centered database cells.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Simple;
+
+impl Simple {
+    /// SimplePIR's error standard deviation (`03-prelim.tex`: "χ is the
+    /// discrete Gaussian of standard deviation σ = 6.4").
+    pub const SIGMA: f64 = 6.4;
+}
+
+impl LweScheme for Simple {
+    const NAME: &'static str = "simple";
+    const DEFAULT_LWE_DIM: u32 = 1275;
+    const DEFAULT_CENTERING: Centering = Centering::Centered;
+    const ERROR: ErrorDist = ErrorDist::Gaussian {
+        sigma: Simple::SIGMA,
+    };
+
+    fn sample_secret<R: rand_core::CryptoRng + ?Sized>(rng: &mut R, out: &mut [u32]) {
+        sampler::sample_uniform_zq_into(rng, out);
+    }
+
+    fn sample_error<R: rand_core::CryptoRng + ?Sized>(rng: &mut R, out: &mut [u32]) {
+        sampler::sample_discrete_gaussian_into(rng, Self::SIGMA, out);
+    }
+}
+
+/// FrodoPIR: ternary secret and error, `n = 1566`, canonical database
+/// cells.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Frodo;
+
+impl LweScheme for Frodo {
+    const NAME: &'static str = "frodo";
+    const DEFAULT_LWE_DIM: u32 = 1566;
+    const DEFAULT_CENTERING: Centering = Centering::Canonical;
+    const ERROR: ErrorDist = ErrorDist::Ternary;
+
+    fn sample_secret<R: rand_core::CryptoRng + ?Sized>(rng: &mut R, out: &mut [u32]) {
+        sampler::sample_ternary_into(rng, out);
+    }
+
+    fn sample_error<R: rand_core::CryptoRng + ?Sized>(rng: &mut R, out: &mut [u32]) {
+        sampler::sample_ternary_into(rng, out);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! Pins the per-scheme constants (the numbers Appendix C fixes) and
+    //! that each scheme's samplers actually produce values of the
+    //! claimed distribution's support.
+
+    use super::*;
+
+    #[test]
+    fn simple_constants_match_appendix_c() {
+        assert_eq!(Simple::NAME, "simple");
+        assert_eq!(Simple::DEFAULT_LWE_DIM, 1275);
+        assert_eq!(Simple::DEFAULT_CENTERING, Centering::Centered);
+        assert_eq!(Simple::ERROR, ErrorDist::Gaussian { sigma: 6.4 });
+    }
+
+    #[test]
+    fn frodo_constants_match_appendix_c() {
+        assert_eq!(Frodo::NAME, "frodo");
+        assert_eq!(Frodo::DEFAULT_LWE_DIM, 1566);
+        assert_eq!(Frodo::DEFAULT_CENTERING, Centering::Canonical);
+        assert_eq!(Frodo::ERROR, ErrorDist::Ternary);
+    }
+
+    #[test]
+    fn frodo_sample_secret_is_ternary() {
+        use rand_core::SeedableRng;
+        let mut rng = rand_chacha::ChaCha20Rng::from_seed([7u8; 32]);
+        let mut out = vec![0u32; 512];
+        Frodo::sample_secret(&mut rng, &mut out);
+        assert!(out.iter().all(|&v| v == 0 || v == 1 || v == u32::MAX));
+        // reachability: every ternary value actually appears at this size.
+        assert!(out.contains(&0));
+        assert!(out.contains(&1));
+        assert!(out.contains(&u32::MAX));
+    }
+
+    #[test]
+    fn simple_sample_secret_is_not_trivially_ternary() {
+        use rand_core::SeedableRng;
+        let mut rng = rand_chacha::ChaCha20Rng::from_seed([7u8; 32]);
+        let mut out = vec![0u32; 64];
+        Simple::sample_secret(&mut rng, &mut out);
+        // Uniform over Z_q: overwhelmingly likely to contain a value
+        // outside {0, 1, u32::MAX} (reachability that the uniform sampler,
+        // not a ternary one, is actually wired in).
+        assert!(out.iter().any(|&v| v != 0 && v != 1 && v != u32::MAX));
+    }
+}

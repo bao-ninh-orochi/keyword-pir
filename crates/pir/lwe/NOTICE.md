@@ -1,7 +1,35 @@
 # NOTICE: keyword-pir-lwe
 
-No ported files yet.
+Files ported from other repositories (Apache-2.0, same author). Each file starts
+with a `PORTED-FROM` header listing its edits; `ported.lock` records the source
+commit and the body hash. Only `src/kernel/matvec.rs` and `src/arith.rs` are
+verbatim (D82 (1)).
 
-When a file is ported, list it here with its source repository, path and commit,
-add the `PORTED-FROM` header to the file, and add a row to `ported.lock`
-(see the root `NOTICE` and `scripts/check-ported.sh`).
+Source: LanePIR `crates/lanepir-lwe` @ 13b6a5a4cc3f17970893baf998638be9bd0509ad.
+The kernel, arithmetic, samplers, parallel fan-out and the hint loop of that crate
+were themselves ported from IKPIR `crates/ikpir-common/src/backend` @ fcfb2b5 (the
+original headers are kept below the new ones). `log2_merged_failure` and the
+canonical sub-Gaussian ternary tail follow interleaved-bff-pir `crates/ibff-frodo`
+`bounds.rs` @ 7e440a7 (D82 (2): its shared-secret `Hint::sum`, `Secret` and
+`query_with_secret` are not ported).
+
+| File | Source (`lanepir-lwe/`) | Changes |
+|---|---|---|
+| `src/kernel/matvec.rs` | `src/matvec.rs` | none (verbatim) |
+| `src/arith.rs` | `src/arith.rs` | none (verbatim) |
+| `src/scheme.rs` | `src/scheme.rs` | rand 0.10 paths (`rand_core::CryptoRng`) |
+| `src/sampler.rs` | `src/sampler.rs` | rand 0.10 renames (`Rng`, `rand_core`); env-var doc line dropped |
+| `src/parallel.rs` | `src/parallel.rs` | environment variable and `setup_threads()` deleted; threads come from `BuildCtx` |
+| `src/params.rs` | `src/params.rs` | `Limits` moves to core (`check_limit` helper); `Seed`, `LweParams`, `Shape` crate-private |
+| `src/matrix.rs` | `src/matrix.rs` | `Database::lift(CellMatrix, ..)` (one fused u16 to u32 pass); `from_zp` test-only; env-var wrappers deleted |
+| `src/engine.rs` | `src/pir.rs` | crate-private; `Zeroizing` secrets with redacted `Debug`; `sample_secret` + `public_half` split; `recover_sum`; `answer_fast` (feature `fast-kernel`) |
+| `src/bounds.rs` | `src/bounds.rs` | `Log2Prob` boundary, `u64` rows, labelled sub-Gaussian forms, merged bounds, `bound_forms`, `max_kappa`; `log2_add` dropped |
+| `src/size.rs` | `src/size.rs` | `public_bytes`, `client_resident_bytes` added |
+| `src/error.rs` | `src/error.rs` | crate-private; `From<LweError> for Error` |
+| `src/engine_tests/{lemma_1,validation,parallel_equivalence}.rs` | `tests/*.rs` | moved into the crate (the engine is crate-private); imports retargeted |
+| `tests/noise_margin.rs` | `tests/noise_margin.rs` | rand 0.10 import; four `#[ignore]` paper-scale probes |
+
+Not ported: LanePIR's `README.md` and `CLAUDE.md` (this crate has its own README).
+The golden digests in `src/engine_tests/golden.rs` come from LanePIR @ 13b6a5a and an
+independent Python recomputation (`agents/kpir/prep/s1-golden-digest/` in the
+research repository).
