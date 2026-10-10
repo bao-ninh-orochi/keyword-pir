@@ -1,0 +1,32 @@
+//! Testkit conformance of `Scf`: Adapter (A1-A9), Partite (P1), PickDecode (K1).
+use keyword_pir_scf::{Scf, SegmentRule};
+use keyword_pir_testkit::*;
+
+fn scf(arity: u32, bucket: u32, f: u32) -> Scf {
+    Scf::new(arity, bucket, f, SegmentRule::Pow2AtMostLoad(0.9)).unwrap()
+}
+
+adapter_conformance!(
+    scf4,
+    scf(4, 1, 32),
+    small_f = scf(4, 1, 8),
+    mismatch = scf(3, 1, 32)
+);
+adapter_conformance!(
+    scf3,
+    scf(3, 1, 32),
+    small_f = scf(3, 1, 8),
+    mismatch = scf(4, 1, 32)
+);
+adapter_conformance!(
+    scf4_b2,
+    scf(4, 2, 32),
+    small_f = scf(4, 2, 8),
+    mismatch = scf(4, 1, 32)
+);
+partite_conformance!(scf4_partite, scf(4, 1, 32));
+partite_conformance!(scf3_partite, scf(3, 1, 32));
+partite_conformance!(scf4_b2_partite, scf(4, 2, 32));
+pick_decode_conformance!(scf4_pick, scf(4, 1, 32), small_f = scf(4, 1, 8));
+pick_decode_conformance!(scf3_pick, scf(3, 1, 32), small_f = scf(3, 1, 8));
+pick_decode_conformance!(scf4_b2_pick, scf(4, 2, 32), small_f = scf(4, 2, 8));
