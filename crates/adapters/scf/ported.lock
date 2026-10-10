@@ -1,1 +1,3 @@
 path,source_repo,commit,sha256,verbatim
+crates/adapters/scf/src/hash.rs,RisePIR,fcfb2b540c1cfa92c2de5ec818db3aa9fc817395,528bb5957857762473c336e4cb2fb1d649f355179eaa86f3e0c51166820762c5,false
+crates/adapters/scf/src/sizing.rs,RisePIR,fcfb2b540c1cfa92c2de5ec818db3aa9fc817395,580a8626a242f89ffb28570f428d2cd4f9774a11129824ba396a31a1379a6872,false
