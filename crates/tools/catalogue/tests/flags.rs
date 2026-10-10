@@ -11,6 +11,26 @@ use keyword_pir_registry::{AdapterCaps, Maturity, check, probe_adapter_caps, pro
 use std::collections::BTreeSet;
 use std::process::Command;
 
+/// True for a manifest under `crates/adapters/` or `crates/pir/`, unless its crate directory starts with `_`.
+/// Directories named `_*` (such as `_template`) hold copyable examples and are never registered.
+fn is_plugin_path(manifest_path: &str) -> bool {
+    ["/crates/adapters/", "/crates/pir/"].iter().any(|root| {
+        manifest_path
+            .split_once(root)
+            .and_then(|(_, rest)| rest.split('/').next())
+            .is_some_and(|dir| !dir.starts_with('_'))
+    })
+}
+
+#[test]
+fn directories_starting_with_an_underscore_are_not_plugins() {
+    assert!(is_plugin_path("/r/crates/adapters/bff/Cargo.toml"));
+    assert!(is_plugin_path("/r/crates/pir/lwe/Cargo.toml"));
+    assert!(!is_plugin_path("/r/crates/adapters/_template/Cargo.toml"));
+    assert!(!is_plugin_path("/r/crates/pir/_template/Cargo.toml"));
+    assert!(!is_plugin_path("/r/crates/core/core/Cargo.toml"));
+}
+
 /// `[package.metadata.keyword-pir] plugin = true` is not on the plugin manifests (they belong to other crates), so
 /// the workspace plugins are found by place: every package under `crates/adapters/` or `crates/pir/`, and the
 /// compiler crate `keyword-pir-compose`, must be the `crate_name` of some entry.
@@ -49,10 +69,7 @@ fn catalogue_lists_every_workspace_plugin() {
     for p in packages {
         let name = p["name"].as_str().unwrap();
         let path = p["manifest_path"].as_str().unwrap().replace('\\', "/");
-        if path.contains("/crates/adapters/")
-            || path.contains("/crates/pir/")
-            || name == "keyword-pir-compose"
-        {
+        if is_plugin_path(&path) || name == "keyword-pir-compose" {
             plugins.insert(name.to_string());
         }
     }
