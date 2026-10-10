@@ -666,6 +666,7 @@ name = "keyword-pir-lwe"
 version = "0.1.0"
 dependencies = [
  "keyword-pir-core",
+ "keyword-pir-erased",
  "keyword-pir-hash",
  "keyword-pir-testkit",
  "proptest",
