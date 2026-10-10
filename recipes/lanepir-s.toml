@@ -1,0 +1,35 @@
+# LanePIR on the square shape: any-lane Ribbon, eta=4, L0=0, rho by the square fit (fit_square(0.99)); L=66 lanes at 256 B, 33 at 1 kB.
+# Paper: Table II 'LanePIR-S, Sigma_lane' (1.01 M cells, query 61.1 kB, answer 62.0 kB, hint 79.1 MB, 44.4 ms); Table III 'LanePIR-S' (e 1.009, 42.9 / 165.0 ms).
+# IDs: T2-S-LANE-*, T3-LANE-S-*, setup S-{256,1K}-*. W=235 (256 B), 918 (1 kB). Table II VM A runs @256 and @1024; Table III and setup run all.
+schema = "keyword-pir/recipe/v1"
+[recipe]
+id = "lanepir-s"
+title = "LanePIR on SimplePIR"
+construction = "linear"
+tables = ["II", "III", "setup"]
+paper = "Tables II, III; Sec. VI-D setup"
+tags = ["paper", "table2", "table3", "setup", "square"]
+[pir]
+id = "simple"
+kappa = 9
+n = 1275
+shape = "auto"
+[adapter]
+expr = "anylane{eta=4,l0=0,rho=fit_square(0.99)}(ribbon{beta=128,f=64})"
+[store]
+m = 1_000_000
+workload = "synthetic"
+[variants]
+value_bytes = [256, 1024]
+[seeds]
+master = "label:keyword-pir/lanepir-s"
+[profile]
+name = "reference"
+[checks]
+present = 16
+absent = 16
+delta_target = -40
+# Pins stay EMPTY until the author's first run (`keyword-pir-bench pins --write`, D74).
+# Candidate pin keys: rho, lanes, n_cells, expansion.
+[expect."256"]
+[expect."1024"]

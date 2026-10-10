@@ -1,0 +1,207 @@
+# Generated from keyword_pir_recipe::result::columns; the crate test checks they agree.
+schema = "keyword-pir/expansion/v1"
+bench = "expansion"
+
+[[column]]
+name = "bench"
+group = "provenance"
+type = "str"
+doc = "answer, setup, params or expansion"
+
+[[column]]
+name = "recipe"
+group = "provenance"
+type = "str"
+doc = "base recipe id"
+
+[[column]]
+name = "variant"
+group = "provenance"
+type = "str"
+doc = "variant id with ',' written ';' (D81 (1))"
+
+[[column]]
+name = "config"
+group = "provenance"
+type = "str"
+doc = "first 12 hex digits of the recipe hash"
+
+[[column]]
+name = "schema"
+group = "provenance"
+type = "str"
+doc = "keyword-pir/<bench>/v1"
+
+[[column]]
+name = "table"
+group = "provenance"
+type = "str"
+doc = "t2, t3, setup, exp or dev"
+
+[[column]]
+name = "run_id"
+group = "provenance"
+type = "str"
+doc = "run id"
+
+[[column]]
+name = "git_commit"
+group = "provenance"
+type = "str"
+doc = "12 hex digits, -dirty suffix when the tree is dirty"
+
+[[column]]
+name = "machine"
+group = "provenance"
+type = "str"
+doc = "machine tag"
+
+[[column]]
+name = "rustc"
+group = "provenance"
+type = "str"
+doc = "rustc version"
+
+[[column]]
+name = "rustflags"
+group = "provenance"
+type = "str"
+doc = "RUSTFLAGS, none for the contract"
+
+[[column]]
+name = "target_features"
+group = "provenance"
+type = "str"
+doc = "target features, none for the contract"
+
+[[column]]
+name = "setup_mode"
+group = "provenance"
+type = "str"
+doc = "reference, parallel or none"
+
+[[column]]
+name = "profile"
+group = "provenance"
+type = "str"
+doc = "reference or fast"
+
+[[column]]
+name = "path"
+group = "provenance"
+type = "str"
+doc = "typed or dyn"
+
+[[column]]
+name = "insecure"
+group = "provenance"
+type = "flag"
+doc = "1 for MockPir rows"
+
+[[column]]
+name = "policy"
+group = "expansion"
+type = "str"
+doc = "any-lane, hash-lane or single"
+
+[[column]]
+name = "m"
+group = "expansion"
+type = "int"
+doc = "number of keys"
+
+[[column]]
+name = "beta"
+group = "expansion"
+type = "int"
+doc = "Ribbon band width"
+
+[[column]]
+name = "eta"
+group = "expansion"
+type = "int"
+doc = "any-lane window"
+
+[[column]]
+name = "lanes_requested"
+group = "expansion"
+type = "int"
+doc = "lanes asked for"
+
+[[column]]
+name = "lanes_used"
+group = "expansion"
+type = "int"
+doc = "lanes opened"
+
+[[column]]
+name = "seed"
+group = "expansion"
+type = "int"
+doc = "placement seed"
+
+[[column]]
+name = "rho"
+group = "expansion"
+type = "int"
+doc = "smallest rho that places every key"
+
+[[column]]
+name = "expansion"
+group = "expansion"
+type = "float"
+doc = "L_used * rho / m"
+
+[[column]]
+name = "search_evals"
+group = "expansion"
+type = "int"
+doc = "placements evaluated by the search"
+
+[[column]]
+name = "search_repairs"
+group = "expansion"
+type = "int"
+doc = "repair rounds"
+
+[[column]]
+name = "search_stable"
+group = "expansion"
+type = "flag"
+doc = "1 if the search ended stable"
+
+[[column]]
+name = "steps_per_key"
+group = "expansion"
+type = "float"
+doc = "mean lanes tested per key"
+
+[[column]]
+name = "last_lane_fill"
+group = "expansion"
+type = "float"
+doc = "fill of the last lane"
+
+[[column]]
+name = "max_lane_load"
+group = "expansion"
+type = "float"
+doc = "largest lane load"
+
+[[column]]
+name = "min_lane_load"
+group = "expansion"
+type = "float"
+doc = "smallest lane load"
+
+[[column]]
+name = "wall_s"
+group = "expansion"
+type = "float"
+doc = "wall-clock seconds"
+
+[[column]]
+name = "jobs"
+group = "expansion"
+type = "int"
+doc = "parallel processes"

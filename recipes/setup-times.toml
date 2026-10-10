@@ -1,0 +1,30 @@
+# Sweep: Setup phases of the four LanePIR variants (Sec. VI-D: "119-449 s single-threaded, averaged over three runs").
+# IDs SETUP-RANGE, {S,F}-{256,1K}-{FIT,PLACE,SOLVE,HINT,TOTAL}, HINT-SHARE, SOLVE-OVER-HINT, PLACE-SHARE, DET.
+# PLACE-SHARE = (fit_s + place_s) / total_s (D70). Runs on VM B (Table III VM), alone (`check_idle`).
+# NOTE: the [sweep] table is a PROPOSAL; 07/09 do not specify the sweep sub-schema.
+schema = "keyword-pir/recipe/v1"
+[recipe]
+id = "setup-times"
+title = "Setup phase times of LanePIR (3 single-threaded trials)"
+kind = "sweep"
+tables = ["setup"]
+paper = "Sec. VI-D (Expansion and Setup)"
+tags = ["paper", "sweep"]
+[store]
+m = 1_000_000
+workload = "synthetic"
+[sweep]
+driver = "setup"
+recipes = ["lanepir-s", "lanepir-f"]
+value_bytes = [256, 1024]            # 4 variants: lanepir-{s,f}@{256,1024}
+trials = 3
+setup_mode = "reference"
+phases = ["fit", "place", "solve", "peel", "hint"]
+derived = ["encode_s", "total_s", "PLACE-SHARE"]
+check_digests_equal = true           # DET: db_digest and hint_digest equal across trials
+[seeds]
+master = "label:keyword-pir/setup-times"
+[profile]
+name = "reference"
+[checks]
+delta_target = "none"

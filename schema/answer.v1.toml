@@ -1,0 +1,465 @@
+# Generated from keyword_pir_recipe::result::columns; the crate test checks they agree.
+schema = "keyword-pir/answer/v1"
+bench = "answer"
+
+[[column]]
+name = "bench"
+group = "provenance"
+type = "str"
+doc = "answer, setup, params or expansion"
+
+[[column]]
+name = "recipe"
+group = "provenance"
+type = "str"
+doc = "base recipe id"
+
+[[column]]
+name = "variant"
+group = "provenance"
+type = "str"
+doc = "variant id with ',' written ';' (D81 (1))"
+
+[[column]]
+name = "config"
+group = "provenance"
+type = "str"
+doc = "first 12 hex digits of the recipe hash"
+
+[[column]]
+name = "schema"
+group = "provenance"
+type = "str"
+doc = "keyword-pir/<bench>/v1"
+
+[[column]]
+name = "table"
+group = "provenance"
+type = "str"
+doc = "t2, t3, setup, exp or dev"
+
+[[column]]
+name = "run_id"
+group = "provenance"
+type = "str"
+doc = "run id"
+
+[[column]]
+name = "git_commit"
+group = "provenance"
+type = "str"
+doc = "12 hex digits, -dirty suffix when the tree is dirty"
+
+[[column]]
+name = "machine"
+group = "provenance"
+type = "str"
+doc = "machine tag"
+
+[[column]]
+name = "rustc"
+group = "provenance"
+type = "str"
+doc = "rustc version"
+
+[[column]]
+name = "rustflags"
+group = "provenance"
+type = "str"
+doc = "RUSTFLAGS, none for the contract"
+
+[[column]]
+name = "target_features"
+group = "provenance"
+type = "str"
+doc = "target features, none for the contract"
+
+[[column]]
+name = "setup_mode"
+group = "provenance"
+type = "str"
+doc = "reference, parallel or none"
+
+[[column]]
+name = "profile"
+group = "provenance"
+type = "str"
+doc = "reference or fast"
+
+[[column]]
+name = "path"
+group = "provenance"
+type = "str"
+doc = "typed or dyn"
+
+[[column]]
+name = "insecure"
+group = "provenance"
+type = "flag"
+doc = "1 for MockPir rows"
+
+[[column]]
+name = "construction"
+group = "configuration"
+type = "str"
+doc = "generic, partite, homomorphic or linear"
+
+[[column]]
+name = "pir"
+group = "configuration"
+type = "str"
+doc = "frodo, simple or mock"
+
+[[column]]
+name = "adapter"
+group = "configuration"
+type = "str"
+doc = "canonical adapter expression with ',' written ';'"
+
+[[column]]
+name = "shape"
+group = "configuration"
+type = "str"
+doc = "matrix shape policy"
+
+[[column]]
+name = "value_bytes"
+group = "configuration"
+type = "int"
+doc = "value size in bytes"
+
+[[column]]
+name = "m"
+group = "configuration"
+type = "int"
+doc = "number of key-value pairs"
+
+[[column]]
+name = "d"
+group = "configuration"
+type = "int"
+doc = "arity of the BFF or SCF, blank otherwise"
+
+[[column]]
+name = "f"
+group = "configuration"
+type = "int"
+doc = "fingerprint bits"
+
+[[column]]
+name = "kappa"
+group = "configuration"
+type = "int"
+doc = "bits per cell, p = 2^kappa"
+
+[[column]]
+name = "w"
+group = "configuration"
+type = "int"
+doc = "record width in Z_p elements"
+
+[[column]]
+name = "n"
+group = "configuration"
+type = "int"
+doc = "LWE dimension"
+
+[[column]]
+name = "rho"
+group = "configuration"
+type = "int"
+doc = "matrix rows"
+
+[[column]]
+name = "omega"
+group = "configuration"
+type = "int"
+doc = "matrix columns"
+
+[[column]]
+name = "lanes"
+group = "configuration"
+type = "int"
+doc = "lanes L"
+
+[[column]]
+name = "beta"
+group = "configuration"
+type = "int"
+doc = "Ribbon band width"
+
+[[column]]
+name = "eta"
+group = "configuration"
+type = "int"
+doc = "any-lane window"
+
+[[column]]
+name = "l0"
+group = "configuration"
+type = "int"
+doc = "initial lane count L0"
+
+[[column]]
+name = "cells_total"
+group = "configuration"
+type = "int"
+doc = "cells N of the data structure"
+
+[[column]]
+name = "dev"
+group = "configuration"
+type = "flag"
+doc = "1 for dev-scale rows"
+
+[[column]]
+name = "contract"
+group = "configuration"
+type = "flag"
+doc = "1 only for rows meeting the measurement contract"
+
+[[column]]
+name = "non_contract"
+group = "configuration"
+type = "str"
+doc = "reasons joined by ';', empty when contract = 1"
+
+[[column]]
+name = "seed"
+group = "configuration"
+type = "str"
+doc = "master seed text"
+
+[[column]]
+name = "pool"
+group = "measurement"
+type = "int"
+doc = "pool of queries"
+
+[[column]]
+name = "selfcheck_present"
+group = "measurement"
+type = "int"
+doc = "present keys checked before timing"
+
+[[column]]
+name = "selfcheck_absent"
+group = "measurement"
+type = "int"
+doc = "absent keys checked before timing"
+
+[[column]]
+name = "sample_size"
+group = "measurement"
+type = "int"
+doc = "samples"
+
+[[column]]
+name = "warmup_s"
+group = "measurement"
+type = "float"
+doc = "warm-up seconds"
+
+[[column]]
+name = "measurement_s"
+group = "measurement"
+type = "float"
+doc = "measurement seconds"
+
+[[column]]
+name = "samples_total"
+group = "measurement"
+type = "int"
+doc = "samples taken"
+
+[[column]]
+name = "answer_mean_ns"
+group = "measurement"
+type = "float"
+doc = "mean of Answer in ns"
+
+[[column]]
+name = "answer_min_ns"
+group = "measurement"
+type = "float"
+doc = "minimum in ns"
+
+[[column]]
+name = "answer_max_ns"
+group = "measurement"
+type = "float"
+doc = "maximum in ns"
+
+[[column]]
+name = "answer_stddev_ns"
+group = "measurement"
+type = "float"
+doc = "standard deviation in ns"
+
+[[column]]
+name = "answer_median_ns"
+group = "measurement"
+type = "float"
+doc = "median in ns"
+
+[[column]]
+name = "answer_meas_mean_ns"
+group = "measurement"
+type = "float"
+doc = "mean of the measurement phase in ns"
+
+[[column]]
+name = "answer_meas_stddev_ns"
+group = "measurement"
+type = "float"
+doc = "standard deviation of the measurement phase in ns"
+
+[[column]]
+name = "agg_mean_ns"
+group = "agg"
+type = "float"
+doc = "mean of the aggregation alone (homomorphic only), blank otherwise"
+
+[[column]]
+name = "agg_min_ns"
+group = "agg"
+type = "float"
+doc = "minimum of the aggregation"
+
+[[column]]
+name = "agg_max_ns"
+group = "agg"
+type = "float"
+doc = "maximum of the aggregation"
+
+[[column]]
+name = "agg_stddev_ns"
+group = "agg"
+type = "float"
+doc = "standard deviation of the aggregation"
+
+[[column]]
+name = "agg_samples"
+group = "agg"
+type = "int"
+doc = "samples of the aggregation"
+
+[[column]]
+name = "num_queries"
+group = "cost"
+type = "int"
+doc = "index queries per keyword query"
+
+[[column]]
+name = "num_answers"
+group = "cost"
+type = "int"
+doc = "answers per keyword query"
+
+[[column]]
+name = "query_bytes"
+group = "cost"
+type = "int"
+doc = "query payload bytes"
+
+[[column]]
+name = "answer_bytes"
+group = "cost"
+type = "int"
+doc = "answer payload bytes"
+
+[[column]]
+name = "hint_bytes"
+group = "cost"
+type = "int"
+doc = "hint payload bytes"
+
+[[column]]
+name = "public_bytes"
+group = "cost"
+type = "int"
+doc = "public parameter payload bytes"
+
+[[column]]
+name = "map_bytes"
+group = "cost"
+type = "int"
+doc = "client map payload bytes"
+
+[[column]]
+name = "answer_runs"
+group = "cost"
+type = "int"
+doc = "number of times Answer runs"
+
+[[column]]
+name = "cells_per_run"
+group = "cost"
+type = "int"
+doc = "cells of the database of one Answer run"
+
+[[column]]
+name = "cells_touched"
+group = "cost"
+type = "int"
+doc = "cells processed by all Answer runs"
+
+[[column]]
+name = "work_factor"
+group = "cost"
+type = "float"
+doc = "cells_touched / cells_total"
+
+[[column]]
+name = "expansion"
+group = "cost"
+type = "float"
+doc = "expansion e = N / m"
+
+[[column]]
+name = "log2_delta_pi"
+group = "cost"
+type = "float"
+doc = "log2 of the adapter failure bound"
+
+[[column]]
+name = "delta_form"
+group = "cost"
+type = "str"
+doc = "lanepir_bounds_rs or subgaussian (D69)"
+
+[[column]]
+name = "log2_delta_r"
+group = "cost"
+type = "float"
+doc = "log2 of the reduction failure bound"
+
+[[column]]
+name = "log2_xi_r"
+group = "cost"
+type = "float"
+doc = "log2 of the false-positive bound"
+
+[[column]]
+name = "delta_target"
+group = "cost"
+type = "float"
+doc = "log2 target of the recipe, blank for none"
+
+[[column]]
+name = "basis"
+group = "cost"
+type = "str"
+doc = "pinned, fit or analytic: how rho and lanes were obtained"
+
+[[column]]
+name = "db_digest"
+group = "digests"
+type = "str"
+doc = "digest of the processed database"
+
+[[column]]
+name = "hint_digest"
+group = "digests"
+type = "str"
+doc = "digest of the hint"

@@ -1,0 +1,23 @@
+# Sweep: Table I (tab:factors) columns from `plan` only (queries, expansion e, client pp_R). No Setup, no timing.
+# NOTE: the [sweep] table is a PROPOSAL; 07 sec 4.2 names the sweep (`costs-table1`) but gives no schema.
+# Rows follow paper Table I order; the e ranges (1.142-1.873, 1.125-1.156, ...) are literature/measured ranges, not pins.
+schema = "keyword-pir/recipe/v1"
+[recipe]
+id = "costs-table1"
+title = "Cost factors of adapters (Table I)"
+kind = "sweep"
+tables = []
+paper = "Table I (factors); IDs BFF-E-RANGE, E-KPI"
+tags = ["paper", "sweep"]
+[store]
+m = 1_000_000
+workload = "synthetic"
+[sweep]
+driver = "plan"
+value_bytes = [256]
+rows = ["kpir-hash-f", "kpir-kvs-f", "liang-mphf-f", "risepir-f", "ibff-f", "kpir-index-s", "lanepir-s"]
+columns = ["queries", "db_cells_per_query", "expansion", "pp_r"]
+[seeds]
+master = "label:keyword-pir/costs-table1"
+[checks]
+delta_target = "none"

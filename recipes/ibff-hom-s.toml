@@ -1,0 +1,36 @@
+# Documented why-not: Sigma_hom on SimplePIR. SimplePIR returns L cells per answer record, so the d partial answers do not align slot by slot.
+# Not a paper row. Setup/build must fail with Error::Misaligned (code E-ALIGN); 11 PR-13 has a typed expected-failure test.
+# 07 lists it as a recipe (expect_failure), 09 as 'none (variants)'; kept as a recipe so `zoo`/`why-not` and the test share it.
+schema = "keyword-pir/recipe/v1"
+[recipe]
+id = "ibff-hom-s"
+title = "Interleaved BFF, homomorphic merge on SimplePIR (expected failure)"
+construction = "homomorphic"
+tables = []
+paper = "not a paper row (alignment why-not, E-ALIGN; 02 sec 6.4)"
+tags = ["expected-failure", "square"]
+expect_failure = "E-ALIGN"
+[pir]
+id = "simple"
+kappa = 9
+n = 1275
+shape = "auto"
+[adapter]
+expr = "interleave(bff{arity=${arity},f=64})"
+[store]
+m = 1_000_000
+workload = "synthetic"
+[variants]
+value_bytes = [256]
+arity = [3]
+[seeds]
+master = "label:keyword-pir/ibff-hom-s"
+[profile]
+name = "reference"
+[checks]
+present = 16
+absent = 16
+delta_target = "none"
+# Pins stay EMPTY until the author's first run (`keyword-pir-bench pins --write`, D74).
+# Candidate pin keys: (none; expected failure).
+[expect."256,d3"]

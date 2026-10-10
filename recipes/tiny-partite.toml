@@ -1,0 +1,32 @@
+# INSECURE MockPir smoke recipe (feature `mock` of zoo and bench only). Rows carry insecure = true and never reach a paper table.
+# Adapter ids toy-bff / toy-ribbon-lane are PROPOSED names for the testkit toys (ToyBff, ToyRibbonLane); 09 only says tiny-* at m = 8192, 32 B.
+schema = "keyword-pir/recipe/v1"
+[recipe]
+id = "tiny-partite"
+title = "MockPir smoke: partite"
+construction = "partite"
+tables = []
+paper = "CI smoke, feature `mock` (D68)"
+tags = ["mock", "insecure", "dev"]
+[pir]
+id = "mock"
+kappa = 9
+shape = "auto"
+[adapter]
+expr = "interleave(toy-bff{arity=3})"
+[store]
+m = 8_192
+workload = "synthetic"
+[variants]
+value_bytes = [32]
+[seeds]
+master = "label:keyword-pir/tiny-partite"
+[profile]
+name = "reference"
+[checks]
+present = 16
+absent = 16
+delta_target = "none"
+# Pins stay EMPTY until the author's first run (`keyword-pir-bench pins --write`, D74).
+# Candidate pin keys: (none).
+[expect."32"]

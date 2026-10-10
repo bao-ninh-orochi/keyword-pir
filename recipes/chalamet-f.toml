@@ -1,0 +1,35 @@
+# Same composition as chalamet-layout-f with f=32 (the authors' fingerprint), D48.
+# Paper: Table III 'ChalametPIR': query 4 522 kB, answer 0.92 kB, hint 1.44 MB, e 1.130, 70.1 ms (256 B), 282.5 ms (1 kB). IDs: T3-CHAL-F-*.
+# Drift pair CHAL-F (09 sec 10): the authors' code is the external twin.
+schema = "keyword-pir/recipe/v1"
+[recipe]
+id = "chalamet-f"
+title = "ChalametPIR native row (f=32)"
+construction = "linear"
+tables = ["III"]
+paper = "Table III, ChalametPIR"
+tags = ["paper", "table3", "tall"]
+[pir]
+id = "frodo"
+kappa = 9
+n = 1566
+shape = "auto"
+[adapter]
+expr = "onelane(bff{arity=3,f=32})"
+[store]
+m = 1_000_000
+workload = "synthetic"
+[variants]
+value_bytes = [256, 1024]
+[seeds]
+master = "label:keyword-pir/chalamet-f"
+[profile]
+name = "reference"
+[checks]
+present = 16
+absent = 16
+delta_target = "none"
+# Pins stay EMPTY until the author's first run (`keyword-pir-bench pins --write`, D74).
+# Candidate pin keys: n_cells, rho.
+[expect."256"]
+[expect."1024"]

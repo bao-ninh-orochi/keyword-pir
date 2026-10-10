@@ -1,0 +1,309 @@
+# Generated from keyword_pir_recipe::result::columns; the crate test checks they agree.
+schema = "keyword-pir/setup/v1"
+bench = "setup"
+
+[[column]]
+name = "bench"
+group = "provenance"
+type = "str"
+doc = "answer, setup, params or expansion"
+
+[[column]]
+name = "recipe"
+group = "provenance"
+type = "str"
+doc = "base recipe id"
+
+[[column]]
+name = "variant"
+group = "provenance"
+type = "str"
+doc = "variant id with ',' written ';' (D81 (1))"
+
+[[column]]
+name = "config"
+group = "provenance"
+type = "str"
+doc = "first 12 hex digits of the recipe hash"
+
+[[column]]
+name = "schema"
+group = "provenance"
+type = "str"
+doc = "keyword-pir/<bench>/v1"
+
+[[column]]
+name = "table"
+group = "provenance"
+type = "str"
+doc = "t2, t3, setup, exp or dev"
+
+[[column]]
+name = "run_id"
+group = "provenance"
+type = "str"
+doc = "run id"
+
+[[column]]
+name = "git_commit"
+group = "provenance"
+type = "str"
+doc = "12 hex digits, -dirty suffix when the tree is dirty"
+
+[[column]]
+name = "machine"
+group = "provenance"
+type = "str"
+doc = "machine tag"
+
+[[column]]
+name = "rustc"
+group = "provenance"
+type = "str"
+doc = "rustc version"
+
+[[column]]
+name = "rustflags"
+group = "provenance"
+type = "str"
+doc = "RUSTFLAGS, none for the contract"
+
+[[column]]
+name = "target_features"
+group = "provenance"
+type = "str"
+doc = "target features, none for the contract"
+
+[[column]]
+name = "setup_mode"
+group = "provenance"
+type = "str"
+doc = "reference, parallel or none"
+
+[[column]]
+name = "profile"
+group = "provenance"
+type = "str"
+doc = "reference or fast"
+
+[[column]]
+name = "path"
+group = "provenance"
+type = "str"
+doc = "typed or dyn"
+
+[[column]]
+name = "insecure"
+group = "provenance"
+type = "flag"
+doc = "1 for MockPir rows"
+
+[[column]]
+name = "construction"
+group = "configuration"
+type = "str"
+doc = "generic, partite, homomorphic or linear"
+
+[[column]]
+name = "pir"
+group = "configuration"
+type = "str"
+doc = "frodo, simple or mock"
+
+[[column]]
+name = "adapter"
+group = "configuration"
+type = "str"
+doc = "canonical adapter expression with ',' written ';'"
+
+[[column]]
+name = "shape"
+group = "configuration"
+type = "str"
+doc = "matrix shape policy"
+
+[[column]]
+name = "value_bytes"
+group = "configuration"
+type = "int"
+doc = "value size in bytes"
+
+[[column]]
+name = "m"
+group = "configuration"
+type = "int"
+doc = "number of key-value pairs"
+
+[[column]]
+name = "d"
+group = "configuration"
+type = "int"
+doc = "arity of the BFF or SCF, blank otherwise"
+
+[[column]]
+name = "f"
+group = "configuration"
+type = "int"
+doc = "fingerprint bits"
+
+[[column]]
+name = "kappa"
+group = "configuration"
+type = "int"
+doc = "bits per cell, p = 2^kappa"
+
+[[column]]
+name = "w"
+group = "configuration"
+type = "int"
+doc = "record width in Z_p elements"
+
+[[column]]
+name = "n"
+group = "configuration"
+type = "int"
+doc = "LWE dimension"
+
+[[column]]
+name = "rho"
+group = "configuration"
+type = "int"
+doc = "matrix rows"
+
+[[column]]
+name = "omega"
+group = "configuration"
+type = "int"
+doc = "matrix columns"
+
+[[column]]
+name = "lanes"
+group = "configuration"
+type = "int"
+doc = "lanes L"
+
+[[column]]
+name = "beta"
+group = "configuration"
+type = "int"
+doc = "Ribbon band width"
+
+[[column]]
+name = "eta"
+group = "configuration"
+type = "int"
+doc = "any-lane window"
+
+[[column]]
+name = "l0"
+group = "configuration"
+type = "int"
+doc = "initial lane count L0"
+
+[[column]]
+name = "cells_total"
+group = "configuration"
+type = "int"
+doc = "cells N of the data structure"
+
+[[column]]
+name = "dev"
+group = "configuration"
+type = "flag"
+doc = "1 for dev-scale rows"
+
+[[column]]
+name = "contract"
+group = "configuration"
+type = "flag"
+doc = "1 only for rows meeting the measurement contract"
+
+[[column]]
+name = "non_contract"
+group = "configuration"
+type = "str"
+doc = "reasons joined by ';', empty when contract = 1"
+
+[[column]]
+name = "seed"
+group = "configuration"
+type = "str"
+doc = "master seed text"
+
+[[column]]
+name = "trial"
+group = "setup"
+type = "int"
+doc = "trial number, from 1"
+
+[[column]]
+name = "trials"
+group = "setup"
+type = "int"
+doc = "trials planned"
+
+[[column]]
+name = "fit_s"
+group = "setup"
+type = "float"
+doc = "seconds in the fit phase"
+
+[[column]]
+name = "place_s"
+group = "setup"
+type = "float"
+doc = "seconds in the place phase"
+
+[[column]]
+name = "solve_s"
+group = "setup"
+type = "float"
+doc = "seconds in the solve phase"
+
+[[column]]
+name = "peel_s"
+group = "setup"
+type = "float"
+doc = "seconds in the peel phase"
+
+[[column]]
+name = "hint_s"
+group = "setup"
+type = "float"
+doc = "seconds in the hint phase"
+
+[[column]]
+name = "encode_s"
+group = "setup"
+type = "float"
+doc = "fit + place + solve + peel"
+
+[[column]]
+name = "total_s"
+group = "setup"
+type = "float"
+doc = "wall clock of the whole Setup call"
+
+[[column]]
+name = "db_digest"
+group = "setup"
+type = "str"
+doc = "digest of the processed database"
+
+[[column]]
+name = "hint_digest"
+group = "setup"
+type = "str"
+doc = "digest of the hint"
+
+[[column]]
+name = "attempts"
+group = "setup"
+type = "int"
+doc = "placement attempts"
+
+[[column]]
+name = "selfcheck"
+group = "setup"
+type = "str"
+doc = "last, every or none"

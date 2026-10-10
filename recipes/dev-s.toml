@@ -1,0 +1,33 @@
+# Smoke scale (09 sec 4: dev-s/dev-f, m = 8192, 32 B). Composition chosen = lanepir; the 09 table does not say which. OPEN.
+# Pins do not apply (m != 10^6); rows carry table = dev.
+schema = "keyword-pir/recipe/v1"
+[recipe]
+id = "dev-s"
+title = "Dev-scale LanePIR smoke on SimplePIR"
+construction = "linear"
+tables = []
+paper = "CI smoke (09 sec 4)"
+tags = ["dev"]
+[pir]
+id = "simple"
+kappa = 9
+n = 1275
+shape = "auto"
+[adapter]
+expr = "anylane{eta=4,l0=0,rho=fit_square(0.99)}(ribbon{beta=128,f=64})"
+[store]
+m = 8_192
+workload = "synthetic"
+[variants]
+value_bytes = [32]
+[seeds]
+master = "label:keyword-pir/dev-s"
+[profile]
+name = "reference"
+[checks]
+present = 16
+absent = 16
+delta_target = "none"
+# Pins stay EMPTY until the author's first run (`keyword-pir-bench pins --write`, D74).
+# Candidate pin keys: (none).
+[expect."32"]

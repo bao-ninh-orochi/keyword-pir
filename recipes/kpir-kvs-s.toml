@@ -1,0 +1,39 @@
+# KPIR^KVS (Sigma_gen) on the square (SimplePIR, n=1275) shape.
+# Paper: Table II row 'KPIR^KVS, Sigma_gen' (148.8 ms, 3.39 M cells, query 196.6 kB, answer 194.6 kB, hint 82.7 MB) at 256 B, d=3.
+# Also the 'eight settings' (value 256|1024 x d3|d4 x S|F) of P-STEPS GEN-OVER-PART / WITHIN5; 1 kB text: 583.4 ms (S).
+# IDs: T2-S-GEN-*. 8 variants per file; Table II VM A runs all 8 (09 sec 11).
+schema = "keyword-pir/recipe/v1"
+[recipe]
+id = "kpir-kvs-s"
+title = "KPIR^KVS on SimplePIR"
+construction = "generic"
+tables = ["II"]
+paper = "Table II, Sigma_gen"
+tags = ["paper", "table2", "square"]
+[pir]
+id = "simple"
+kappa = 9
+n = 1275
+shape = "auto"
+[adapter]
+expr = "bff{arity=${arity},f=64}"
+[store]
+m = 1_000_000
+workload = "synthetic"
+[variants]
+value_bytes = [256, 1024]
+arity = [3, 4]
+[seeds]
+master = "label:keyword-pir/kpir-kvs-s"
+[profile]
+name = "reference"
+[checks]
+present = 16
+absent = 16
+delta_target = "none"
+# Pins stay EMPTY until the author's first run (`keyword-pir-bench pins --write`, D74).
+# Candidate pin keys: n_cells, rho, omega, lanes (square), expansion.
+[expect."256,d3"]
+[expect."256,d4"]
+[expect."1024,d3"]
+[expect."1024,d4"]

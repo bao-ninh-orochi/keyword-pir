@@ -1,0 +1,34 @@
+# Minimal-perfect-hash keyword PIR (crate ph 0.11.0, phast::Function, 2.12 bits/key; D47). e = 1.
+# Paper: Table I row 'MPHF (Liang et al.)' (1 query on N cells, e 1, 1.56-1.8 bits/key literature figure; note N5).
+schema = "keyword-pir/recipe/v1"
+[recipe]
+id = "liang-mphf-s"
+title = "Liang et al. MPHF on SimplePIR"
+construction = "generic"
+tables = []
+paper = "Table I (cost table); F1"
+tags = ["f1", "table1", "square"]
+[pir]
+id = "simple"
+kappa = 9
+n = 1275
+shape = "auto"
+[adapter]
+expr = "mphf{algo=phast,f=64}"
+[store]
+m = 1_000_000
+workload = "synthetic"
+[variants]
+value_bytes = [256, 1024]
+[seeds]
+master = "label:keyword-pir/liang-mphf-s"
+[profile]
+name = "reference"
+[checks]
+present = 16
+absent = 16
+delta_target = "none"
+# Pins stay EMPTY until the author's first run (`keyword-pir-bench pins --write`, D74).
+# Candidate pin keys: map_bytes, bits_per_key.
+[expect."256"]
+[expect."1024"]
