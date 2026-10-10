@@ -13,6 +13,14 @@ publish.workspace      = true
 [lints]
 workspace = true
 
+[features]
+# INSECURE MockPir smoke recipes (`tiny-*`): `run` refuses them without --allow-insecure (D68).
+mock = ["keyword-pir-catalogue/mock", "keyword-pir-zoo/mock"]
+
+[lib]
+name = "keyword_pir_cli"
+path = "src/lib.rs"
+
 [dependencies]
 keyword-pir-core = { workspace = true }
 keyword-pir-erased = { workspace = true }
@@ -21,8 +29,10 @@ keyword-pir-catalogue = { workspace = true }
 keyword-pir-recipe = { workspace = true }
 keyword-pir-zoo = { workspace = true }
 clap = { workspace = true }
+rand_chacha = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
 
 [dev-dependencies]
 assert_cmd = { workspace = true }
@@ -31,3 +41,6 @@ tempfile = { workspace = true }
 [[bin]]
 name = "keyword-pir"
 path = "src/main.rs"
+# The bin target `keyword-pir` documents as `keyword_pir`, the name of the facade crate's lib: with both
+# documented, cargo doc warns about an output filename collision. The library `keyword_pir_cli` carries the docs.
+doc  = false

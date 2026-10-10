@@ -1,0 +1,1125 @@
+//! `run` and `trace`: build a recipe on a small store and check it.
+//!
+//! Both go through the typed zoo dispatcher when it has an arm for the recipe (`path = typed`) and through
+//! `assemble` otherwise (`path = dyn`). One body, `Job::go`, serves both: it is written against the small
+//! [`Scheme`] trait, which a typed construction and an erased one both implement.
+//!
+//! Timings come from the core `Stopwatch` and are indicative: every document stamps `contract = false` (D37).
+use crate::args::{RunArgs, TraceArgs, TraceFormat};
+use crate::explain::group;
+use crate::target::{is_insecure, resolve_variant};
+use crate::{CmdResult, Ctx, Failure, Output, exit};
+use keyword_pir_catalogue::{AdapterValue, assemble_adapter, assemble_recipe, to_registry_expr};
+use keyword_pir_core::rand_core::SeedableRng;
+use keyword_pir_core::{
+    Bounds, BuildCtx, ConstructionKind, CostReport, Error, ErrorKind, KeywordPir, KeywordPlan,
+    KvSource, PayloadCodec, PlainSpace, Result as CoreResult, SetupReport, Stopwatch, StoreShape,
+    VecKv, Wire,
+};
+use keyword_pir_erased::{
+    ClientBox, DynPublic, ErasedKeywordPir, Msg, ServerBox, StateBox, TraceTree,
+};
+use keyword_pir_recipe::result::{
+    ChecksInfo, CostInfo, DriftEntry, Execution, Provenance, RESULT_SCHEMA, RecipeRef,
+    ResolvedInfo, ResultKind, ResultSidecar, Scalar, ShapeInfo, StoreRef, Timing,
+};
+use keyword_pir_recipe::{DeltaTarget, ResolvedRecipe, Workload};
+use keyword_pir_registry::Registry;
+use keyword_pir_zoo::{ArmInfo, BenchKeyword, KeywordVisitor, dispatch};
+use rand_chacha::ChaCha20Rng;
+use serde_json::{Map, Value, json};
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+
+// ---------------------------------------------------------------------------------------------------------
+// One interface over a typed construction and an erased one
+// ---------------------------------------------------------------------------------------------------------
+
+/// What a built instance holds.
+pub struct Built<S: Scheme + ?Sized> {
+    /// `pp`.
+    pub pp: S::Pp,
+    /// `cpriv`.
+    pub cp: S::Cp,
+    /// `DB~` and the adapter's server data.
+    pub db: S::Db,
+    /// The phases of Setup.
+    pub report: SetupReport,
+}
+
+/// A keyword PIR, typed or erased.
+pub trait Scheme {
+    /// `pp`.
+    type Pp: Wire;
+    /// `cpriv`.
+    type Cp;
+    /// `DB~`.
+    type Db;
+    /// A query.
+    type Q: Wire;
+    /// The query state.
+    type St;
+    /// An answer.
+    type A: Wire;
+
+    /// The construction's name.
+    fn name(&self) -> String;
+    /// The construction.
+    fn kind(&self) -> ConstructionKind;
+    /// Plan from sizes alone.
+    fn plan(&self, s: &StoreShape) -> CoreResult<KeywordPlan>;
+    /// `Setup`.
+    fn setup(
+        &self,
+        kv: &dyn KvSource,
+        ctx: &mut BuildCtx,
+        rng: &mut ChaCha20Rng,
+    ) -> CoreResult<Built<Self>>;
+    /// `Query`.
+    fn query(
+        &self,
+        pp: &Self::Pp,
+        cp: &mut Self::Cp,
+        key: &[u8],
+        rng: &mut ChaCha20Rng,
+    ) -> CoreResult<(Self::Q, Self::St)>;
+    /// `Answer`.
+    fn answer(&self, pp: &Self::Pp, db: &Self::Db, q: &Self::Q) -> CoreResult<Self::A>;
+    /// `Recover`.
+    fn recover(
+        &self,
+        pp: &Self::Pp,
+        cp: &mut Self::Cp,
+        st: Self::St,
+        a: &Self::A,
+    ) -> CoreResult<Option<Vec<u8>>>;
+    /// The built cost columns.
+    fn cost(&self, pp: &Self::Pp) -> CoreResult<CostReport>;
+    /// The built bounds.
+    fn bounds(&self, pp: &Self::Pp) -> CoreResult<Bounds>;
+    /// The construction-level facts of a key; the server's view is attached only when `db` is given.
+    fn describe(&self, pp: &Self::Pp, db: Option<&Self::Db>, key: &[u8]) -> CoreResult<TraceTree>;
+}
+
+/// A typed construction.
+pub struct Typed<K>(pub K);
+
+impl<K: KeywordPir> Scheme for Typed<K> {
+    type Pp = K::Public;
+    type Cp = K::ClientPriv;
+    type Db = K::ServerDb;
+    type Q = K::Query;
+    type St = K::QueryState;
+    type A = K::Answer;
+
+    fn name(&self) -> String {
+        self.0.name()
+    }
+    fn kind(&self) -> ConstructionKind {
+        self.0.kind()
+    }
+    fn plan(&self, s: &StoreShape) -> CoreResult<KeywordPlan> {
+        self.0.plan(s)
+    }
+    fn setup(
+        &self,
+        kv: &dyn KvSource,
+        ctx: &mut BuildCtx,
+        rng: &mut ChaCha20Rng,
+    ) -> CoreResult<Built<Self>> {
+        let s = self.0.setup(kv, ctx, rng)?;
+        Ok(Built {
+            pp: s.public,
+            cp: s.client,
+            db: s.server,
+            report: s.report,
+        })
+    }
+    fn query(
+        &self,
+        pp: &K::Public,
+        cp: &mut K::ClientPriv,
+        key: &[u8],
+        rng: &mut ChaCha20Rng,
+    ) -> CoreResult<(K::Query, K::QueryState)> {
+        self.0.query(pp, cp, key, rng)
+    }
+    fn answer(&self, pp: &K::Public, db: &K::ServerDb, q: &K::Query) -> CoreResult<K::Answer> {
+        self.0.answer(pp, db, q)
+    }
+    fn recover(
+        &self,
+        pp: &K::Public,
+        cp: &mut K::ClientPriv,
+        st: K::QueryState,
+        a: &K::Answer,
+    ) -> CoreResult<Option<Vec<u8>>> {
+        self.0.recover(pp, cp, st, a)
+    }
+    fn cost(&self, pp: &K::Public) -> CoreResult<CostReport> {
+        self.0.cost(pp)
+    }
+    fn bounds(&self, pp: &K::Public) -> CoreResult<Bounds> {
+        self.0.bounds(pp)
+    }
+    fn describe(
+        &self,
+        pp: &K::Public,
+        db: Option<&K::ServerDb>,
+        key: &[u8],
+    ) -> CoreResult<TraceTree> {
+        let b = self.0.bounds(pp)?;
+        let mut t = TraceTree::new(self.0.name())
+            .field("construction", format!("{:?}", self.0.kind()))
+            .field("theorem", b.theorem)
+            .field("probes", b.d)
+            .field("instances", b.instances)
+            .field("key_bytes", key.len())
+            .field("public_payload_bytes", pp.payload_len());
+        if db.is_some() {
+            t = t.field("server_view", "attached");
+        }
+        Ok(t)
+    }
+}
+
+/// An erased construction (the `dyn` path).
+pub struct Dyn(pub Box<dyn ErasedKeywordPir>);
+
+impl Scheme for Dyn {
+    type Pp = DynPublic;
+    type Cp = ClientBox;
+    type Db = ServerBox;
+    type Q = Msg;
+    type St = StateBox;
+    type A = Msg;
+
+    fn name(&self) -> String {
+        self.0.name()
+    }
+    fn kind(&self) -> ConstructionKind {
+        self.0.kind()
+    }
+    fn plan(&self, s: &StoreShape) -> CoreResult<KeywordPlan> {
+        self.0.plan(s)
+    }
+    fn setup(
+        &self,
+        kv: &dyn KvSource,
+        ctx: &mut BuildCtx,
+        rng: &mut ChaCha20Rng,
+    ) -> CoreResult<Built<Self>> {
+        let s = self.0.setup(kv, ctx, rng)?;
+        Ok(Built {
+            pp: s.public,
+            cp: s.client,
+            db: s.server,
+            report: s.report,
+        })
+    }
+    fn query(
+        &self,
+        pp: &DynPublic,
+        cp: &mut ClientBox,
+        key: &[u8],
+        rng: &mut ChaCha20Rng,
+    ) -> CoreResult<(Msg, StateBox)> {
+        self.0.query(pp, cp, key, rng)
+    }
+    fn answer(&self, pp: &DynPublic, db: &ServerBox, q: &Msg) -> CoreResult<Msg> {
+        self.0.answer(pp, &**db, q)
+    }
+    fn recover(
+        &self,
+        pp: &DynPublic,
+        cp: &mut ClientBox,
+        st: StateBox,
+        a: &Msg,
+    ) -> CoreResult<Option<Vec<u8>>> {
+        self.0.recover(pp, cp, st, a)
+    }
+    fn cost(&self, pp: &DynPublic) -> CoreResult<CostReport> {
+        self.0.cost(pp)
+    }
+    fn bounds(&self, pp: &DynPublic) -> CoreResult<Bounds> {
+        self.0.bounds(pp)
+    }
+    fn describe(
+        &self,
+        pp: &DynPublic,
+        db: Option<&ServerBox>,
+        key: &[u8],
+    ) -> CoreResult<TraceTree> {
+        self.0.trace(pp, db.map(|d| &**d), key)
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// The synthetic store
+// ---------------------------------------------------------------------------------------------------------
+
+/// Present key `i` of the synthetic store.
+pub fn present_key(i: u64) -> Vec<u8> {
+    format!("user:{i}").into_bytes()
+}
+
+/// An absent key.
+pub fn absent_key(j: u64) -> Vec<u8> {
+    format!("absent:{j}").into_bytes()
+}
+
+/// The value of present key `i`: a deterministic pseudo-random string of `len` bytes.
+pub fn value_of(i: u64, len: usize) -> Vec<u8> {
+    let mut x = i.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+    (0..len)
+        .map(|_| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            u8::try_from((x >> 24) & 0xff).unwrap_or(0)
+        })
+        .collect()
+}
+
+/// A store of `m` pairs.
+pub fn synthetic_store(m: u64, value_bytes: usize) -> Result<VecKv, Failure> {
+    let pairs = (0..m)
+        .map(|i| (present_key(i), value_of(i, value_bytes)))
+        .collect();
+    Ok(VecKv::new(value_bytes, pairs)?)
+}
+
+/// A key given on the command line: text, or `0x` and hex digits.
+pub fn parse_key(s: &str) -> Result<Vec<u8>, Failure> {
+    let Some(hex) = s.strip_prefix("0x") else {
+        return Ok(s.as_bytes().to_vec());
+    };
+    if hex.len() % 2 != 0 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(Failure::usage(
+            "a 0x key needs an even number of hex digits",
+        ));
+    }
+    (0..hex.len())
+        .step_by(2)
+        .map(|i| {
+            u8::from_str_radix(&hex[i..i + 2], 16)
+                .map_err(|_| Failure::usage("bad hex digit in the key"))
+        })
+        .collect()
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// The report of one run
+// ---------------------------------------------------------------------------------------------------------
+
+/// Everything `run` observed.
+pub struct RunReport {
+    /// `typed` or `dyn`.
+    pub path: &'static str,
+    /// The construction's name.
+    pub name: String,
+    /// The plan made before Setup.
+    pub plan: KeywordPlan,
+    /// The cost columns of the built instance.
+    pub built: CostReport,
+    /// The bounds of the built instance.
+    pub bounds: Bounds,
+    /// Setup phases, summed by name: `(name, nanoseconds)`.
+    pub phases: Vec<(String, u64)>,
+    /// Wall clock of Setup.
+    pub setup_ns: u64,
+    /// Present keys that decoded, and how many were tried.
+    pub present: (u32, u32),
+    /// Absent keys that gave bottom, and how many were tried.
+    pub absent: (u32, u32),
+    /// Nanoseconds of each `Answer`.
+    pub answer_ns: Vec<u64>,
+    /// Nanoseconds of each `Query`.
+    pub query_ns: Vec<u64>,
+    /// Nanoseconds of each `Recover`.
+    pub recover_ns: Vec<u64>,
+    /// Measured payload bytes of the last query, answer and public parameters.
+    pub wire: (u64, u64, u64),
+}
+
+/// What a job returns.
+pub enum Done {
+    /// A `run`.
+    Run(Box<RunReport>),
+    /// A `trace`.
+    Trace(Box<TraceTree>),
+}
+
+/// What to do with a scheme.
+pub enum Job<'a> {
+    /// Check `keys` present and `keys` absent keys.
+    Run {
+        /// The recipe.
+        recipe: &'a ResolvedRecipe,
+        /// The store.
+        store: &'a VecKv,
+        /// Keys to check of each kind.
+        keys: u32,
+    },
+    /// Describe one key.
+    Trace {
+        /// The recipe.
+        recipe: &'a ResolvedRecipe,
+        /// The store.
+        store: &'a VecKv,
+        /// The key.
+        key: &'a [u8],
+        /// Attach the server's view.
+        server: bool,
+    },
+}
+
+fn nanos(sw: &Stopwatch) -> u64 {
+    sw.elapsed_ns()
+}
+
+impl Job<'_> {
+    /// Run the job on `s`.
+    fn go<S: Scheme>(&self, s: &S, path: &'static str) -> Result<Done, Failure> {
+        match self {
+            Job::Run {
+                recipe,
+                store,
+                keys,
+            } => run_checks(s, path, recipe, store, *keys).map(|r| Done::Run(Box::new(r))),
+            Job::Trace {
+                recipe,
+                store,
+                key,
+                server,
+            } => trace_scheme(s, recipe, store, key, *server).map(|t| Done::Trace(Box::new(t))),
+        }
+    }
+}
+
+fn run_checks<S: Scheme>(
+    s: &S,
+    path: &'static str,
+    r: &ResolvedRecipe,
+    store: &VecKv,
+    keys: u32,
+) -> Result<RunReport, Failure> {
+    let m = r.store.m;
+    let vb = r.store.value_bytes.unwrap_or(0);
+    let shape = StoreShape { m, value_bytes: vb };
+    let plan = s.plan(&shape)?;
+    let mut ctx = BuildCtx::new(r.seed.clone());
+    let mut rng = ChaCha20Rng::seed_from_u64(0x6b65_7977_6f72_6421);
+    let sw = Stopwatch::start();
+    let mut b = s.setup(store, &mut ctx, &mut rng)?;
+    let setup_ns = nanos(&sw);
+    let built = s.cost(&b.pp)?;
+    let bounds = s.bounds(&b.pp)?;
+    let mut phases: BTreeMap<String, u64> = BTreeMap::new();
+    for p in &b.report.phases {
+        *phases.entry(p.name.to_string()).or_default() += p.nanos;
+    }
+    let mut report = RunReport {
+        path,
+        name: s.name(),
+        plan,
+        built,
+        bounds,
+        phases: Vec::new(),
+        setup_ns,
+        present: (0, keys),
+        absent: (0, keys),
+        answer_ns: Vec::new(),
+        query_ns: Vec::new(),
+        recover_ns: Vec::new(),
+        wire: (0, 0, u64::try_from(b.pp.payload_len()).unwrap_or(u64::MAX)),
+    };
+    // Phases in the order they first ran.
+    let mut seen = Vec::new();
+    for p in &b.report.phases {
+        if !seen.contains(&p.name) {
+            seen.push(p.name);
+        }
+    }
+    report.phases = seen
+        .into_iter()
+        .map(|n| (n.to_string(), phases.get(n).copied().unwrap_or(0)))
+        .collect();
+    let step = (m / u64::from(keys.max(1))).max(1);
+    let vlen = usize::try_from(vb).unwrap_or(0);
+    for t in 0..u64::from(keys) {
+        let i = (t * step).min(m.saturating_sub(1));
+        let got = one_lookup(s, &mut b, &present_key(i), &mut rng, &mut report)?;
+        report.wire.0 = got.query_bytes;
+        report.wire.1 = got.answer_bytes;
+        if got.value.as_deref() == Some(value_of(i, vlen).as_slice()) {
+            report.present.0 += 1;
+        }
+    }
+    for j in 0..u64::from(keys) {
+        let got = one_lookup(s, &mut b, &absent_key(j), &mut rng, &mut report)?;
+        if got.value.is_none() {
+            report.absent.0 += 1;
+        }
+    }
+    Ok(report)
+}
+
+/// What one lookup returned and the payload bytes it put on the wire.
+struct Lookup {
+    value: Option<Vec<u8>>,
+    query_bytes: u64,
+    answer_bytes: u64,
+}
+
+fn one_lookup<S: Scheme>(
+    s: &S,
+    b: &mut Built<S>,
+    key: &[u8],
+    rng: &mut ChaCha20Rng,
+    rep: &mut RunReport,
+) -> Result<Lookup, Failure> {
+    let sw = Stopwatch::start();
+    let (q, st) = s.query(&b.pp, &mut b.cp, key, rng)?;
+    rep.query_ns.push(nanos(&sw));
+    let sw = Stopwatch::start();
+    let a = s.answer(&b.pp, &b.db, &q)?;
+    rep.answer_ns.push(nanos(&sw));
+    let sw = Stopwatch::start();
+    let got = s.recover(&b.pp, &mut b.cp, st, &a)?;
+    rep.recover_ns.push(nanos(&sw));
+    Ok(Lookup {
+        value: got,
+        query_bytes: u64::try_from(q.payload_len()).unwrap_or(u64::MAX),
+        answer_bytes: u64::try_from(a.payload_len()).unwrap_or(u64::MAX),
+    })
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// The visitor of the typed dispatcher
+// ---------------------------------------------------------------------------------------------------------
+
+struct Visit<'a, 'b>(&'a Job<'b>);
+
+impl KeywordVisitor for Visit<'_, '_> {
+    type Out = Result<Done, Failure>;
+
+    fn visit<K: BenchKeyword>(
+        self,
+        scheme: K,
+        _arm: &ArmInfo,
+        _recipe: &ResolvedRecipe,
+    ) -> Self::Out {
+        self.0.go(&Typed(scheme), "typed")
+    }
+}
+
+/// Map a build error to the CLI's exit codes.
+fn build_failure(e: &Error) -> Failure {
+    let msg = e.to_string();
+    match e.kind() {
+        ErrorKind::Misaligned => Failure::incompatible(format!("E-ALIGN: {msg}")),
+        ErrorKind::Unsupported => Failure::incompatible(msg),
+        ErrorKind::InvalidParams => Failure::usage(msg),
+        _ => Failure::internal(msg),
+    }
+}
+
+/// Run `job` through the typed dispatcher, or through `assemble` when no arm exists.
+fn execute_job(reg: &Registry, r: &ResolvedRecipe, job: &Job<'_>) -> Result<Done, Failure> {
+    match dispatch(r, Visit(job)) {
+        Some(Ok(done)) => done,
+        Some(Err(e)) => Err(build_failure(&e)),
+        None => {
+            let k = assemble_recipe(reg, r).map_err(|e| match e.code {
+                Some(code) => Failure::incompatible(format!("{code}: {}", e.source)),
+                None => build_failure(&e.source),
+            })?;
+            job.go(&Dyn(k), "dyn")
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// run
+// ---------------------------------------------------------------------------------------------------------
+
+fn prepare(
+    ctx: &Ctx,
+    variant: &str,
+    m: Option<u64>,
+    allow_insecure: bool,
+) -> Result<ResolvedRecipe, Failure> {
+    let mut r = resolve_variant(ctx, variant)?;
+    if r.construction.is_none() {
+        return Err(Failure::usage(format!(
+            "`{}` is a sweep: `run` builds one composition",
+            r.variant
+        )));
+    }
+    if is_insecure(&r) && !allow_insecure {
+        return Err(Failure::usage(format!(
+            "`{}` uses the INSECURE MockPir; pass --allow-insecure to run it (its results are stamped insecure)",
+            r.variant
+        )));
+    }
+    if let Workload::File(f) = &r.store.workload {
+        return Err(Failure::usage(format!(
+            "the workload file {f:?} is not supported by the CLI; use the synthetic store"
+        )));
+    }
+    let holes = r.holes();
+    if !holes.is_empty() {
+        let list: Vec<String> = holes.iter().map(|(id, p)| format!("{id}.{p}")).collect();
+        return Err(Failure::usage(format!(
+            "the expression has holes ({}): a hole is an error in `run`",
+            list.join(", ")
+        )));
+    }
+    if let Some(m) = m {
+        r = r
+            .with_store_m(m)
+            .map_err(|e| Failure::usage(e.to_string()))?;
+    }
+    if r.store.value_bytes.is_none() {
+        return Err(Failure::usage("the recipe has no value size"));
+    }
+    Ok(r)
+}
+
+fn pin_status(ctx: &Ctx, r: &ResolvedRecipe, built: &CostReport) -> (String, bool) {
+    if !r.is_paper_scale() {
+        return (
+            format!(
+                "n/a (m != {})",
+                group(keyword_pir_recipe::recipe::PAPER_SCALE_M)
+            ),
+            true,
+        );
+    }
+    let pins = ctx
+        .recipes
+        .iter()
+        .find(|x| x.base_id() == r.base_id())
+        .and_then(|x| x.pins(&r.variant));
+    let Some(pins) = pins.filter(|p| !p.is_empty()) else {
+        return ("unpinned".to_string(), true);
+    };
+    let mut ok = true;
+    for (k, v) in pins {
+        let got = match k.as_str() {
+            "rho" => built.rho.map(i64::from),
+            "lanes" => built.lanes.map(i64::from),
+            "w" => Some(i64::from(built.w)),
+            "n_cells" => i64::try_from(built.n_cells).ok(),
+            _ => continue,
+        };
+        if let keyword_pir_recipe::PinValue::Int(want) = v {
+            ok &= got == Some(*want);
+        }
+    }
+    (if ok { "ok" } else { "drift" }.to_string(), ok)
+}
+
+fn secs(ns: u64) -> String {
+    // Nanosecond counts of a run are far below 2^53.
+    #[allow(clippy::cast_precision_loss)]
+    let s = ns as f64 / 1e9;
+    format!("{s:.3} s")
+}
+
+fn mean_ms(v: &[u64]) -> f64 {
+    if v.is_empty() {
+        return 0.0;
+    }
+    // See `secs`.
+    #[allow(clippy::cast_precision_loss)]
+    let m = v.iter().sum::<u64>() as f64 / v.len() as f64 / 1e6;
+    m
+}
+
+fn stats(v: &[u64]) -> (f64, f64, f64, f64) {
+    if v.is_empty() {
+        return (0.0, 0.0, 0.0, 0.0);
+    }
+    #[allow(clippy::cast_precision_loss)]
+    let xs: Vec<f64> = v.iter().map(|x| *x as f64).collect();
+    #[allow(clippy::cast_precision_loss)]
+    let n = xs.len() as f64;
+    let mean = xs.iter().sum::<f64>() / n;
+    let var = xs.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / n;
+    let min = xs.iter().copied().fold(f64::INFINITY, f64::min);
+    let max = xs.iter().copied().fold(0.0, f64::max);
+    (mean, min, max, var.sqrt())
+}
+
+fn scalar_u(x: u64) -> Scalar {
+    i64::try_from(x).map_or(Scalar::Float(0.0), Scalar::Int)
+}
+
+fn cost_map(c: &CostReport) -> BTreeMap<String, Scalar> {
+    let mut m = BTreeMap::new();
+    for (k, v) in [
+        ("n_cells", c.n_cells),
+        ("answer_cells", c.answer_cells),
+        ("query_bytes", c.query_bytes),
+        ("answer_bytes", c.answer_bytes),
+        ("hint_bytes", c.hint_bytes),
+        ("pir_public_bytes", c.pir_public_bytes),
+        ("client_map_bytes", c.client_map_bytes),
+        ("adapter_seed_bytes", c.adapter_seed_bytes),
+        ("server_storage_bytes", c.server_storage_bytes),
+    ] {
+        m.insert(k.to_string(), scalar_u(v));
+    }
+    m.insert("expansion".into(), Scalar::Float(c.expansion));
+    m.insert("work_multiple".into(), Scalar::Float(c.work_multiple));
+    if let Some(r) = c.rho {
+        m.insert("rho".into(), Scalar::Int(i64::from(r)));
+    }
+    if let Some(l) = c.lanes {
+        m.insert("lanes".into(), Scalar::Int(i64::from(l)));
+    }
+    m
+}
+
+fn catalogue_hash(ctx: &Ctx) -> String {
+    use sha2::{Digest, Sha256};
+    let text = crate::docs::catalogue_markdown(&ctx.reg);
+    let d = Sha256::digest(text.as_bytes());
+    let mut s = String::from("sha256:");
+    for b in d.iter() {
+        let _ = write!(s, "{b:02x}");
+    }
+    s
+}
+
+fn sidecar(
+    ctx: &Ctx,
+    r: &ResolvedRecipe,
+    rep: &RunReport,
+    pins: &str,
+    insecure: bool,
+) -> ResultSidecar {
+    let p = r.pir.as_ref();
+    let mut pir_map = BTreeMap::new();
+    if let Some(p) = p {
+        pir_map.insert("id".to_string(), Scalar::Str(p.kind.as_str().to_string()));
+        pir_map.insert("kappa".to_string(), Scalar::Int(i64::from(p.kappa)));
+        if let Some(n) = p.n {
+            pir_map.insert("n".to_string(), Scalar::Int(i64::from(n)));
+        }
+        pir_map.insert("shape".to_string(), Scalar::Str(p.shape.to_string()));
+    }
+    let b = &rep.built;
+    let mut bounds = BTreeMap::new();
+    bounds.insert(
+        "theorem".to_string(),
+        Scalar::Str(rep.bounds.theorem.to_string()),
+    );
+    bounds.insert(
+        "log2_delta".to_string(),
+        Scalar::Float(rep.bounds.delta.total.log2()),
+    );
+    bounds.insert(
+        "log2_xi".to_string(),
+        Scalar::Float(rep.bounds.xi.total.log2()),
+    );
+    let drift: Vec<DriftEntry> = rep
+        .plan
+        .cost
+        .drift(&rep.built)
+        .into_iter()
+        .map(|d| DriftEntry {
+            column: d.column.to_string(),
+            planned: d.planned,
+            built: d.built,
+            drift: d.rel,
+        })
+        .collect();
+    let (mean, min, max, sd) = stats(&rep.answer_ns);
+    ResultSidecar {
+        schema: RESULT_SCHEMA.to_string(),
+        kind: ResultKind::Run,
+        recipe: RecipeRef {
+            id: r.base_id().to_string(),
+            variant: r.variant.to_string(),
+            hash: r.hash.to_string(),
+            table: r.tables.join("+"),
+        },
+        provenance: Provenance {
+            framework_version: env!("CARGO_PKG_VERSION").to_string(),
+            catalogue_hash: catalogue_hash(ctx),
+            os: std::env::consts::OS.to_string(),
+            cpu: std::env::consts::ARCH.to_string(),
+            ..Provenance::default()
+        },
+        execution: Execution {
+            path: rep.path.to_string(),
+            profile: r.profile.as_str().to_string(),
+            contract: false,
+            non_contract_reason: Some(
+                "keyword-pir run is indicative: only the bench crate produces contract rows (D37)"
+                    .to_string(),
+            ),
+            threads: 1,
+            simd: "none".to_string(),
+            insecure,
+        },
+        resolved: ResolvedInfo {
+            construction: r
+                .construction
+                .map_or(String::new(), |c| c.as_str().to_string()),
+            pir: pir_map,
+            adapter: r.canonical_expr().unwrap_or_default(),
+            store: StoreRef {
+                m: r.store.m,
+                value_bytes: r.store.value_bytes.unwrap_or(0),
+            },
+            seed: r.seed_source.clone(),
+            delta_target: match r.checks.delta_target {
+                DeltaTarget::Log2(d) => Some(d),
+                DeltaTarget::None => None,
+            },
+        },
+        shape: ShapeInfo {
+            n_cells: Some(b.n_cells),
+            expansion: Some(b.expansion),
+            rho: b.rho.map(u64::from),
+            lanes: b.lanes.map(u64::from),
+            omega: b.lanes.map(|l| u64::from(l) * u64::from(b.w)),
+            w: Some(u64::from(b.w)),
+            kappa: Some(b.kappa),
+        },
+        bounds,
+        cost: CostInfo {
+            planned: cost_map(&rep.plan.cost),
+            built: cost_map(&rep.built),
+            drift,
+        },
+        timing: Some(Timing {
+            phase: "answer".to_string(),
+            samples: u32::try_from(rep.answer_ns.len()).unwrap_or(u32::MAX),
+            warmup_s: 0.0,
+            measurement_s: rep.answer_ns.iter().sum::<u64>() as f64 / 1e9,
+            mean_ns: mean,
+            min_ns: min,
+            max_ns: max,
+            stddev_ns: sd,
+        }),
+        checks: ChecksInfo {
+            present_ok: rep.present.0,
+            absent_bot: rep.absent.0,
+            pins: pins.split(' ').next().unwrap_or("n/a").to_string(),
+        },
+    }
+}
+
+/// `run`.
+pub fn run(ctx: &Ctx, a: &RunArgs) -> CmdResult {
+    if a.keys == 0 {
+        return Err(Failure::usage("--keys must be at least 1"));
+    }
+    let r = prepare(ctx, &a.variant, a.m, a.allow_insecure)?;
+    let vb = usize::try_from(r.store.value_bytes.unwrap_or(0)).unwrap_or(0);
+    let store = synthetic_store(r.store.m, vb)?;
+    let job = Job::Run {
+        recipe: &r,
+        store: &store,
+        keys: a.keys,
+    };
+    let done = match execute_job(&ctx.reg, &r, &job) {
+        Ok(d) => d,
+        Err(f) if f.code == exit::INCOMPATIBLE && r.expect_failure.is_some() => {
+            let want = r.expect_failure.clone().unwrap_or_default();
+            if f.message.contains(&want) {
+                return Ok(Output::ok(format!(
+                    "{}  path = documented refusal\nrefused  {}\nexpected {want}: the recipe documents this failure\n",
+                    r.variant, f.message
+                )));
+            }
+            return Err(Failure {
+                code: exit::CHECK,
+                message: format!("expected {want}, got: {}", f.message),
+            });
+        }
+        Err(f) => return Err(f),
+    };
+    let Done::Run(rep) = done else {
+        return Err(Failure::internal("run produced a trace"));
+    };
+    let (pins, pins_ok) = pin_status(ctx, &r, &rep.built);
+    let insecure = is_insecure(&r);
+    let mut s = String::new();
+    let _ = writeln!(
+        s,
+        "{}  path = {}  contract = false{}",
+        r.variant,
+        rep.path,
+        if insecure { "  INSECURE" } else { "" }
+    );
+    let _ = writeln!(s, "name     {}", rep.name);
+    let phases: Vec<String> = rep
+        .phases
+        .iter()
+        .map(|(n, ns)| format!("{n} {}", secs(*ns)))
+        .collect();
+    let _ = writeln!(
+        s,
+        "build    {}   total {}   (setup phases; indicative, contract=false)",
+        phases.join("  "),
+        secs(rep.setup_ns)
+    );
+    let _ = writeln!(
+        s,
+        "checks   present {}/{} decode, absent {}/{} bot, pins {pins}",
+        rep.present.0, rep.present.1, rep.absent.0, rep.absent.1
+    );
+    let b = &rep.bounds;
+    let target = match r.checks.delta_target {
+        DeltaTarget::None => "none".to_string(),
+        DeltaTarget::Log2(d) => {
+            let met = b.delta.total.log2() <= f64::from(d);
+            format!("{d}: {}", if met { "met" } else { "MISSED" })
+        }
+    };
+    let delta_missed = matches!(r.checks.delta_target, DeltaTarget::Log2(d) if b.delta.total.log2() > f64::from(d));
+    let _ = writeln!(
+        s,
+        "bounds   {}: delta <= 2^{:.2}  xi <= 2^{:.2}  (delta_target {target})",
+        b.theorem,
+        b.delta.total.log2(),
+        b.xi.total.log2()
+    );
+    let _ = writeln!(
+        s,
+        "wire     query {} B, answer {} B, public {} B (payload bytes; equal to the cost columns: {})",
+        rep.wire.0,
+        rep.wire.1,
+        rep.wire.2,
+        rep.wire.0 == rep.built.query_bytes && rep.wire.1 == rep.built.answer_bytes
+    );
+    let _ = writeln!(
+        s,
+        "drift    e: planned {:.4} vs built {:.4}   rho: planned {} vs built {}   cells: planned {} vs built {}",
+        rep.plan.cost.expansion,
+        rep.built.expansion,
+        rep.plan
+            .cost
+            .rho
+            .map_or("-".to_string(), |v| group(u64::from(v))),
+        rep.built
+            .rho
+            .map_or("-".to_string(), |v| group(u64::from(v))),
+        group(rep.plan.cost.n_cells),
+        group(rep.built.n_cells)
+    );
+    let _ = writeln!(
+        s,
+        "timing   query {:.3} ms, answer {:.3} ms, recover {:.3} ms (means over {} lookups; indicative)",
+        mean_ms(&rep.query_ns),
+        mean_ms(&rep.answer_ns),
+        mean_ms(&rep.recover_ns),
+        rep.answer_ns.len()
+    );
+    if let Some(out) = &a.out {
+        let doc = sidecar(ctx, &r, &rep, &pins, insecure);
+        let text =
+            serde_json::to_string_pretty(&doc).map_err(|e| Failure::internal(e.to_string()))?;
+        std::fs::write(out, format!("{text}\n"))
+            .map_err(|e| Failure::internal(format!("{}: {e}", out.display())))?;
+        let _ = writeln!(
+            s,
+            "wrote    {} (schema {RESULT_SCHEMA}, path={}, contract=false)",
+            out.display(),
+            rep.path
+        );
+    }
+    let ok =
+        rep.present.0 == rep.present.1 && rep.absent.0 == rep.absent.1 && pins_ok && !delta_missed;
+    if !ok {
+        let _ = writeln!(s, "FAILED   a check failed (exit 3)");
+    }
+    Ok(Output {
+        text: s,
+        code: if ok { exit::OK } else { exit::CHECK },
+    })
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// trace
+// ---------------------------------------------------------------------------------------------------------
+
+fn trace_scheme<S: Scheme>(
+    s: &S,
+    r: &ResolvedRecipe,
+    store: &VecKv,
+    key: &[u8],
+    server: bool,
+) -> Result<TraceTree, Failure> {
+    let mut ctx = BuildCtx::new(r.seed.clone());
+    let mut rng = ChaCha20Rng::seed_from_u64(0x7472_6163_6521);
+    let b = s.setup(store, &mut ctx, &mut rng)?;
+    let mut tree = s.describe(&b.pp, server.then_some(&b.db), key)?;
+    let c = s.cost(&b.pp)?;
+    tree = tree
+        .field("n_cells", c.n_cells)
+        .field("expansion", format!("{:.4}", c.expansion));
+    Ok(tree)
+}
+
+/// The adapter alone, built with the recipe's seed: where the key's probes land, and what the client decodes.
+fn adapter_tree(
+    reg: &Registry,
+    r: &ResolvedRecipe,
+    store: &VecKv,
+    key: &[u8],
+    server: bool,
+) -> Result<TraceTree, Failure> {
+    let expr = to_registry_expr(
+        r.adapter
+            .as_ref()
+            .ok_or_else(|| Failure::usage("a sweep has no adapter"))?,
+    )?;
+    let value = assemble_adapter(reg, &expr).map_err(|e| Failure::incompatible(e.to_string()))?;
+    let p = r
+        .pir
+        .as_ref()
+        .ok_or_else(|| Failure::usage("a sweep has no PIR"))?;
+    let space = PlainSpace::pow2(p.kappa)?;
+    let vb = r.store.value_bytes.unwrap_or(0);
+    let ctx = BuildCtx::new(r.seed.clone());
+    match value {
+        AdapterValue::Probe(a) => {
+            use keyword_pir_core::Adapter;
+            let codec = PayloadCodec::new(a.fingerprint_bits(), vb, space)?;
+            let mut child = ctx.child("adapter");
+            let enc = a.erased().encode(store, &codec, &mut child)?;
+            let geo = a.erased().geometry(&enc.public)?;
+            let mut probes = Vec::new();
+            a.erased().locate(&enc.public, key, &mut probes)?;
+            let mut t = TraceTree::new("adapter (alone, the recipe's seed)")
+                .field("name", a.erased().name())
+                .field("probes", probes.len())
+                .field("parts", geo.part_lens.len())
+                .field("cell_width_elements", geo.cell_width)
+                .field("capabilities", a.caps().names().join(","));
+            let mut coeffs = vec![0u16; probes.len()];
+            let sums = a
+                .caps()
+                .contains(keyword_pir_erased::AdapterCaps::SUM_DECODE)
+                && a.erased()
+                    .coefficients(&enc.public, key, &mut coeffs)
+                    .is_ok();
+            for (j, pr) in probes.iter().enumerate() {
+                let len = geo.part_lens.get(pr.part as usize).copied().unwrap_or(0);
+                let mut c = TraceTree::new(format!("probe {j}"))
+                    .field("part", pr.part)
+                    .field("position", pr.pos)
+                    .field("part_cells", len);
+                if sums {
+                    c = c.field("decode_coefficient", coeffs[j]);
+                }
+                t = t.child(c);
+            }
+            if server {
+                t = t.field("server_cells", geo.part_lens.iter().sum::<u64>());
+            }
+            Ok(t)
+        }
+        AdapterValue::Linear(l) => {
+            use keyword_pir_core::LinearAdapter;
+            let codec = PayloadCodec::new(l.fingerprint_bits(), vb, space)?;
+            let mut child = ctx.child("adapter");
+            let enc = l.erased().encode(store, &codec, &mut child)?;
+            let g = l.erased().geometry(&enc.public)?;
+            let q = l.erased().locate(&enc.public, key)?;
+            let support = match &q {
+                keyword_pir_core::QueryVector::Unit(row) => format!("unit vector at row {row}"),
+                keyword_pir_core::QueryVector::Sparse(v) => format!("sparse, {} rows", v.len()),
+                keyword_pir_core::QueryVector::Dense(v) => {
+                    format!("dense, {} coefficients", v.len())
+                }
+                _ => "unknown".to_string(),
+            };
+            let mut t = TraceTree::new("adapter (alone, the recipe's seed)")
+                .field("name", l.erased().name())
+                .field("rows", g.rows)
+                .field("lanes", g.lanes)
+                .field("cell_width_elements", g.cell_width)
+                .field("query_vector", support);
+            if let keyword_pir_core::QueryVector::Unit(row) = q {
+                t = t.child(TraceTree::new("query support").field("row", row));
+            }
+            if server {
+                t = t.field(
+                    "server_matrix_elements",
+                    u64::from(g.rows) * u64::from(g.lanes) * u64::from(g.cell_width),
+                );
+            }
+            Ok(t)
+        }
+        AdapterValue::Lane(..) => Err(Failure::usage("a bare lane structure is not a composition")),
+    }
+}
+
+fn tree_json(t: &TraceTree) -> Value {
+    let mut fields = Map::new();
+    for (k, v) in &t.fields {
+        fields.insert(k.clone(), Value::String(v.clone()));
+    }
+    json!({
+        "node": t.node,
+        "fields": fields,
+        "children": t.children.iter().map(tree_json).collect::<Vec<_>>(),
+    })
+}
+
+fn tree_ascii(t: &TraceTree, depth: usize, out: &mut String) {
+    let pad = "  ".repeat(depth);
+    let _ = writeln!(out, "{pad}{}", t.node);
+    for (k, v) in &t.fields {
+        let _ = writeln!(out, "{pad}  {k}: {v}");
+    }
+    for c in &t.children {
+        tree_ascii(c, depth + 1, out);
+    }
+}
+
+/// `trace`.
+pub fn trace(ctx: &Ctx, a: &TraceArgs) -> CmdResult {
+    let key = parse_key(&a.key)?;
+    let r = prepare(ctx, &a.variant, a.m, a.allow_insecure)?;
+    let vb = usize::try_from(r.store.value_bytes.unwrap_or(0)).unwrap_or(0);
+    let store = synthetic_store(r.store.m, vb)?;
+    let job = Job::Trace {
+        recipe: &r,
+        store: &store,
+        key: &key,
+        server: a.server,
+    };
+    let Done::Trace(mut tree) = execute_job(&ctx.reg, &r, &job)? else {
+        return Err(Failure::internal("trace produced a run"));
+    };
+    let adapter = adapter_tree(&ctx.reg, &r, &store, &key, a.server)?;
+    tree.children.push(adapter);
+    let present = store_has(&store, &key);
+    tree.fields
+        .push(("key_in_store".to_string(), present.to_string()));
+    let text = match a.format {
+        TraceFormat::Json => format!(
+            "{}\n",
+            serde_json::to_string_pretty(&tree_json(&tree)).unwrap_or_default()
+        ),
+        TraceFormat::Ascii => {
+            let mut s = String::new();
+            tree_ascii(&tree, 0, &mut s);
+            s
+        }
+    };
+    Ok(Output::ok(text))
+}
+
+fn store_has(store: &VecKv, key: &[u8]) -> bool {
+    store.get(key).is_some()
+}

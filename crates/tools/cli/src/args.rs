@@ -1,0 +1,303 @@
+//! The command line of `07` section 5, as clap derive types.
+use clap::{Args, Parser, Subcommand, ValueEnum};
+
+/// `keyword-pir`: compose, check and plan keyword PIRs.
+#[derive(Parser, Debug)]
+#[command(
+    name = "keyword-pir",
+    version,
+    about = "Compose, check and plan keyword PIRs: a construction, an index PIR and an adapter expression",
+    long_about = "A keyword PIR is a triple (construction, index PIR, adapter expression). This tool lists the \
+catalogue, evaluates the compatibility matrix, plans costs without a Setup, and builds a composition on a small \
+store to check that present keys decode and absent keys give bottom. It never produces contract timings: those \
+come from the bench crate (D37).\n\nExit codes: 0 ok; 1 internal error; 2 incompatible combination; 3 correctness \
+failure in `run`; 4 usage error.",
+    term_width = 100,
+    max_term_width = 100
+)]
+pub struct Cli {
+    /// The command.
+    #[command(subcommand)]
+    pub cmd: Cmd,
+}
+
+/// The commands.
+#[derive(Subcommand, Debug)]
+pub enum Cmd {
+    /// List the catalogue (index PIRs, adapters, compilers, constructions)
+    List(ListArgs),
+    /// Show one entry: parameters, capabilities, citations, notes
+    Show(ShowArgs),
+    /// List the named recipes of the zoo and their variants
+    Zoo(ZooArgs),
+    /// Print the compatibility matrix
+    Matrix(MatrixArgs),
+    /// Say why a triple is refused, and what to change; exit 2 if it is
+    #[command(name = "why-not")]
+    WhyNot(WhyNotArgs),
+    /// Explain a composition: its parts, the theorem, the matrix cell
+    Explain(TargetArgs),
+    /// Parse and resolve an adapter expression
+    #[command(name = "explain-expr")]
+    ExplainExpr(ExplainExprArgs),
+    /// Plan the costs and bounds of a composition from plans alone (no Setup)
+    Estimate(EstimateArgs),
+    /// Build a recipe on a small store and check present and absent keys
+    Run(RunArgs),
+    /// Show how one key travels through a composition
+    Trace(TraceArgs),
+    /// Check or regenerate the generated documents
+    Docs(DocsArgs),
+}
+
+/// The kinds of catalogue entries.
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// Index PIRs.
+    Pirs,
+    /// Leaf adapters.
+    Adapters,
+    /// Compilers.
+    Compilers,
+    /// Constructions.
+    Constructions,
+}
+
+/// Maturity levels.
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MaturityArg {
+    /// On the paper path.
+    Reference,
+    /// Runs, not paper-backed.
+    Experimental,
+    /// Insecure by design.
+    InsecureTest,
+}
+
+/// `list`.
+#[derive(Args, Debug)]
+pub struct ListArgs {
+    /// Only this kind of entry (default: all)
+    pub kind: Option<Kind>,
+    /// Only entries with all of these capabilities (comma separated, for example `windowed,sum-decode`)
+    #[arg(long, value_delimiter = ',')]
+    pub caps: Vec<String>,
+    /// Only entries of this maturity
+    #[arg(long, value_enum)]
+    pub maturity: Option<MaturityArg>,
+    /// Print JSON
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// `show`.
+#[derive(Args, Debug)]
+pub struct ShowArgs {
+    /// The catalogue id (for example `frodo`, `bff`, `interleave`, `linear`)
+    pub id: String,
+    /// Print JSON
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// `zoo`.
+#[derive(Args, Debug)]
+pub struct ZooArgs {
+    /// Only recipes with this tag (`paper`, `table2`, `table3`, ...)
+    #[arg(long)]
+    pub tag: Option<String>,
+    /// Print JSON
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// The output formats of `matrix`.
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MatrixFormat {
+    /// A Markdown table.
+    Md,
+    /// An aligned text table.
+    Ascii,
+    /// JSON.
+    Json,
+}
+
+/// `matrix`.
+#[derive(Args, Debug)]
+pub struct MatrixArgs {
+    /// Only this construction (`generic`, `partite`, `homomorphic`, `linear`)
+    #[arg(long)]
+    pub construction: Option<String>,
+    /// Only this index PIR (`frodo`, `simple`)
+    #[arg(long)]
+    pub pir: Option<String>,
+    /// The reference store size (the Binary fuse filter's window depends on it)
+    #[arg(long, default_value = "1e6", value_parser = parse_count)]
+    pub m: u64,
+    /// The output format
+    #[arg(long, value_enum, default_value = "ascii")]
+    pub format: MatrixFormat,
+}
+
+/// `why-not`.
+#[derive(Args, Debug)]
+pub struct WhyNotArgs {
+    /// The construction: `generic`, `partite`, `homomorphic` or `linear`
+    pub construction: String,
+    /// The index PIR: `frodo` or `simple`
+    pub pir: String,
+    /// The adapter expression, for example `bff{arity=3}`
+    pub expr: String,
+    /// The reference store size
+    #[arg(long, default_value = "1e6", value_parser = parse_count)]
+    pub m: u64,
+    /// At most this many suggestions
+    #[arg(long, default_value_t = 6)]
+    pub limit: usize,
+}
+
+/// A composition named by a recipe variant, or by three words.
+#[derive(Args, Debug)]
+pub struct TargetArgs {
+    /// A recipe variant (`lanepir-s@256`; a base id means its default variant), or a construction, a PIR and an
+    /// adapter expression
+    #[arg(num_args = 1..=3, value_names = ["VARIANT | CONSTRUCTION", "PIR", "EXPR"])]
+    pub target: Vec<String>,
+}
+
+/// `explain-expr`.
+#[derive(Args, Debug)]
+pub struct ExplainExprArgs {
+    /// The adapter expression
+    pub expr: String,
+    /// Resolve `auto` for this PIR (`frodo` or `simple`)
+    #[arg(long, default_value = "simple")]
+    pub pir: String,
+    /// The reference store size
+    #[arg(long, default_value = "1e6", value_parser = parse_count)]
+    pub m: u64,
+    /// Print JSON
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// The output formats of `estimate`.
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EstimateFormat {
+    /// Aligned text.
+    Table,
+    /// JSON.
+    Json,
+    /// One header line and one row.
+    Csv,
+}
+
+/// `estimate`.
+#[derive(Args, Debug)]
+pub struct EstimateArgs {
+    /// A recipe variant, or a construction, a PIR and an adapter expression
+    #[arg(num_args = 1..=3, value_names = ["VARIANT | CONSTRUCTION", "PIR", "EXPR"])]
+    pub target: Vec<String>,
+    /// Override a value: `m`, `value_bytes`, `kappa`, `n` or `shape`
+    #[arg(long = "set", value_name = "KEY=VALUE")]
+    pub set: Vec<String>,
+    /// Sweep a value (arrives with the estimator polish of F3)
+    #[arg(long, value_name = "KEY=A,B,C")]
+    pub sweep: Option<String>,
+    /// Divide by the ideal baseline (arrives with F3)
+    #[arg(long)]
+    pub relative: bool,
+    /// Fit the exact rho by placement (arrives with F3)
+    #[arg(long)]
+    pub fit: bool,
+    /// The output format
+    #[arg(long, value_enum, default_value = "table")]
+    pub format: EstimateFormat,
+}
+
+/// `run`.
+#[derive(Args, Debug)]
+pub struct RunArgs {
+    /// A recipe variant (`lanepir-s@256`; a base id means its default variant)
+    pub variant: String,
+    /// The number of pairs (default: the recipe's own scale)
+    #[arg(long, value_parser = parse_count)]
+    pub m: Option<u64>,
+    /// Present keys and absent keys to check
+    #[arg(long, default_value_t = 16)]
+    pub keys: u32,
+    /// Run an INSECURE entry (MockPir)
+    #[arg(long)]
+    pub allow_insecure: bool,
+    /// Write the result document (`keyword-pir/result/v1`) to this file
+    #[arg(long, value_name = "FILE")]
+    pub out: Option<std::path::PathBuf>,
+}
+
+/// The output formats of `trace`.
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TraceFormat {
+    /// JSON.
+    Json,
+    /// Indented text.
+    Ascii,
+}
+
+/// `trace`.
+#[derive(Args, Debug)]
+pub struct TraceArgs {
+    /// A recipe variant
+    pub variant: String,
+    /// The key: text, or `0x` and hex digits
+    #[arg(long)]
+    pub key: String,
+    /// The number of pairs (default: the recipe's own scale)
+    #[arg(long, value_parser = parse_count)]
+    pub m: Option<u64>,
+    /// Also show the server's view of the database
+    #[arg(long)]
+    pub server: bool,
+    /// Run an INSECURE entry (MockPir)
+    #[arg(long)]
+    pub allow_insecure: bool,
+    /// The output format
+    #[arg(long, value_enum, default_value = "ascii")]
+    pub format: TraceFormat,
+}
+
+/// `docs`.
+#[derive(Args, Debug)]
+#[command(group = clap::ArgGroup::new("mode").required(true).args(["check", "write"]))]
+pub struct DocsArgs {
+    /// Fail if a generated document is stale or a recipe does not resolve
+    #[arg(long)]
+    pub check: bool,
+    /// Regenerate the documents
+    #[arg(long)]
+    pub write: bool,
+    /// The repository root (default: the current directory)
+    #[arg(long, default_value = ".")]
+    pub root: std::path::PathBuf,
+}
+
+/// A count such as `20000`, `1e6` or `1_000_000`.
+///
+/// # Errors
+/// A message when the text is not a positive whole number.
+pub fn parse_count(s: &str) -> Result<u64, String> {
+    let t: String = s.chars().filter(|c| *c != '_').collect();
+    if let Ok(v) = t.parse::<u64>() {
+        return if v == 0 {
+            Err("must be positive".into())
+        } else {
+            Ok(v)
+        };
+    }
+    let x: f64 = t.parse().map_err(|_| format!("`{s}` is not a number"))?;
+    if !((1.0..=1e15).contains(&x) && x.fract() == 0.0) {
+        return Err(format!("`{s}` is not a whole number between 1 and 10^15"));
+    }
+    // A whole float in range: the cast is exact.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    Ok(x as u64)
+}

@@ -619,8 +619,10 @@ dependencies = [
  "keyword-pir-recipe",
  "keyword-pir-registry",
  "keyword-pir-zoo",
+ "rand_chacha 0.10.0",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
 ]
 
