@@ -1,0 +1,599 @@
+//! The drivers behind the bench targets and the subcommands: recipe lookup, scale, pins, guards, dispatch through
+//! the zoo, sinks and the sidecar. Bench targets and the binary both call these, so the timed call is the typed
+//! `K::answer` in either.
+
+use std::path::Path;
+
+use keyword_pir_core::Seed;
+use keyword_pir_recipe::result::Bench;
+use keyword_pir_recipe::{ResolvedRecipe, Sweep};
+use keyword_pir_zoo::{KeywordVisitor, dispatch};
+
+use crate::appb;
+use crate::catalog::{Catalog, Variant, table_tag};
+use crate::cli::{AnswerArgs, Common, ParityArgs, Select, SetupArgs, parse_seeds};
+use crate::csv::{Kind, PaperSink, PlainSink, RowBuilder};
+use crate::env::RunMeta;
+use crate::error::BenchError;
+use crate::expand;
+use crate::guard;
+use crate::instance::{
+    AnswerSpec, AnswerVisitor, ParamsVisitor, ProbeVisitor, SELFCHECK_ABSENT, SELFCHECK_PRESENT,
+    SetupSpec, SetupVisitor,
+};
+use crate::measure::ContractKnobs;
+use crate::pins::{PinFacts, PinMode, PinStatus, PinStore};
+use crate::sidecar;
+
+/// Threads of the untimed preamble: `$KWPIR_SETUP_THREADS`, else the cores up to 8 (output is identical for any
+/// value, D13; `setup_mode` records which regime ran).
+fn setup_threads() -> usize {
+    std::env::var("KWPIR_SETUP_THREADS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|&n| n >= 1)
+        .unwrap_or_else(|| {
+            std::thread::available_parallelism()
+                .map_or(1, std::num::NonZeroUsize::get)
+                .min(8)
+        })
+}
+
+fn max_mem(c: &Common) -> Result<f64, BenchError> {
+    match c.max_mem_gb {
+        Some(x) if x > 0.0 => Ok(x),
+        Some(_) => Err(BenchError::InvalidArgs {
+            what: "--max-mem-gb must be positive".into(),
+        }),
+        None => guard::default_max_mem_gb(),
+    }
+}
+
+fn catalog_of(c: &Common) -> Result<Catalog, BenchError> {
+    Catalog::load(Some(&c.recipes_dir))
+}
+
+/// Dispatch `r` to `visitor`; a missing arm and a construction failure become errors (an expected failure is
+/// named as such).
+fn dispatch_or_err<V: KeywordVisitor>(r: &ResolvedRecipe, v: V) -> Result<V::Out, BenchError> {
+    match dispatch(r, v) {
+        None => Err(BenchError::InvalidArgs {
+            what: format!(
+                "{} has no typed arm (a sweep, an unsupported value, or MockPir without feature `mock`)",
+                r.variant
+            ),
+        }),
+        Some(Err(e)) => match &r.expect_failure {
+            Some(code) => Err(BenchError::ExpectedFailure {
+                code: code.clone(),
+                message: e.to_string(),
+            }),
+            None => Err(e.into()),
+        },
+        Some(Ok(out)) => Ok(out),
+    }
+}
+
+fn pin_label(existing: bool, r: &ResolvedRecipe) -> &'static str {
+    match (existing, r.is_paper_scale()) {
+        (true, _) => "ok",
+        (false, true) => "unpinned",
+        (false, false) => "written",
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// answer
+// ---------------------------------------------------------------------------------------------------------
+
+/// The `answer` bench: one variant, one contract row.
+///
+/// # Errors
+/// Any [`BenchError`]; no row is written for a failed guard, self-check, size assertion or pin check.
+pub fn answer(a: &AnswerArgs) -> Result<(), BenchError> {
+    guard::refuse_debug_build(a.common.allow_debug)?;
+    let spec_knobs = ContractKnobs {
+        sample_size: a.knobs.samples,
+        warmup_secs: a.knobs.warmup_secs,
+        measurement_secs: a.knobs.measurement_secs,
+    };
+    let mut overrides: Vec<&'static str> = Vec::new();
+    if a.common.allow_debug {
+        overrides.push("allow-debug");
+    }
+    if a.seed.is_some() {
+        overrides.push("seed");
+    }
+    let selfcheck = match a.selfcheck_keys {
+        Some(n) => {
+            if n != SELFCHECK_PRESENT {
+                overrides.push("selfcheck-keys");
+            }
+            (n, n)
+        }
+        None => (SELFCHECK_PRESENT, SELFCHECK_ABSENT),
+    };
+    answer_with(
+        &a.common, &a.recipe, spec_knobs, a.seed, selfcheck, overrides, false, true,
+    )
+}
+
+/// The body of [`answer`], with the dry-run and thread-check switches the unit tests need.
+///
+/// # Errors
+/// As [`answer`].
+#[allow(clippy::too_many_arguments)]
+pub fn answer_with(
+    common: &Common,
+    recipe: &str,
+    knobs: ContractKnobs,
+    seed: Option<u64>,
+    selfcheck: (usize, usize),
+    overrides: Vec<&'static str>,
+    dry_run: bool,
+    require_single_thread: bool,
+) -> Result<(), BenchError> {
+    let catalog = catalog_of(common)?;
+    let variant = catalog.find(recipe)?;
+    let scale = common.scale();
+    let mut r = scale.apply(&variant.resolved)?;
+    if let Some(s) = seed {
+        r.seed = Seed::from_u64(s);
+        r.seed_source = format!("u64:{s}");
+        // The hash covers the seed source: recompute it.
+        r = r.with_store_m(r.store.m)?;
+    }
+    let scaled = scale.is_scaled();
+    let results = common.results();
+    let store = PinStore::new(&catalog, &results);
+    let existing = store.lookup(&variant, &r)?;
+    if r.is_paper_scale() && existing.is_none() && !common.allow_unpinned {
+        return Err(BenchError::Unpinned {
+            variant: variant.id.to_string(),
+        });
+    }
+    let meta = RunMeta::from_env();
+    let table = table_tag(&meta.table, &r, scaled);
+    let spec = AnswerSpec {
+        meta: meta.clone(),
+        table: table.clone(),
+        dev: scaled,
+        knobs,
+        overrides,
+        selfcheck,
+        pins: existing.clone(),
+        max_mem_gb: max_mem(common)?,
+        setup_threads: setup_threads(),
+        require_single_thread,
+        dry_run,
+    };
+    println!("answer: {} (m = {}, table {table})", r.variant, r.store.m);
+    let out = dispatch_or_err(&r, AnswerVisitor { spec })??;
+    println!("answer: {}", out.summary);
+    if existing.is_none() && !r.is_paper_scale() {
+        store.store(&variant, &r, &out.facts)?;
+    }
+    let contract = out.row.get("contract") == Some("1");
+    match &out.measured {
+        Some(m) if m.contract => PaperSink::open(&results)?.append(&out.row, m)?,
+        _ => PlainSink::open(&results, Kind::Bench(Bench::Answer))?.append(&out.row)?,
+    }
+    sidecar::record(
+        &results,
+        &meta,
+        &r,
+        pin_label(existing.is_some(), &r),
+        &table,
+        contract,
+    )?;
+    println!("answer: row appended to {}/answer.csv", results.display());
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// setup
+// ---------------------------------------------------------------------------------------------------------
+
+/// The `setup` bench: wall-clock trials of Setup with their phases, one row per trial.
+///
+/// # Errors
+/// Any [`BenchError`].
+pub fn setup(a: &SetupArgs) -> Result<(), BenchError> {
+    guard::refuse_debug_build(a.common.allow_debug)?;
+    let catalog = catalog_of(&a.common)?;
+    let variant = catalog.find(&a.recipe)?;
+    let scale = a.common.scale();
+    let r = scale.apply(&variant.resolved)?;
+    let scaled = scale.is_scaled();
+    let results = a.common.results();
+    let store = PinStore::new(&catalog, &results);
+    let existing = store.lookup(&variant, &r)?;
+    if r.is_paper_scale() && existing.is_none() && !a.common.allow_unpinned {
+        return Err(BenchError::Unpinned {
+            variant: variant.id.to_string(),
+        });
+    }
+    let selfcheck: &'static str = match a.selfcheck.as_str() {
+        "every" => "every",
+        "none" => "none",
+        _ => "last",
+    };
+    let mut overrides = Vec::new();
+    if a.common.allow_debug {
+        overrides.push("allow-debug");
+    }
+    let meta = RunMeta::from_env();
+    let table = table_tag(&meta.table, &r, scaled);
+    let spec = SetupSpec {
+        meta: meta.clone(),
+        table: table.clone(),
+        dev: scaled,
+        trials: a.trials,
+        overrides,
+        pins: existing.clone(),
+        max_mem_gb: max_mem(&a.common)?,
+        selfcheck,
+    };
+    println!(
+        "setup: {} (m = {}, {} trials)",
+        r.variant, r.store.m, a.trials
+    );
+    let (rows, facts) = dispatch_or_err(&r, SetupVisitor { spec })??;
+    if existing.is_none() && !r.is_paper_scale() {
+        store.store(&variant, &r, &facts)?;
+    }
+    let mut sink = PlainSink::open(&results, Kind::Bench(Bench::Setup))?;
+    let mut contract = true;
+    let mut digests = Vec::new();
+    for row in &rows {
+        contract &= row.get("contract") == Some("1");
+        digests.push((
+            row.get("db_digest").unwrap_or("").to_string(),
+            row.get("hint_digest").unwrap_or("").to_string(),
+        ));
+        sink.append(row)?;
+        println!(
+            "setup: trial {}: total {} s (fit {}, place {}, solve {}, peel {}, hint {})",
+            row.get("trial").unwrap_or("?"),
+            row.get("total_s").unwrap_or("?"),
+            row.get("fit_s").unwrap_or("?"),
+            row.get("place_s").unwrap_or("?"),
+            row.get("solve_s").unwrap_or("?"),
+            row.get("peel_s").unwrap_or("?"),
+            row.get("hint_s").unwrap_or("?"),
+        );
+    }
+    // PLACE-SHARE = (fit + place) / total of the last trial (D70), for the console; the report derives it per cell.
+    if let Some(last) = rows.last() {
+        let f = |c: &str| {
+            last.get(c)
+                .and_then(|x| x.parse::<f64>().ok())
+                .unwrap_or(0.0)
+        };
+        let total = f("total_s");
+        if total > 0.0 {
+            println!(
+                "setup: PLACE-SHARE = {:.3}",
+                (f("fit_s") + f("place_s")) / total
+            );
+        }
+    }
+    let det = digests.windows(2).all(|w| w[0] == w[1]);
+    println!("setup: DET (digests equal across trials): {det}");
+    if !det {
+        return Err(BenchError::Invariant {
+            what: format!(
+                "{}: the digests differ across trials (SETUP-DET)",
+                r.variant
+            ),
+        });
+    }
+    sidecar::record(
+        &results,
+        &meta,
+        &r,
+        pin_label(existing.is_some(), &r),
+        &table,
+        contract,
+    )
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// params
+// ---------------------------------------------------------------------------------------------------------
+
+/// The `params` subcommand: plans only.
+///
+/// # Errors
+/// Any [`BenchError`].
+pub fn params(common: &Common, select: &Select) -> Result<(), BenchError> {
+    let catalog = catalog_of(common)?;
+    let scale = common.scale();
+    let scaled = scale.is_scaled();
+    let results = common.results();
+    let store = PinStore::new(&catalog, &results);
+    let meta = RunMeta::from_env();
+    let mut sink = PlainSink::open(&results, Kind::Bench(Bench::Params))?;
+    let mut failures = 0u32;
+    for v in catalog.select(&select.selection())? {
+        let r = scale.apply(&v.resolved)?;
+        let pins = store.lookup(&v, &r)?;
+        let visitor = ParamsVisitor {
+            meta: meta.clone(),
+            table: table_tag(&meta.table, &r, scaled),
+            dev: scaled,
+            pins,
+        };
+        match dispatch(&r, visitor) {
+            Some(Ok(Ok((row, line)))) => {
+                println!("{line}");
+                sink.append(&row)?;
+            }
+            Some(Err(e)) if r.expect_failure.is_some() => {
+                println!("{:<24} expected failure: {e}", r.variant.to_string());
+            }
+            Some(Ok(Err(e))) => {
+                failures += 1;
+                println!("{:<24} FAILED: {e}", r.variant.to_string());
+            }
+            Some(Err(e)) => {
+                failures += 1;
+                println!("{:<24} FAILED: {e}", r.variant.to_string());
+            }
+            None => println!("{:<24} (no typed arm)", r.variant.to_string()),
+        }
+    }
+    if failures > 0 {
+        return Err(BenchError::Invariant {
+            what: format!("{failures} variants failed to plan"),
+        });
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// pins
+// ---------------------------------------------------------------------------------------------------------
+
+/// What `pins` found.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct PinsReport {
+    /// One line per variant.
+    pub lines: Vec<String>,
+    /// Variants whose pins differ from what the adapter fixes.
+    pub drifted: usize,
+    /// Variants verify-only found unpinned.
+    pub unpinned: usize,
+}
+
+/// The `pins` subcommand. Returns the report; the caller exits 3 if `drifted > 0`.
+///
+/// # Errors
+/// Any [`BenchError`] other than drift (drift is reported, so every variant is visited).
+pub fn pins(common: &Common, select: &Select, mode: PinMode) -> Result<PinsReport, BenchError> {
+    let catalog = catalog_of(common)?;
+    let scale = common.scale();
+    let results = common.results();
+    let store = PinStore::new(&catalog, &results);
+    let mut report = PinsReport::default();
+    for v in catalog.select(&select.selection())? {
+        let r = scale.apply(&v.resolved)?;
+        let probe = dispatch_or_err(&r, ProbeVisitor)??;
+        let facts = PinFacts::from_probe(&probe);
+        let status = store.apply(&v, &r, &facts, mode)?;
+        let place = if r.is_paper_scale() {
+            "recipe"
+        } else {
+            "dev cache"
+        };
+        let line = match &status {
+            PinStatus::Written => format!("{}: pins written ({place})", v.id),
+            PinStatus::Ok => format!("{}: ok", v.id),
+            PinStatus::Unpinned => {
+                report.unpinned += 1;
+                format!("{}: UNPINNED", v.id)
+            }
+            PinStatus::Drift(d) => {
+                report.drifted += 1;
+                format!("{}: DRIFT {}", v.id, d.join("; "))
+            }
+        };
+        println!("{line}");
+        report.lines.push(line);
+    }
+    Ok(report)
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// expand and appb
+// ---------------------------------------------------------------------------------------------------------
+
+fn sweep_recipe(c: &Catalog, base: &str) -> Result<(ResolvedRecipe, Sweep), BenchError> {
+    let sweep = c.sweep(base)?;
+    let v: Variant = c.find(base)?;
+    Ok((v.resolved, sweep))
+}
+
+/// Arguments of [`expand`] after defaults are applied.
+#[derive(Debug, Clone)]
+pub struct ExpandRun {
+    /// The study.
+    pub study: expand::Study,
+    /// Lane counts.
+    pub lanes: Vec<u32>,
+    /// Seeds.
+    pub seeds: Vec<u64>,
+    /// Layouts.
+    pub variants: Vec<expand::Variant>,
+    /// Workers.
+    pub jobs: u32,
+}
+
+/// The `expand` subcommand.
+///
+/// # Errors
+/// Any [`BenchError`].
+#[allow(clippy::too_many_arguments)]
+pub fn expand_cmd(
+    common: &Common,
+    beta: u32,
+    eta: Option<u32>,
+    lanes: &[u32],
+    seeds: Option<&str>,
+    variants: &[String],
+    jobs: Option<u32>,
+) -> Result<Vec<RowBuilder>, BenchError> {
+    let catalog = catalog_of(common)?;
+    let (recipe, sweep) = sweep_recipe(&catalog, "expansion-figure")?;
+    let Sweep::Expand(es) = sweep else {
+        return Err(BenchError::InvalidArgs {
+            what: "expansion-figure is not an expand sweep".into(),
+        });
+    };
+    let scaled = common.scale().is_scaled();
+    let m = common
+        .m
+        .unwrap_or(if common.dev { 16_384 } else { recipe.store.m });
+    let lanes = if !lanes.is_empty() {
+        lanes.to_vec()
+    } else if common.dev {
+        vec![1, 4, 16]
+    } else {
+        es.lanes.clone()
+    };
+    let seeds = match seeds {
+        Some(s) => parse_seeds(s)?,
+        None if common.dev => vec![1, 2],
+        None => es.seeds.clone(),
+    };
+    let jobs = jobs.unwrap_or(if common.dev { 2 } else { es.jobs });
+    let variants: Result<Vec<_>, _> = variants.iter().map(|v| expand::Variant::parse(v)).collect();
+    let run = ExpandRun {
+        study: expand::Study {
+            m,
+            beta,
+            eta: eta.unwrap_or(es.eta),
+        },
+        lanes,
+        seeds,
+        variants: variants?,
+        jobs,
+    };
+    let meta = RunMeta::from_env();
+    let table = if scaled || m != recipe.store.m {
+        "dev".to_string()
+    } else {
+        "exp".to_string()
+    };
+    let list = expand::jobs_for(&run.lanes, &run.seeds, &run.variants);
+    println!(
+        "expand: m = {m}, beta = {beta}, eta = {}, {} jobs on {} workers",
+        run.study.eta,
+        list.len(),
+        run.jobs
+    );
+    let outcomes = expand::run(&list, &run.study, run.jobs)?;
+    let rows: Vec<RowBuilder> = outcomes
+        .iter()
+        .map(|o| expand::row_of(o, &run.study, run.jobs, &meta, &recipe, &table))
+        .collect::<Result<_, _>>()?;
+    let mut sink = PlainSink::open(&common.results(), Kind::Bench(Bench::Expansion))?;
+    for r in &rows {
+        sink.append(r)?;
+    }
+    Ok(rows)
+}
+
+/// The `appb` subcommand.
+///
+/// # Errors
+/// Any [`BenchError`].
+pub fn appb_cmd(
+    common: &Common,
+    lanes: &[u32],
+    seeds: Option<&str>,
+    arity: Option<u32>,
+) -> Result<Vec<RowBuilder>, BenchError> {
+    let catalog = catalog_of(common)?;
+    let (recipe, sweep) = sweep_recipe(&catalog, "appb-servable")?;
+    let Sweep::Appb(ap) = sweep else {
+        return Err(BenchError::InvalidArgs {
+            what: "appb-servable is not an appb sweep".into(),
+        });
+    };
+    let m = common
+        .m
+        .unwrap_or(if common.dev { 20_000 } else { recipe.store.m });
+    let lanes = if !lanes.is_empty() {
+        lanes.to_vec()
+    } else if common.dev {
+        vec![7]
+    } else {
+        ap.lanes.clone()
+    };
+    let seeds = match seeds {
+        Some(s) => parse_seeds(s)?,
+        None if common.dev => vec![1],
+        None => ap.seeds.clone(),
+    };
+    let arity = match arity {
+        Some(a) => a,
+        None => recipe
+            .adapter
+            .as_ref()
+            .and_then(|e| e.param("arity"))
+            .and_then(keyword_pir_recipe::Value::as_int)
+            .and_then(|a| u32::try_from(a).ok())
+            .unwrap_or(3),
+    };
+    let meta = RunMeta::from_env();
+    let table = if common.dev || m != recipe.store.m {
+        "dev"
+    } else {
+        "exp"
+    };
+    let rows = appb::run(m, arity, &lanes, &seeds, &meta, &recipe, table)?;
+    let mut sink = PlainSink::open(&common.results(), Kind::Appb)?;
+    for r in &rows {
+        sink.append(r)?;
+    }
+    Ok(rows)
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// kernel_parity
+// ---------------------------------------------------------------------------------------------------------
+
+/// The `kernel_parity` bench (manual gate, author's machine): the typed Sigma_lane `answer` against the PIR's
+/// own `answer` on the same database and query, both under the Criterion contract.
+///
+/// # Errors
+/// Any [`BenchError`]; [`BenchError::InvalidArgs`] for a recipe that is not a linear construction.
+pub fn kernel_parity(a: &ParityArgs) -> Result<(), BenchError> {
+    guard::refuse_debug_build(a.common.allow_debug)?;
+    let catalog = catalog_of(&a.common)?;
+    let variant = catalog.find(&a.recipe)?;
+    let r = a.common.scale().apply(&variant.resolved)?;
+    let knobs = ContractKnobs {
+        sample_size: a.knobs.samples,
+        warmup_secs: a.knobs.warmup_secs,
+        measurement_secs: a.knobs.measurement_secs,
+    };
+    let max_mem_gb = max_mem(&a.common)?;
+    let out = dispatch_or_err(
+        &r,
+        crate::parity::ParityVisitor {
+            knobs,
+            max_mem_gb,
+            setup_threads: setup_threads(),
+        },
+    )??;
+    println!("{out}");
+    Ok(())
+}
+
+/// Where a sweep driver writes, for messages.
+#[must_use]
+pub fn csv_path(dir: &Path, kind: Kind) -> std::path::PathBuf {
+    dir.join(format!("{}.csv", kind.name()))
+}

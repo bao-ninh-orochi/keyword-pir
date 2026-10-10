@@ -1,0 +1,234 @@
+// PORTED-FROM: LanePIR crates/lanepir-bench/src/env.rs @ 13b6a5a4cc3f17970893baf998638be9bd0509ad (Apache-2.0)
+// Changed: `LANEPIR_*` becomes `KWPIR_*`; `RunMeta` gains `cpu`, `os`, `utc`, `framework_version`, `catalogue_hash` and `table` (the provenance of the JSON sidecar, 09 section 5) and can be built from an explicit environment so the golden CSV test uses a fixed fake one; the pure-function tests are kept.
+
+//! `RunMeta`: the run-level provenance every CSV row and the JSON sidecar carry, and `SetupMode`.
+//!
+//! `RunMeta::from_env()` reads the `KWPIR_*` variables that `scripts/lib.sh`'s `export_provenance()` sets, with
+//! documented fallbacks, so a run outside any script still produces a well-formed, if less informative, row. Each
+//! field's resolution is a small pure function taking the raw value, so the fallback logic is unit-tested without
+//! mutating the process environment (`std::env::set_var` is unsafe under edition 2024; the workspace forbids
+//! `unsafe`).
+//!
+//! `target_features` is computed at compile time: `cfg!(target_feature = "...")` over eight features, joined with
+//! `+` in a fixed order, so a non-contract build (`-C target-cpu=native`) is visible in every row.
+
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// The run-level provenance of one process.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunMeta {
+    /// `KWPIR_RUN_ID`: `YYYYmmddTHHMMSSZ-<hostshort>`, set once per script invocation. Falls back to
+    /// `manual-<unix-seconds>`.
+    pub run_id: String,
+    /// `KWPIR_GIT_COMMIT`: 12 hex digits, `-dirty` suffixed for a dirty tree. Falls back to `unknown`.
+    pub git_commit: String,
+    /// `KWPIR_MACHINE`: `<host> | <cpu model>`, commas mapped to `;`. Falls back to `unknown`.
+    pub machine: String,
+    /// `KWPIR_CPU`: the CPU model. Falls back to `unknown`.
+    pub cpu: String,
+    /// `KWPIR_RUSTC`: the full `rustc --version`. Falls back to `unknown`.
+    pub rustc: String,
+    /// `KWPIR_RUSTFLAGS`. Falls back to `none`.
+    pub rustflags: String,
+    /// Compile-time CPU/SIMD feature string.
+    pub target_features: String,
+    /// The operating system (`std::env::consts::OS`).
+    pub os: String,
+    /// UTC time of the process start, `YYYY-MM-DDTHH:MM:SSZ`.
+    pub utc: String,
+    /// The version of this crate (the framework version).
+    pub framework_version: String,
+    /// The catalogue hash; `none` until the catalogue crate exists.
+    pub catalogue_hash: String,
+    /// `KWPIR_TABLE`: `t2`, `t3`, `setup`, `exp` or `dev`, set by the reproduce step. Empty when unset.
+    pub table: String,
+}
+
+/// Which phases of a setup (or preamble) were single-threaded, the `setup_mode` provenance column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SetupMode {
+    /// Every preamble or setup phase was single-threaded (the paper's timed regime).
+    Reference,
+    /// Some preamble or setup phase used a parallel twin.
+    Parallel,
+    /// No setup at all in this run (params, placement studies).
+    None,
+}
+
+impl SetupMode {
+    /// `reference`, `parallel` or `none`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Reference => "reference",
+            Self::Parallel => "parallel",
+            Self::None => "none",
+        }
+    }
+}
+
+impl std::fmt::Display for SetupMode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+const FEATURE_NAMES: [&str; 8] = [
+    "sse2", "sse4.2", "avx", "avx2", "fma", "avx512f", "neon", "sve",
+];
+
+impl RunMeta {
+    /// Read every field from its `KWPIR_*` environment variable, with the fallbacks of the field docs.
+    #[must_use]
+    pub fn from_env() -> Self {
+        Self::from_lookup(|k| std::env::var(k).ok(), now_unix_secs())
+    }
+
+    /// Build from an arbitrary lookup (the golden tests pass a fixed one).
+    #[must_use]
+    pub fn from_lookup(get: impl Fn(&str) -> Option<String>, now_unix_secs: u64) -> Self {
+        Self {
+            run_id: resolve_run_id(get("KWPIR_RUN_ID").as_deref(), now_unix_secs),
+            git_commit: env_or(get("KWPIR_GIT_COMMIT").as_deref(), "unknown"),
+            machine: env_or(get("KWPIR_MACHINE").as_deref(), "unknown").replace(',', ";"),
+            cpu: env_or(get("KWPIR_CPU").as_deref(), "unknown"),
+            rustc: env_or(get("KWPIR_RUSTC").as_deref(), "unknown"),
+            rustflags: env_or(get("KWPIR_RUSTFLAGS").as_deref(), "none"),
+            target_features: target_features_string(),
+            os: std::env::consts::OS.to_string(),
+            utc: utc_string(now_unix_secs),
+            framework_version: env!("CARGO_PKG_VERSION").to_string(),
+            catalogue_hash: "none".to_string(),
+            table: env_or(get("KWPIR_TABLE").as_deref(), ""),
+        }
+    }
+}
+
+fn now_unix_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// `env_value` if present and non-empty, else `fallback`.
+fn env_or(env_value: Option<&str>, fallback: &str) -> String {
+    match env_value {
+        Some(v) if !v.is_empty() => v.to_string(),
+        _ => fallback.to_string(),
+    }
+}
+
+/// `run_id`: the environment value, else `manual-<now>`.
+fn resolve_run_id(env_value: Option<&str>, now_unix_secs: u64) -> String {
+    match env_value {
+        Some(v) if !v.is_empty() => v.to_string(),
+        _ => format!("manual-{now_unix_secs}"),
+    }
+}
+
+/// `flags[i]` corresponds to `FEATURE_NAMES[i]`; joined with `+`, or `none`.
+fn features_from(flags: [bool; 8]) -> String {
+    let joined = FEATURE_NAMES
+        .iter()
+        .zip(flags)
+        .filter_map(|(name, present)| present.then_some(*name))
+        .collect::<Vec<_>>()
+        .join("+");
+    if joined.is_empty() {
+        "none".to_string()
+    } else {
+        joined
+    }
+}
+
+fn target_features_string() -> String {
+    features_from([
+        cfg!(target_feature = "sse2"),
+        cfg!(target_feature = "sse4.2"),
+        cfg!(target_feature = "avx"),
+        cfg!(target_feature = "avx2"),
+        cfg!(target_feature = "fma"),
+        cfg!(target_feature = "avx512f"),
+        cfg!(target_feature = "neon"),
+        cfg!(target_feature = "sve"),
+    ])
+}
+
+/// `YYYY-MM-DDTHH:MM:SSZ` from Unix seconds (civil-from-days, proleptic Gregorian).
+fn utc_string(secs: u64) -> String {
+    let days = i64::try_from(secs / 86_400).unwrap_or(0);
+    let rem = secs % 86_400;
+    let (h, mi, s) = (rem / 3600, rem % 3600 / 60, rem % 60);
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    format!("{y:04}-{m:02}-{d:02}T{h:02}:{mi:02}:{s:02}Z")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn run_id_prefers_the_environment_then_falls_back_to_manual() {
+        assert_eq!(
+            resolve_run_id(Some("20261010T000000Z-vm"), 1_800_000_000),
+            "20261010T000000Z-vm"
+        );
+        assert_eq!(resolve_run_id(None, 1_800_000_000), "manual-1800000000");
+        assert_eq!(resolve_run_id(Some(""), 42), "manual-42");
+    }
+
+    #[test]
+    fn env_or_treats_empty_as_unset() {
+        assert_eq!(env_or(Some("x"), "d"), "x");
+        assert_eq!(env_or(Some(""), "d"), "d");
+        assert_eq!(env_or(None, "d"), "d");
+    }
+
+    #[test]
+    fn features_join_in_fixed_order() {
+        assert_eq!(features_from([false; 8]), "none");
+        assert_eq!(
+            features_from([true, false, false, true, false, false, false, false]),
+            "sse2+avx2"
+        );
+        assert_eq!(
+            features_from([false, false, false, false, false, false, true, false]),
+            "neon"
+        );
+    }
+
+    #[test]
+    fn utc_formats_known_instants() {
+        assert_eq!(utc_string(0), "1970-01-01T00:00:00Z");
+        assert_eq!(utc_string(951_782_400), "2000-02-29T00:00:00Z");
+        assert_eq!(utc_string(1_791_619_200), "2026-10-10T08:00:00Z");
+    }
+
+    #[test]
+    fn a_fixed_lookup_gives_a_fixed_meta() {
+        let meta = RunMeta::from_lookup(
+            |k| match k {
+                "KWPIR_RUN_ID" => Some("RID".into()),
+                "KWPIR_MACHINE" => Some("host | AMD EPYC, 7B12".into()),
+                "KWPIR_TABLE" => Some("t2".into()),
+                _ => None,
+            },
+            0,
+        );
+        assert_eq!(meta.run_id, "RID");
+        assert_eq!(meta.machine, "host | AMD EPYC; 7B12");
+        assert_eq!(meta.table, "t2");
+        assert_eq!(meta.rustflags, "none");
+        assert_eq!(meta.git_commit, "unknown");
+    }
+}
