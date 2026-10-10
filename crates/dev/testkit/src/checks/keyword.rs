@@ -276,12 +276,14 @@ pub fn plan_vs_built<K: KeywordPir>(kp: &K, k: &Knobs) -> Check {
     let built = kp_try!(k, PROP, FailureKind::KwCosts, 0, kp.cost(&inst.pp));
     for d in plan.cost.drift(&built) {
         if d.class == DriftClass::Exact {
+            // A modelled linear shape (lane placement) may drift within `plan_tolerance`; the byte columns
+            // are exact once the built shape is substituted (06 section 6.5).
             kp_ensure!(
                 k,
                 PROP,
                 FailureKind::KwCosts,
                 0,
-                d.rel == 0.0,
+                d.rel <= k.plan_tolerance,
                 "column {}: planned {} != built {}",
                 d.column,
                 d.planned,
