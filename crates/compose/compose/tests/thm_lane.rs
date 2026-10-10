@@ -215,19 +215,18 @@ fn any_lane_failure_and_false_positive_rates_respect_prop_4() {
 }
 
 /// L3: the lane that holds the key shows `fp(k)`; every other lane shows it at rate `2^-f`.
+// rho is explicit: the production `fit_square` searches rho around m / (0.97 L*), i.e. it needs a load of about
+// 0.97 per lane, but the 8-bit toy band reaches only about 0.75 (measured: 1200 keys give 12, 10, 8, 7 lanes at
+// rho = 138, 162, 200, 260), so the square fit reports `no feasible rho` for this structure. L3 does not depend
+// on how rho is chosen.
 #[test]
 fn lane_that_holds_the_key_shows_its_fingerprint_others_at_2_pow_minus_f() {
     let f = 8u32;
-    let a = LanePlacement::any_lane(
-        ToyRibbonLane::new(),
-        2,
-        0,
-        RhoPolicy::FitSquare { fill: 0.9 },
-    )
-    .unwrap()
-    .with_fingerprint_bits(f)
-    .unwrap()
-    .keep_lane_map(true);
+    let a = LanePlacement::any_lane(ToyRibbonLane::new(), 2, 0, RhoPolicy::Explicit(200))
+        .unwrap()
+        .with_fingerprint_bits(f)
+        .unwrap()
+        .keep_lane_map(true);
     let codec = PayloadCodec::new(f, 16, PlainSpace::pow2(8).unwrap()).unwrap();
     let kv = store(1200, "l3");
     let e = a
