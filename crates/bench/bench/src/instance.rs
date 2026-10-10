@@ -1,0 +1,763 @@
+// PORTED-FROM: LanePIR crates/lanepir-bench/src/instance.rs @ 13b6a5a4cc3f17970893baf998638be9bd0509ad (Apache-2.0)
+// Changed: the build-a-pool-and-self-check flow of `instance::build` is now a `KeywordVisitor` over any typed arm of the zoo (the timed call is the typed `K::answer`); the pool is 64 keyword queries, the self-check is 16 present (evenly spaced) and 16 absent keys, `LanePirServer` and the lane representatives are gone; sizes are asserted against the built cost report (D51); Sigma_hom times `d` partial answers plus the aggregation and records the aggregation alone with `measure_pooled`; added the setup, probe and params visitors.
+
+//! The visitors that drive a typed arm: `answer` (pool, self-check, size assertion, Criterion contract), `setup`
+//! (wall-clock trials with phases), `probe` (the adapter alone, for pins) and `params` (plans only).
+//!
+//! Each visitor does its whole job inside `visit`, where the scheme's type is known, and returns plain data
+//! (a row, a measurement) that the caller writes to a sink.
+
+use std::hint::black_box;
+use std::time::Instant;
+
+use keyword_pir_core::rand_core::SeedableRng;
+use keyword_pir_core::{BuildCtx, KvSource, StoreShape, Wire};
+use keyword_pir_recipe::{PinTable, ResolvedRecipe};
+use keyword_pir_zoo::{ArmInfo, BenchKeyword, KeywordVisitor, ShapeProbe};
+use rand_chacha::ChaCha20Rng;
+use sha2::{Digest, Sha256};
+
+use crate::analytic::memory_estimate;
+use crate::csv::{Kind, RowBuilder};
+use crate::env::{RunMeta, SetupMode};
+use crate::error::BenchError;
+use crate::guard;
+use crate::measure::{self, ContractKnobs, Measured};
+use crate::phases;
+use crate::pins::PinFacts;
+use crate::rows::{self, RunFlags};
+use crate::workload::{SyntheticKv, absent_key_bytes, key_bytes};
+use keyword_pir_recipe::result::Bench;
+
+/// The pool of the Answer bench: 64 pre-built keyword queries, cycled (09 section 2).
+pub const POOL_SIZE: usize = 64;
+/// Present keys of the self-check (D40).
+pub const SELFCHECK_PRESENT: usize = 16;
+/// Absent keys of the self-check (D40).
+pub const SELFCHECK_ABSENT: usize = 16;
+/// Warm-up and sample count of the aggregation measurement (`measure_pooled`).
+const AGG_WARMUP: u32 = 10;
+const AGG_REPS: u32 = 100;
+
+/// `sha256:<hex>` of `bytes` (D83).
+#[must_use]
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    hex(&Sha256::digest(bytes))
+}
+
+/// `sha256:<hex>` of a raw digest.
+#[must_use]
+pub fn hex(digest: &[u8]) -> String {
+    let mut s = String::with_capacity(7 + 2 * digest.len());
+    s.push_str("sha256:");
+    for b in digest {
+        s.push_str(&format!("{b:02x}"));
+    }
+    s
+}
+
+fn rng_of(r: &ResolvedRecipe) -> ChaCha20Rng {
+    ChaCha20Rng::from_seed(*r.seed.derive("bench/rng").as_bytes())
+}
+
+fn store_of(r: &ResolvedRecipe) -> Result<(StoreShape, SyntheticKv), BenchError> {
+    let vb = r.store.value_bytes.ok_or_else(|| BenchError::InvalidArgs {
+        what: "a sweep has no store".into(),
+    })?;
+    let m = usize::try_from(r.store.m).map_err(|_| BenchError::InvalidArgs {
+        what: "m does not fit usize".into(),
+    })?;
+    Ok((
+        StoreShape {
+            m: r.store.m,
+            value_bytes: vb,
+        },
+        SyntheticKv::new(&r.seed, m, vb as usize),
+    ))
+}
+
+/// Index of the `t`-th of `n` evenly spaced present keys of a store of `m` pairs.
+fn spaced(t: usize, n: usize, m: usize) -> usize {
+    (t.saturating_mul((m / n.max(1)).max(1))).min(m.saturating_sub(1))
+}
+
+/// Query, answer and recover `n_present` present and `n_absent` absent keys end to end. Returns the payload
+/// bytes of the last query and answer.
+#[allow(clippy::too_many_arguments)]
+fn self_check<K: BenchKeyword>(
+    k: &K,
+    pp: &K::Public,
+    cpriv: &mut K::ClientPriv,
+    db: &K::ServerDb,
+    kv: &SyntheticKv,
+    rng: &mut ChaCha20Rng,
+    n_present: usize,
+    n_absent: usize,
+) -> Result<(u64, u64), BenchError> {
+    let m = kv.len();
+    let fail = |what: String| BenchError::SelfCheckFailed { what };
+    let (mut wq, mut wa) = (0, 0);
+    for t in 0..n_present {
+        let i = spaced(t, n_present, m);
+        let (q, st) = k.query(pp, cpriv, &key_bytes(i as u64), rng)?;
+        wq = q.payload_len() as u64;
+        let a = k.answer(pp, db, &q)?;
+        wa = a.payload_len() as u64;
+        let got = k.recover(pp, cpriv, st, &a)?;
+        let want = kv.value(i as u64);
+        if got.as_deref() != Some(want.as_slice()) {
+            return Err(fail(format!("present key {i}: wrong value or bottom")));
+        }
+    }
+    for j in 0..n_absent {
+        let (q, st) = k.query(pp, cpriv, &absent_key_bytes(m as u64, j as u64), rng)?;
+        let a = k.answer(pp, db, &q)?;
+        if k.recover(pp, cpriv, st, &a)?.is_some() {
+            return Err(fail(format!("absent key {j}: decoded to a value")));
+        }
+    }
+    Ok((wq, wa))
+}
+
+/// D51: the payload bytes of the messages equal the analytic columns of the built cost report.
+fn check_sizes(
+    c: &keyword_pir_core::CostReport,
+    wire_query: u64,
+    wire_answer: u64,
+    wire_public: u64,
+) -> Result<(), BenchError> {
+    let mismatch = |column: &str, planned: u64, measured: u64| BenchError::SizeMismatch {
+        column: column.to_string(),
+        planned,
+        measured,
+    };
+    if c.query_bytes != wire_query {
+        return Err(mismatch("query_bytes", c.query_bytes, wire_query));
+    }
+    if c.answer_bytes != wire_answer {
+        return Err(mismatch("answer_bytes", c.answer_bytes, wire_answer));
+    }
+    let public = c
+        .hint_bytes
+        .saturating_add(c.pir_public_bytes)
+        .saturating_add(c.adapter_seed_bytes)
+        .saturating_add(c.client_map_bytes);
+    if public != wire_public {
+        return Err(mismatch("public_bytes", public, wire_public));
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// answer
+// ---------------------------------------------------------------------------------------------------------
+
+/// Everything the answer visitor needs besides the recipe.
+#[derive(Debug, Clone)]
+pub struct AnswerSpec {
+    /// Run-level provenance.
+    pub meta: RunMeta,
+    /// The `table` column.
+    pub table: String,
+    /// True for a rescaled run (`dev = 1`).
+    pub dev: bool,
+    /// Criterion tunables.
+    pub knobs: ContractKnobs,
+    /// Overrides the caller applied (`seed`, `selfcheck-keys`, `allow-unpinned`, ...), for `non_contract`.
+    pub overrides: Vec<&'static str>,
+    /// Present and absent keys of the self-check.
+    pub selfcheck: (usize, usize),
+    /// Pins to verify after setup; `None` when the recipe is not pinned at this scale.
+    pub pins: Option<PinTable>,
+    /// Memory ceiling in GiB.
+    pub max_mem_gb: f64,
+    /// Threads of the untimed preamble (`setup_mode = parallel` when above 1).
+    pub setup_threads: usize,
+    /// Require exactly one thread right before the timed region (off in unit tests).
+    pub require_single_thread: bool,
+    /// Skip the Criterion run (a pipeline test of everything else).
+    pub dry_run: bool,
+}
+
+/// The result of one answer run: the row, the proof for the sink, and the facts for the pin cache.
+pub struct AnswerOutcome {
+    /// The finished row (all 77 columns).
+    pub row: RowBuilder,
+    /// The Criterion measurement and its contract proof (`None` for a dry run).
+    pub measured: Option<Measured>,
+    /// The pinned facts of the built instance.
+    pub facts: PinFacts,
+    /// A one-line summary for the console.
+    pub summary: String,
+}
+
+/// The visitor of the `answer` bench.
+pub struct AnswerVisitor {
+    /// The run's specification.
+    pub spec: AnswerSpec,
+}
+
+impl KeywordVisitor for AnswerVisitor {
+    type Out = Result<AnswerOutcome, BenchError>;
+
+    fn visit<K: BenchKeyword>(self, k: K, arm: &ArmInfo, r: &ResolvedRecipe) -> Self::Out {
+        let spec = self.spec;
+        let (store, kv) = store_of(r)?;
+        let m = kv.len();
+        // Analytic phase: nothing is allocated yet.
+        let plan = k.plan(&store)?;
+        let est = memory_estimate(&plan.cost);
+        guard::preflight_memory(est.peak_bytes, spec.max_mem_gb)?;
+
+        // Untimed preamble (D13): setup with the parallel twins, then the pool and the self-check.
+        let mut ctx = BuildCtx::new(r.seed.clone()).with_threads(spec.setup_threads);
+        let mut rng = rng_of(r);
+        let setup = k.setup(&kv as &dyn KvSource, &mut ctx, &mut rng)?;
+        let (pp, mut cpriv, db) = (setup.public, setup.client, setup.server);
+        let built = k.cost(&pp)?;
+        let bounds = k.bounds(&pp)?;
+        rows::check_delta_target(r, &bounds)?;
+        let facts = PinFacts::from_cost(&built);
+        let pinned = if let Some(p) = &spec.pins {
+            let drift = facts.drift(p);
+            if !drift.is_empty() {
+                return Err(BenchError::PinDrift {
+                    variant: r.variant.to_string(),
+                    details: drift,
+                });
+            }
+            true
+        } else {
+            false
+        };
+
+        let (n_present, n_absent) = spec.selfcheck;
+        let (wire_q, wire_a) =
+            self_check(&k, &pp, &mut cpriv, &db, &kv, &mut rng, n_present, n_absent)?;
+        let public_bytes = pp.payload_len() as u64;
+        check_sizes(&built, wire_q, wire_a, public_bytes)?;
+
+        let mut pool = Vec::with_capacity(POOL_SIZE);
+        for t in 0..POOL_SIZE {
+            let i = spaced(t, POOL_SIZE, m);
+            let (q, _state) = k.query(&pp, &mut cpriv, &key_bytes(i as u64), &mut rng)?;
+            pool.push(q);
+        }
+        drop(cpriv);
+
+        let mut reasons = spec.overrides.clone();
+        if arm.insecure {
+            reasons.push("insecure");
+        }
+        if !pinned && r.is_paper_scale() {
+            reasons.push("unpinned");
+        }
+
+        if spec.require_single_thread {
+            guard::assert_single_threaded()?;
+        }
+        let label = format!("answer/{}", r.variant);
+        let mut first_err: Option<keyword_pir_core::Error> = None;
+        let measured = if spec.dry_run {
+            None
+        } else {
+            let mut idx = 0usize;
+            let m = measure::criterion_contract(&label, &spec.knobs, &reasons, || {
+                let q = black_box(&pool[idx]);
+                match k.answer(&pp, &db, q) {
+                    Ok(a) => {
+                        black_box(a);
+                    }
+                    Err(e) => {
+                        first_err.get_or_insert(e);
+                    }
+                }
+                idx = (idx + 1) % POOL_SIZE;
+            })?;
+            if let Some(e) = first_err.take() {
+                return Err(e.into());
+            }
+            Some(m)
+        };
+
+        // Sigma_hom: the aggregation alone, in microseconds, measured pooled (D70).
+        let agg = match (&measured, k.agg_probe(&pp, &db, &pool[0])) {
+            (Some(_), Some(mut probe)) => {
+                let err: std::cell::RefCell<Option<keyword_pir_core::Error>> =
+                    std::cell::RefCell::new(None);
+                let note = |e: keyword_pir_core::Error| {
+                    err.borrow_mut().get_or_insert(e);
+                };
+                let stats = measure::measure_pooled(
+                    AGG_WARMUP,
+                    AGG_REPS,
+                    || match (probe.prepare)() {
+                        Ok(v) => Some(v),
+                        Err(e) => {
+                            note(e);
+                            None
+                        }
+                    },
+                    |input| {
+                        if let Some(v) = input {
+                            if let Err(e) = (probe.run)(v) {
+                                note(e);
+                            }
+                        }
+                    },
+                )?;
+                if let Some(e) = err.into_inner() {
+                    return Err(e.into());
+                }
+                Some(stats)
+            }
+            _ => None,
+        };
+
+        let (contract, non_contract): (bool, Vec<&'static str>) = match &measured {
+            Some(m) => (m.contract, m.non_contract.clone()),
+            None => (false, {
+                let mut v = reasons.clone();
+                v.push("dry-run");
+                v
+            }),
+        };
+        let mut row = RowBuilder::new(Kind::Bench(Bench::Answer));
+        let mode = if spec.setup_threads > 1 {
+            SetupMode::Parallel
+        } else {
+            SetupMode::Reference
+        };
+        row.provenance(
+            &spec.meta,
+            r.base_id(),
+            &r.variant,
+            &r.hash,
+            &spec.table,
+            mode,
+            r.profile.as_str(),
+            arm.path(),
+            arm.insecure,
+        )?;
+        rows::fill_config(
+            &mut row,
+            r,
+            arm,
+            &built,
+            &RunFlags {
+                dev: spec.dev,
+                contract,
+                non_contract: &non_contract,
+            },
+        )?;
+        row.set("pool", POOL_SIZE)?;
+        row.set("selfcheck_present", n_present)?;
+        row.set("selfcheck_absent", n_absent)?;
+        match &measured {
+            Some(mm) => {
+                let s = &mm.stats;
+                row.set("sample_size", mm.knobs.sample_size)?;
+                row.set("warmup_s", mm.knobs.warmup_secs)?;
+                row.set("measurement_s", mm.knobs.measurement_secs)?;
+                row.set("samples_total", s.total_samples)?;
+                row.set("answer_mean_ns", s.all.mean_ns)?;
+                row.set("answer_min_ns", s.all.min_ns)?;
+                row.set("answer_max_ns", s.all.max_ns)?;
+                row.set("answer_stddev_ns", s.all.stddev_ns)?;
+                row.set("answer_median_ns", s.all.median_ns)?;
+                row.set("answer_meas_mean_ns", s.measurement.mean_ns)?;
+                row.set("answer_meas_stddev_ns", s.measurement.stddev_ns)?;
+            }
+            None => {
+                row.set("sample_size", spec.knobs.sample_size)?;
+                row.set("warmup_s", spec.knobs.warmup_secs)?;
+                row.set("measurement_s", spec.knobs.measurement_secs)?;
+                for c in [
+                    "samples_total",
+                    "answer_mean_ns",
+                    "answer_min_ns",
+                    "answer_max_ns",
+                    "answer_stddev_ns",
+                    "answer_median_ns",
+                    "answer_meas_mean_ns",
+                    "answer_meas_stddev_ns",
+                ] {
+                    row.blank(c)?;
+                }
+            }
+        }
+        match &agg {
+            Some(a) => {
+                row.set("agg_mean_ns", a.mean_ns)?;
+                row.set("agg_min_ns", a.min_ns)?;
+                row.set("agg_max_ns", a.max_ns)?;
+                row.set("agg_stddev_ns", a.stddev_ns)?;
+                row.set("agg_samples", a.reps)?;
+            }
+            None => {
+                for c in [
+                    "agg_mean_ns",
+                    "agg_min_ns",
+                    "agg_max_ns",
+                    "agg_stddev_ns",
+                    "agg_samples",
+                ] {
+                    row.blank(c)?;
+                }
+            }
+        }
+        rows::fill_cost(
+            &mut row,
+            r,
+            &built,
+            &bounds,
+            public_bytes,
+            if pinned { "pinned" } else { "fit" },
+        )?;
+        row.blank("db_digest")?;
+        row.set("hint_digest", sha256_hex(&pp.to_bytes()))?;
+
+        let mean = measured.as_ref().map_or_else(
+            || "dry run".to_string(),
+            |mm| format!("{} ms", crate::fmt::time_ms(mm.stats.all.mean_ns / 1e6)),
+        );
+        let summary = format!(
+            "{}: {} (rho={:?} lanes={:?} cells={} e={:.4}), contract={}",
+            r.variant, mean, built.rho, built.lanes, built.n_cells, built.expansion, contract
+        );
+        Ok(AnswerOutcome {
+            row,
+            measured,
+            facts,
+            summary,
+        })
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// setup
+// ---------------------------------------------------------------------------------------------------------
+
+/// What the setup visitor needs besides the recipe.
+#[derive(Debug, Clone)]
+pub struct SetupSpec {
+    /// Run-level provenance.
+    pub meta: RunMeta,
+    /// The `table` column.
+    pub table: String,
+    /// True for a rescaled run.
+    pub dev: bool,
+    /// Wall-clock trials (3 for the contract).
+    pub trials: u32,
+    /// Overrides the caller applied, for `non_contract`.
+    pub overrides: Vec<&'static str>,
+    /// Pins to verify; `None` when unpinned.
+    pub pins: Option<PinTable>,
+    /// Memory ceiling in GiB.
+    pub max_mem_gb: f64,
+    /// Verify end to end after the last trial (`last`), after every trial (`every`) or never (`none`).
+    pub selfcheck: &'static str,
+}
+
+/// The visitor of the `setup` bench.
+pub struct SetupVisitor {
+    /// The run's specification.
+    pub spec: SetupSpec,
+}
+
+impl KeywordVisitor for SetupVisitor {
+    type Out = Result<(Vec<RowBuilder>, PinFacts), BenchError>;
+
+    fn visit<K: BenchKeyword>(self, k: K, arm: &ArmInfo, r: &ResolvedRecipe) -> Self::Out {
+        let spec = self.spec;
+        let (store, kv) = store_of(r)?;
+        let plan = k.plan(&store)?;
+        guard::preflight_memory(memory_estimate(&plan.cost).peak_bytes, spec.max_mem_gb)?;
+        // Untimed: the digest of the relaxed database, a pure function of (config, store, seed).
+        let probe: ShapeProbe =
+            k.probe_shape(&kv as &dyn KvSource, &mut BuildCtx::new(r.seed.clone()))?;
+        let db_digest = hex(&probe.db_digest);
+
+        let mut rows_out = Vec::new();
+        let mut facts_out = None;
+        let mut reasons = spec.overrides.clone();
+        if spec.trials != 3 {
+            reasons.push("trials");
+        }
+        if arm.insecure {
+            reasons.push("insecure");
+        }
+        let mut pinned = false;
+        for trial in 1..=spec.trials {
+            // Reference setup: one thread, no parallel twin (09 section 6).
+            let mut ctx = BuildCtx::new(r.seed.clone()).with_threads(1);
+            let mut rng = rng_of(r);
+            let t0 = Instant::now();
+            let s = k.setup(&kv as &dyn KvSource, &mut ctx, &mut rng)?;
+            let total = t0.elapsed().as_secs_f64();
+            // Untimed from here on.
+            let built = k.cost(&s.public)?;
+            let bounds = k.bounds(&s.public)?;
+            let facts = PinFacts::from_cost(&built);
+            if trial == 1 {
+                if let Some(p) = &spec.pins {
+                    let drift = facts.drift(p);
+                    if !drift.is_empty() {
+                        return Err(BenchError::PinDrift {
+                            variant: r.variant.to_string(),
+                            details: drift,
+                        });
+                    }
+                    pinned = true;
+                }
+            }
+            let ph = phases::summarize(&s.report);
+            let hint_digest = sha256_hex(&s.public.to_bytes());
+            let public_bytes = s.public.payload_len() as u64;
+            let check_now =
+                spec.selfcheck == "every" || (spec.selfcheck == "last" && trial == spec.trials);
+            let mut cpriv = s.client;
+            if check_now {
+                let _ = self_check(&k, &s.public, &mut cpriv, &s.server, &kv, &mut rng, 4, 4)?;
+            }
+            let mut all_reasons = reasons.clone();
+            if !pinned && r.is_paper_scale() {
+                all_reasons.push("unpinned");
+            }
+            let contract = all_reasons.is_empty();
+            let mut row = RowBuilder::new(Kind::Bench(Bench::Setup));
+            row.provenance(
+                &spec.meta,
+                r.base_id(),
+                &r.variant,
+                &r.hash,
+                &spec.table,
+                SetupMode::Reference,
+                r.profile.as_str(),
+                arm.path(),
+                arm.insecure,
+            )?;
+            rows::fill_config(
+                &mut row,
+                r,
+                arm,
+                &built,
+                &RunFlags {
+                    dev: spec.dev,
+                    contract,
+                    non_contract: &all_reasons,
+                },
+            )?;
+            row.set("trial", trial)?;
+            row.set("trials", spec.trials)?;
+            row.set("fit_s", ph.fit)?;
+            row.set("place_s", ph.place)?;
+            row.set("solve_s", ph.solve)?;
+            row.set("peel_s", ph.peel)?;
+            row.set("hint_s", ph.hint)?;
+            row.set("encode_s", ph.encode())?;
+            row.set("total_s", total)?;
+            row.set("db_digest", &db_digest)?;
+            row.set("hint_digest", hint_digest)?;
+            row.set("attempts", s.report.attempts)?;
+            row.set("selfcheck", spec.selfcheck)?;
+            let _ = (bounds, public_bytes);
+            rows_out.push(row);
+            facts_out = Some(facts);
+        }
+        let facts = facts_out.ok_or_else(|| BenchError::InvalidArgs {
+            what: "setup needs at least one trial".into(),
+        })?;
+        Ok((rows_out, facts))
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// probe (pins) and params
+// ---------------------------------------------------------------------------------------------------------
+
+/// The visitor of `pins`: the adapter alone, no PIR.
+pub struct ProbeVisitor;
+
+impl KeywordVisitor for ProbeVisitor {
+    type Out = Result<ShapeProbe, BenchError>;
+
+    fn visit<K: BenchKeyword>(self, k: K, _arm: &ArmInfo, r: &ResolvedRecipe) -> Self::Out {
+        let (_, kv) = store_of(r)?;
+        let mut ctx = BuildCtx::new(r.seed.clone());
+        Ok(k.probe_shape(&kv as &dyn KvSource, &mut ctx)?)
+    }
+}
+
+/// The visitor of `params`: plans only, nothing is allocated and no Setup runs.
+pub struct ParamsVisitor {
+    /// Run-level provenance.
+    pub meta: RunMeta,
+    /// The `table` column.
+    pub table: String,
+    /// True for a rescaled run.
+    pub dev: bool,
+    /// Existing pins at this scale.
+    pub pins: Option<PinTable>,
+}
+
+impl KeywordVisitor for ParamsVisitor {
+    type Out = Result<(RowBuilder, String), BenchError>;
+
+    fn visit<K: BenchKeyword>(self, k: K, arm: &ArmInfo, r: &ResolvedRecipe) -> Self::Out {
+        let (store, _) = store_of(r)?;
+        let plan = k.plan(&store)?;
+        let c = &plan.cost;
+        let mut row = RowBuilder::new(Kind::Bench(Bench::Params));
+        row.provenance(
+            &self.meta,
+            r.base_id(),
+            &r.variant,
+            &r.hash,
+            &self.table,
+            SetupMode::None,
+            r.profile.as_str(),
+            arm.path(),
+            arm.insecure,
+        )?;
+        // `contract = 1` on a params row means "analytic, exact".
+        let reasons: Vec<&'static str> = if arm.insecure {
+            vec!["insecure"]
+        } else {
+            Vec::new()
+        };
+        rows::fill_config(
+            &mut row,
+            r,
+            arm,
+            c,
+            &RunFlags {
+                dev: self.dev,
+                contract: reasons.is_empty(),
+                non_contract: &reasons,
+            },
+        )?;
+        // The PIR's wire total: hint, PIR public part, adapter seed and map.
+        let public = c
+            .hint_bytes
+            .saturating_add(c.pir_public_bytes)
+            .saturating_add(c.adapter_seed_bytes)
+            .saturating_add(c.client_map_bytes);
+        rows::fill_cost(&mut row, r, c, &plan.bounds, public, "analytic")?;
+        let bc = rows::bound_columns(&plan.bounds);
+        let p = r.pir.as_ref().map(|p| {
+            (
+                1u64 << p.kappa,
+                p.kind == keyword_pir_recipe::PirKind::Simple,
+            )
+        });
+        row.set_opt("p", p.map(|x| x.0))?;
+        row.set_opt("sigma", p.filter(|x| x.1).map(|_| 6.4f64))?;
+        row.set("log2_fp_present", fin_col(bc.log2_delta_r))?;
+        row.set("log2_fp_absent", fin_col(bc.log2_xi_r))?;
+        row.blank("log2_delta_col")?;
+        let pin_int = |k: &str| match self.pins.as_ref().and_then(|t| t.get(k)) {
+            Some(keyword_pir_recipe::PinValue::Int(i)) => Some(*i),
+            _ => None,
+        };
+        row.set_opt("pin_rho", pin_int("rho"))?;
+        row.set_opt("pin_lanes", pin_int("lanes"))?;
+        // The plan models the fitted shape; a pin within 5 percent of the model is consistent with it.
+        let status = match &self.pins {
+            None => "unpinned",
+            Some(_) => {
+                let near = |pinned: Option<i64>, model: Option<u32>| match (pinned, model) {
+                    (Some(a), Some(b)) => {
+                        let (a, b) = (a as f64, f64::from(b));
+                        (a - b).abs() <= 0.05 * a.abs().max(1.0)
+                    }
+                    _ => true,
+                };
+                if near(pin_int("rho"), c.rho) && near(pin_int("lanes"), c.lanes) {
+                    "ok"
+                } else {
+                    "drift"
+                }
+            }
+        };
+        row.set("pin_status", status)?;
+        let line = format!(
+            "{:<24} N={} e={:.3} q={}B a={}B hint={}B work={:.2}",
+            r.variant.to_string(),
+            c.n_cells,
+            c.expansion,
+            c.query_bytes,
+            c.answer_bytes,
+            c.hint_bytes,
+            c.work_multiple
+        );
+        Ok((row, line))
+    }
+}
+
+fn fin_col(x: f64) -> f64 {
+    if x.is_finite() { x } else { -1074.0 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spaced_keys_cover_the_store_and_stay_in_range() {
+        assert_eq!(spaced(0, 16, 1600), 0);
+        assert_eq!(spaced(15, 16, 1600), 1500);
+        assert_eq!(spaced(63, 64, 10), 9);
+        assert_eq!(spaced(5, 16, 3), 2);
+    }
+
+    #[test]
+    fn hex_digests_carry_the_prefix() {
+        assert_eq!(
+            sha256_hex(b""),
+            "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+    }
+
+    #[test]
+    fn size_mismatch_is_named_by_column() {
+        use keyword_pir_core::{ConstructionKind, CostOrigin, PlanBasis};
+        let c = keyword_pir_core::CostReport {
+            schema: 1,
+            construction: ConstructionKind::Linear,
+            pir: "frodo".into(),
+            adapter: "x".into(),
+            origin: CostOrigin::Planned {
+                shape_basis: PlanBasis::Model,
+            },
+            m: 1,
+            value_bytes: 1,
+            kappa: 9,
+            w: 1,
+            instances: 1,
+            queries: 1,
+            answers: 1,
+            n_cells: 1,
+            expansion: 1.0,
+            rho: Some(1),
+            lanes: Some(1),
+            answer_cells: 1,
+            work_multiple: 1.0,
+            server_extra_ops: 0,
+            padding_cells: 0,
+            query_bytes: 8,
+            answer_bytes: 16,
+            hint_bytes: 100,
+            pir_public_bytes: 52,
+            client_key_bytes: 0,
+            adapter_seed_bytes: 40,
+            client_map_bytes: 0,
+            server_storage_bytes: 0,
+        };
+        assert!(check_sizes(&c, 8, 16, 192).is_ok());
+        let e = check_sizes(&c, 9, 16, 192).unwrap_err();
+        assert!(matches!(&e, BenchError::SizeMismatch { column, .. } if column == "query_bytes"));
+        let e = check_sizes(&c, 8, 16, 191).unwrap_err();
+        assert!(matches!(&e, BenchError::SizeMismatch { column, .. } if column == "public_bytes"));
+    }
+}

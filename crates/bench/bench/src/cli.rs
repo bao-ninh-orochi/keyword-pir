@@ -1,0 +1,345 @@
+// PORTED-FROM: LanePIR crates/lanepir-bench/src/cli.rs @ 13b6a5a4cc3f17970893baf998638be9bd0509ad (Apache-2.0)
+// Changed: `--config` becomes `--recipe <variant>`; the scale flags (`--dev`, `--m`, `--value-bytes`), the recipe and results directories, the subcommands of the one binary `keyword-pir-bench` and the override flags that clear `contract` (D40) are new; the hidden `--bench` swallow is kept.
+
+//! The command line: flags shared by every bench target and subcommand, the bench-target arguments, and the
+//! subcommands of the binary `keyword-pir-bench`.
+
+use std::path::PathBuf;
+
+use clap::{Args, Parser, Subcommand};
+
+use crate::catalog::{Scale, Selection};
+use crate::error::BenchError;
+use crate::list::Format;
+
+/// Flags common to every bench target and subcommand.
+#[derive(Args, Debug, Clone)]
+pub struct Common {
+    /// Results directory (CSVs, `run.json`, the dev pin cache). Default: `$KWPIR_RESULTS_DIR`, else `results/`.
+    #[arg(long)]
+    pub results_dir: Option<PathBuf>,
+
+    /// Directory of the recipe files; pins are written here at the paper scale. The embedded copies are used
+    /// when it does not exist.
+    #[arg(long, default_value = "recipes")]
+    pub recipes_dir: PathBuf,
+
+    /// Dev (smoke) scale: `m = 8192`, 32-byte values. Rows carry `table = dev`; pins go to the results cache.
+    #[arg(long)]
+    pub dev: bool,
+
+    /// Override the number of key-value pairs (a rescaled run, like `--dev`).
+    #[arg(long)]
+    pub m: Option<u64>,
+
+    /// Override the value size in bytes.
+    #[arg(long)]
+    pub value_bytes: Option<u32>,
+
+    /// Soft ceiling on live memory in GiB for the pre-flight guard (default: 90 percent of RAM).
+    #[arg(long)]
+    pub max_mem_gb: Option<f64>,
+
+    /// Run against a debug build instead of refusing to start (the rows are then non-contract).
+    #[arg(long, hide = true)]
+    pub allow_debug: bool,
+
+    /// Run a paper-scale recipe whose pins are not written yet (the row is then non-contract).
+    #[arg(long)]
+    pub allow_unpinned: bool,
+
+    /// Accepted and ignored: `cargo bench` appends `--bench` to the argv of every `harness = false` target.
+    #[arg(long, hide = true)]
+    pub bench: bool,
+}
+
+impl Common {
+    /// The scale these flags ask for.
+    #[must_use]
+    pub fn scale(&self) -> Scale {
+        Scale {
+            dev: self.dev,
+            m: self.m,
+            value_bytes: self.value_bytes,
+        }
+    }
+
+    /// The results directory.
+    #[must_use]
+    pub fn results(&self) -> PathBuf {
+        self.results_dir
+            .clone()
+            .unwrap_or_else(crate::csv::results_dir)
+    }
+}
+
+/// Which variants a subcommand works on.
+#[derive(Args, Debug, Clone, Default)]
+pub struct Select {
+    /// Variant id or base id; repeatable (a base id means every variant). Default: every paper variant.
+    #[arg(long = "recipe")]
+    pub recipes: Vec<String>,
+
+    /// Keep recipes with any of these tags (repeatable).
+    #[arg(long = "tag")]
+    pub tags: Vec<String>,
+
+    /// Keep recipes feeding these tables: `2`, `3`, `setup`, `fig-expansion` (comma separated).
+    #[arg(long, value_delimiter = ',')]
+    pub tables: Vec<String>,
+}
+
+impl Select {
+    /// As a [`Selection`].
+    #[must_use]
+    pub fn selection(&self) -> Selection {
+        Selection {
+            recipes: self.recipes.clone(),
+            tags: self.tags.clone(),
+            tables: self.tables.clone(),
+        }
+    }
+}
+
+/// The Criterion contract's tunables; the defaults are the contract, any other value clears `contract`.
+#[derive(Args, Debug, Clone)]
+pub struct Knobs {
+    /// Criterion sample size.
+    #[arg(long = "samples", default_value_t = 100)]
+    pub samples: usize,
+
+    /// Criterion warm-up in seconds.
+    #[arg(long, default_value_t = 3.0)]
+    pub warmup_secs: f64,
+
+    /// Criterion measurement time in seconds.
+    #[arg(long, default_value_t = 5.0)]
+    pub measurement_secs: f64,
+}
+
+/// Arguments of the `answer` bench target.
+#[derive(Parser, Debug, Clone)]
+#[command(
+    about = "Measures the server Answer of one recipe variant under the shared Criterion contract"
+)]
+pub struct AnswerArgs {
+    /// Common flags.
+    #[command(flatten)]
+    pub common: Common,
+
+    /// The variant to run, for example `lanepir-s@256` (a bare base id means its first variant).
+    #[arg(long)]
+    pub recipe: String,
+
+    /// Criterion tunables.
+    #[command(flatten)]
+    pub knobs: Knobs,
+
+    /// Override the recipe's master seed (clears `contract`).
+    #[arg(long)]
+    pub seed: Option<u64>,
+
+    /// Present and absent keys of the self-check (clears `contract` unless 16).
+    #[arg(long)]
+    pub selfcheck_keys: Option<usize>,
+}
+
+/// Arguments of the `setup` bench target and subcommand.
+#[derive(Parser, Debug, Clone)]
+#[command(about = "Times Setup of one recipe variant: wall-clock trials with their phases")]
+pub struct SetupArgs {
+    /// Common flags.
+    #[command(flatten)]
+    pub common: Common,
+
+    /// The variant to run.
+    #[arg(long)]
+    pub recipe: String,
+
+    /// Wall-clock trials (the contract is 3).
+    #[arg(long, default_value_t = 3)]
+    pub trials: u32,
+
+    /// End-to-end check after the `last` trial, after `every` trial, or `none`.
+    #[arg(long, default_value = "last", value_parser = ["last", "every", "none"])]
+    pub selfcheck: String,
+}
+
+/// Arguments of the `kernel_parity` bench target.
+#[derive(Parser, Debug, Clone)]
+#[command(
+    about = "Compares the typed Sigma_lane Answer with the PIR's own Answer on the same matrix (manual gate)"
+)]
+pub struct ParityArgs {
+    /// Common flags.
+    #[command(flatten)]
+    pub common: Common,
+
+    /// A `linear` variant (default `lanepir-f@256`).
+    #[arg(long, default_value = "lanepir-f@256")]
+    pub recipe: String,
+
+    /// Criterion tunables.
+    #[command(flatten)]
+    pub knobs: Knobs,
+}
+
+/// The binary `keyword-pir-bench`.
+#[derive(Parser, Debug)]
+#[command(
+    name = "keyword-pir-bench",
+    version,
+    about = "Bench, pins and studies of the keyword-PIR framework"
+)]
+pub struct Cli {
+    /// The subcommand.
+    #[command(subcommand)]
+    pub cmd: Cmd,
+}
+
+/// The subcommands.
+#[derive(Subcommand, Debug)]
+pub enum Cmd {
+    /// List the recipes and variants (`--format sh` prints the bash arrays of `scripts/lib.sh`).
+    List {
+        /// `table`, `json` or `sh`.
+        #[arg(long, default_value = "table", value_parser = ["table", "json", "sh"])]
+        format: String,
+        /// Directory of the recipe files (embedded copies if absent).
+        #[arg(long, default_value = "recipes")]
+        recipes_dir: PathBuf,
+    },
+    /// Analytic parameters and costs of the variants (plans only; nothing is allocated).
+    Params {
+        /// Common flags.
+        #[command(flatten)]
+        common: Common,
+        /// Which variants.
+        #[command(flatten)]
+        select: Select,
+    },
+    /// Write missing pins, verify present ones (exit 3 on drift).
+    Pins {
+        /// Common flags.
+        #[command(flatten)]
+        common: Common,
+        /// Which variants.
+        #[command(flatten)]
+        select: Select,
+        /// Overwrite existing pins: a deliberate re-pin (D74).
+        #[arg(long, conflicts_with = "verify_only")]
+        write: bool,
+        /// Never write; report missing pins.
+        #[arg(long)]
+        verify_only: bool,
+    },
+    /// The expansion study of Fig. expansion: smallest rho placing every key, by lane count and layout.
+    Expand {
+        /// Common flags.
+        #[command(flatten)]
+        common: Common,
+        /// Ribbon band width (32, 64, 128, 256).
+        #[arg(long, default_value_t = 128)]
+        beta: u32,
+        /// Any-lane window.
+        #[arg(long)]
+        eta: Option<u32>,
+        /// Lane counts, comma separated. Default: the recipe's grid (`--dev`: 1,4,16).
+        #[arg(long, value_delimiter = ',')]
+        lanes: Vec<u32>,
+        /// Seeds: `1..5` (inclusive) or `1,2,3`.
+        #[arg(long)]
+        seeds: Option<String>,
+        /// Layouts: `any-lane`, `hash-lane` (`single` runs at L = 1 only, D70).
+        #[arg(long, value_delimiter = ',', default_value = "any-lane,hash-lane")]
+        variants: Vec<String>,
+        /// Worker threads over `(layout, L, seed)` jobs.
+        #[arg(long)]
+        jobs: Option<u32>,
+    },
+    /// The Appendix B count: keys whose BFF probes share a lane of a row-major layout.
+    Appb {
+        /// Common flags.
+        #[command(flatten)]
+        common: Common,
+        /// Lane counts (default: the recipe's, `--dev`: 7).
+        #[arg(long, value_delimiter = ',')]
+        lanes: Vec<u32>,
+        /// Seeds: `1..3` (inclusive) or `1,2,3`.
+        #[arg(long)]
+        seeds: Option<String>,
+        /// BFF arity.
+        #[arg(long)]
+        arity: Option<u32>,
+    },
+    /// Setup phase times of one variant (same as the `setup` bench target).
+    Setup(SetupArgs),
+    /// Report generator (arrives with the report PR).
+    Report,
+    /// Drift against the external baselines (arrives with the report PR).
+    Drift,
+}
+
+/// Parse `1..5` (inclusive) or `1,2,3`.
+///
+/// # Errors
+/// [`BenchError::InvalidArgs`] for anything else.
+pub fn parse_seeds(s: &str) -> Result<Vec<u64>, BenchError> {
+    let bad = || BenchError::InvalidArgs {
+        what: format!("seeds `{s}`: use a..b (inclusive) or a,b,c"),
+    };
+    if let Some((a, b)) = s.split_once("..") {
+        let (a, b): (u64, u64) = (a.parse().map_err(|_| bad())?, b.parse().map_err(|_| bad())?);
+        if a > b {
+            return Err(bad());
+        }
+        return Ok((a..=b).collect());
+    }
+    s.split(',')
+        .map(|x| x.trim().parse::<u64>().map_err(|_| bad()))
+        .collect()
+}
+
+/// Parse the `--format` of `list`.
+///
+/// # Errors
+/// [`BenchError::InvalidArgs`] for an unknown format.
+pub fn parse_format(s: &str) -> Result<Format, BenchError> {
+    match s {
+        "table" => Ok(Format::Table),
+        "json" => Ok(Format::Json),
+        "sh" => Ok(Format::Sh),
+        other => Err(BenchError::InvalidArgs {
+            what: format!("format `{other}`"),
+        }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::CommandFactory;
+
+    #[test]
+    fn the_command_line_is_well_formed() {
+        Cli::command().debug_assert();
+        AnswerArgs::command().debug_assert();
+        SetupArgs::command().debug_assert();
+        ParityArgs::command().debug_assert();
+    }
+
+    #[test]
+    fn seeds_parse_as_ranges_and_lists() {
+        assert_eq!(parse_seeds("1..3").unwrap(), [1, 2, 3]);
+        assert_eq!(parse_seeds("4,9").unwrap(), [4, 9]);
+        assert!(parse_seeds("3..1").is_err());
+        assert!(parse_seeds("x").is_err());
+    }
+
+    #[test]
+    fn cargo_bench_flag_is_swallowed() {
+        let a = AnswerArgs::try_parse_from(["answer", "--recipe", "dev-s", "--bench"]).unwrap();
+        assert!(a.common.bench);
+        assert_eq!(a.knobs.samples, 100);
+    }
+}

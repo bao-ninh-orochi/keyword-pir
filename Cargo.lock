@@ -550,10 +550,12 @@ dependencies = [
  "keyword-pir-testkit",
  "keyword-pir-zoo",
  "proptest",
+ "rand_chacha 0.10.0",
  "serde",
  "serde_json",
  "sha2",
  "tempfile",
+ "toml",
 ]
 
 [[package]]
@@ -775,6 +777,8 @@ dependencies = [
  "keyword-pir-ribbon",
  "keyword-pir-scf",
  "keyword-pir-testkit",
+ "rand_chacha 0.10.0",
+ "sha2",
 ]
 
 [[package]]
