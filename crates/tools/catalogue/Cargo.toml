@@ -13,6 +13,11 @@ publish.workspace      = true
 [lints]
 workspace = true
 
+[features]
+# INSECURE MockPir and toy-adapter entries for the `tiny-*` smoke recipes (D68). Off by default; `builtin()` then
+# lists only the secure plugins.
+mock = ["dep:keyword-pir-testkit"]
+
 [dependencies]
 keyword-pir-core = { workspace = true }
 keyword-pir-erased = { workspace = true }
@@ -26,6 +31,10 @@ keyword-pir-pla = { workspace = true }
 keyword-pir-bins = { workspace = true }
 keyword-pir-mphf = { workspace = true }
 keyword-pir-compose = { workspace = true }
+keyword-pir-testkit = { workspace = true, optional = true }
 
 [dev-dependencies]
 keyword-pir-testkit = { workspace = true }
+keyword-pir-zoo = { workspace = true, features = ["mock"] }
+rand_chacha = { workspace = true }
+serde_json = { workspace = true }

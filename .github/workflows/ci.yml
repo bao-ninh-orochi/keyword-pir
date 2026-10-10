@@ -54,6 +54,13 @@ jobs:
         env:
           RUSTDOCFLAGS: "-D warnings"
 
+      - name: docs-fresh
+        # Regenerates docs/catalogue.md, docs/compat-matrix.md, docs/zoo.md and docs/cli.md in memory and compares
+        # them byte for byte with the committed files. On a difference it prints a unified diff and the fix
+        # command (`cargo run -p keyword-pir-cli -- docs --write`); it also fails on a recipes/*.toml that does
+        # not resolve in the registry or that the matrix refuses.
+        run: cargo run -p keyword-pir-cli --locked -- docs --check
+
       - name: check-ported
         run: scripts/check-ported.sh
       - name: check-claims
