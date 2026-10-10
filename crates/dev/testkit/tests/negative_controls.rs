@@ -1,0 +1,358 @@
+//! Tests of the tests (design `08` section 2): every check function must return the specific `Failure` kind
+//! for its deliberately broken subject, and pass for the honest one. A suite that cannot fail is worthless.
+use keyword_pir_testkit::checks::{
+    adapter, additive, capability, index_pir, lane_structure, linear,
+};
+use keyword_pir_testkit::mock::{Flaw, MockAnswer};
+use keyword_pir_testkit::rlwe::ToyRlwe;
+use keyword_pir_testkit::toys::*;
+use keyword_pir_testkit::*;
+
+fn knobs(name: &str) -> Knobs {
+    Knobs::new(name, Tier::Tiny)
+}
+
+/// The check must fail with exactly `want`.
+#[track_caller]
+fn trips(r: Check, want: FailureKind) {
+    match r {
+        Err(f) => assert_eq!(f.kind, want, "wrong kind: {f}"),
+        Ok(()) => panic!("expected a failure of kind {want:?}, but the check passed"),
+    }
+}
+
+#[track_caller]
+fn passes(r: Check) {
+    if let Err(f) = r {
+        panic!("{f}");
+    }
+}
+
+fn mock() -> MockPir {
+    MockPir::new(8)
+}
+
+#[test]
+fn index_pir_controls() {
+    let k = knobs("ctl-index");
+    let flawed = |f| mock().with_flaw(f);
+    trips(
+        index_pir::roundtrip(&flawed(Flaw::OffByOneLast), &k),
+        FailureKind::Roundtrip,
+    );
+    trips(
+        index_pir::edge_errors(&flawed(Flaw::NoIndexCheck), &k),
+        FailureKind::EdgeError,
+    );
+    trips(
+        index_pir::setup_is_pure(&flawed(Flaw::ImpureSetup), &k),
+        FailureKind::SetupImpure,
+    );
+    trips(
+        index_pir::client_secrets_from_rng_only(&flawed(Flaw::SecretReuse), &k),
+        FailureKind::SecretFromSeed,
+    );
+    trips(
+        index_pir::wire(&flawed(Flaw::WireLenLiar), &k),
+        FailureKind::Wire,
+    );
+    trips(
+        index_pir::server_pure(&flawed(Flaw::NondetAnswer), &k),
+        FailureKind::ServerImpure,
+    );
+    trips(
+        index_pir::query_shape_independent(&flawed(Flaw::LeakyLength), &k),
+        FailureKind::QueryShape,
+    );
+    let mut ks = knobs("ctl-stateful");
+    ks.stateful = Some(10);
+    let stateful = MockPir::new(8).stateful(10);
+    passes(index_pir::stateful_budget(&stateful, &ks));
+    trips(
+        index_pir::stateful_budget(&stateful.with_flaw(Flaw::WrongAfterBudget), &ks),
+        FailureKind::BudgetWrongCell,
+    );
+    trips(
+        index_pir::metadata_total(&flawed(Flaw::PanicOnEmptyPlan), &k),
+        FailureKind::MetadataPanic,
+    );
+    trips(
+        index_pir::plan_matches_pp(&flawed(Flaw::BadPlan), &k),
+        FailureKind::PlanMismatch,
+    );
+    trips(
+        index_pir::client_init_ok(&flawed(Flaw::ClientNeedsSetupState), &k),
+        FailureKind::ClientInit,
+    );
+    // The honest mock passes the same checks.
+    passes(index_pir::roundtrip(&mock(), &k));
+    passes(index_pir::metadata_total(&mock(), &k));
+}
+
+#[test]
+fn additive_controls() {
+    let k = knobs("ctl-additive");
+    let flawed = |f| mock().with_flaw(f);
+    trips(
+        additive::answer_eq_finalize(&flawed(Flaw::FinalizeMismatch), &k),
+        FailureKind::AnswerNeFinalize,
+    );
+    trips(
+        additive::agg_sum(&ToyRlwe::new(8).broken_aggregate(), &k),
+        FailureKind::AggSum,
+    );
+    passes(additive::agg_sum(&ToyRlwe::new(8), &k));
+    trips(
+        additive::d_one(&flawed(Flaw::AggD1), &k),
+        FailureKind::AggD1,
+    );
+    trips(
+        additive::order_free(&flawed(Flaw::OrderDependentAgg), &k),
+        FailureKind::OrderDependent,
+    );
+    // A "RLWE-like" declaration on a PIR whose answers add exactly: the hand-sum recovers, so it is flagged.
+    let hand = |a: &MockAnswer, b: &MockAnswer| {
+        MockAnswer(a.0.iter().zip(&b.0).map(|(x, y)| (x + y) & 0xFF).collect())
+    };
+    trips(
+        additive::sum_before_finalize(&mock(), &k, Some(&hand)),
+        FailureKind::SumBeforeFinalize,
+    );
+    passes(additive::sum_before_finalize(
+        &ToyRlwe::new(8),
+        &k,
+        Some(&ToyRlwe::rlwe_sum),
+    ));
+    let packing = MockPir::new(8).with_lanes(4);
+    trips(
+        additive::alignment(&packing.clone().with_flaw(Flaw::LyingAlignment), &k),
+        FailureKind::Alignment,
+    );
+    trips(
+        additive::alignment(&packing.with_flaw(Flaw::LyingHint), &k),
+        FailureKind::Alignment,
+    );
+    let noisy = MockPir::new(8).with_failure(FailureModel::PerRow(1e-4));
+    trips(
+        additive::sum_bound(&noisy.with_flaw(Flaw::SumBoundLow), &k),
+        FailureKind::SumBound,
+    );
+    passes(additive::sum_bound(
+        &MockPir::new(8).with_failure(FailureModel::PerRow(1e-4)),
+        &k,
+    ));
+    trips(
+        additive::available(&flawed(Flaw::LyingCaps), &k),
+        FailureKind::Available,
+    );
+    trips(
+        additive::available(&flawed(Flaw::LyingAvailable), &k),
+        FailureKind::Available,
+    );
+}
+
+#[test]
+fn linear_controls() {
+    let k = knobs("ctl-linear");
+    let flawed = |f| mock().with_flaw(f);
+    trips(
+        linear::matvec(&flawed(Flaw::DropsColumns), &k),
+        FailureKind::MatVec,
+    );
+    trips(
+        linear::setup_law(&flawed(Flaw::SetupLawBroken), &k),
+        FailureKind::SetupLaw,
+    );
+    trips(
+        linear::unit_is_row(&flawed(Flaw::UnitOffByOne), &k),
+        FailureKind::UnitRow,
+    );
+    trips(
+        linear::coefficient_range(&flawed(Flaw::SilentReduce), &k),
+        FailureKind::CoeffRange,
+    );
+    trips(
+        linear::sparse_normal_form(&flawed(Flaw::AcceptsUnsorted), &k),
+        FailureKind::SparseNormalForm,
+    );
+    trips(
+        linear::query_len_support_independent(&flawed(Flaw::SupportLeak), &k),
+        FailureKind::SupportLeak,
+    );
+    trips(
+        linear::edge_values(&flawed(Flaw::ShapeLiar), &k),
+        FailureKind::EdgeValues,
+    );
+    let noisy = MockPir::new(8).with_failure(FailureModel::PerRow(1e-4));
+    trips(
+        linear::bound_all_columns(&noisy.with_flaw(Flaw::ColumnBoundLow), &k),
+        FailureKind::ColumnBound,
+    );
+    passes(linear::bound_all_columns(
+        &MockPir::new(8).with_failure(FailureModel::PerRow(1e-4)),
+        &k,
+    ));
+}
+
+#[test]
+fn adapter_controls() {
+    let k = knobs("ctl-adapter");
+    let bff = |f| ToyBff::new(3, 32).with_flaw(f);
+    trips(
+        adapter::present_decode(&bff(BffFlaw::DropsKey), &k),
+        FailureKind::PresentDecode,
+    );
+    let small = ToyBff::new(3, 8).with_flaw(BffFlaw::SloppyFp);
+    trips(
+        adapter::absent_fp_rate(&bff(BffFlaw::SloppyFp), Some(&small), &k),
+        FailureKind::AbsentFp,
+    );
+    trips(
+        adapter::public_only(
+            &bff(BffFlaw::LeakMasterSeed),
+            &bff(BffFlaw::LeakMasterSeed),
+            &k,
+        ),
+        FailureKind::PublicLeak,
+    );
+    trips(
+        adapter::public_only(&bff(BffFlaw::HiddenState), &bff(BffFlaw::HiddenState), &k),
+        FailureKind::PublicNotPublic,
+    );
+    trips(
+        adapter::deterministic(&bff(BffFlaw::Nondeterministic), &k),
+        FailureKind::Nondeterministic,
+    );
+    trips(
+        adapter::deterministic(&bff(BffFlaw::UndeclaredPhase), &k),
+        FailureKind::PhaseLog,
+    );
+    trips(
+        adapter::locate_total(&bff(BffFlaw::ShortLocate), &k),
+        FailureKind::LocateTotal,
+    );
+    trips(
+        adapter::plan_matches_build(&bff(BffFlaw::BadPlan), &k),
+        FailureKind::PlanMismatch,
+    );
+    trips(
+        adapter::edge_stores(&bff(BffFlaw::PanicOnDup), &k),
+        FailureKind::EdgeStore,
+    );
+    trips(
+        adapter::no_panic_lite(&bff(BffFlaw::PanickyDecode), &k),
+        FailureKind::Panic,
+    );
+    let other = ToyBff::new(4, 32).with_flaw(BffFlaw::IgnoreArity);
+    trips(
+        adapter::config_mismatch(&bff(BffFlaw::IgnoreArity), Some(&other), &k),
+        FailureKind::ConfigMismatch,
+    );
+    passes(adapter::config_mismatch(
+        &ToyBff::new(3, 32),
+        Some(&ToyBff::new(4, 32)),
+        &k,
+    ));
+}
+
+#[test]
+fn capability_controls() {
+    let k = knobs("ctl-capability");
+    let cuckoo = |f| ToyCuckoo::new(3, 32).with_flaw(f);
+    trips(
+        capability::partite(&cuckoo(CuckooFlaw::BrokenProbePart), &k),
+        FailureKind::PartiteProbe,
+    );
+    trips(
+        capability::partite(&cuckoo(CuckooFlaw::UnequalPartsLie), &k),
+        FailureKind::PartiteSizes,
+    );
+    trips(
+        capability::windowed(
+            &ToyBff::new(3, 32).with_flaw(BffFlaw::NonConsecutiveWindow),
+            &k,
+        ),
+        FailureKind::WindowShape,
+    );
+    trips(
+        capability::windowed_w2(
+            &ToyRibbon::new(32).with_flaw(RibbonFlaw::ReadsZeroCoefCell),
+            &k,
+        ),
+        FailureKind::W2,
+    );
+    trips(
+        capability::unit_windowed(&FakeUnit::new(ToyBff::new(3, 32)), &k),
+        FailureKind::UnitWindow,
+    );
+    let small = ToyCuckoo::new(3, 8);
+    trips(
+        capability::pick_decode(&cuckoo(CuckooFlaw::FpIgnoringPick), Some(&small), &k),
+        FailureKind::PickFp,
+    );
+    let small_few = ToyCuckoo::new(3, 8).with_flaw(CuckooFlaw::CandidatesTooFew);
+    trips(
+        capability::pick_decode(&cuckoo(CuckooFlaw::CandidatesTooFew), Some(&small_few), &k),
+        FailureKind::K1Rate,
+    );
+    trips(
+        capability::sum_decode(
+            &ToyBff::new(3, 32).with_flaw(BffFlaw::DecodeNotSum),
+            None,
+            &k,
+        ),
+        FailureKind::SumDecode,
+    );
+    trips(
+        capability::mergeable(&ToyBff::new(3, 32).with_flaw(BffFlaw::LyingMergeable), &k),
+        FailureKind::MergeNotOne,
+    );
+    // The twin of M1: an all-ones adapter declared non-mergeable is flagged, the Ribbon is not.
+    trips(
+        capability::not_mergeable_has_nonunit(&ToyBff::new(3, 32), &k),
+        FailureKind::MergeNotOne,
+    );
+    passes(capability::not_mergeable_has_nonunit(
+        &ToyRibbon::new(32),
+        &k,
+    ));
+    // The honest toys pass.
+    passes(capability::partite(&ToyCuckoo::new(3, 32), &k));
+    passes(capability::mergeable(&ToyBff::new(3, 32), &k));
+}
+
+#[test]
+fn lane_structure_controls() {
+    let k = knobs("ctl-lane");
+    let ribbon = |f| ToyRibbonLane::new().with_flaw(f);
+    let digest = |l: &RLane| format!("{l:?}").into_bytes();
+    trips(
+        lane_structure::reject_leaves_lane(&ribbon(LaneFlaw::RejectMutates), &digest, &k),
+        FailureKind::LaneRejectMutates,
+    );
+    trips(
+        lane_structure::solve_satisfies(&ribbon(LaneFlaw::SolveWrong), &k),
+        FailureKind::LaneUnsolvable,
+    );
+    trips(
+        lane_structure::first_and_full(&ribbon(LaneFlaw::RejectsFirst), &k),
+        FailureKind::LaneFirst,
+    );
+    trips(
+        lane_structure::order_independent(&ribbon(LaneFlaw::OrderDependentSolve), &k),
+        FailureKind::LaneOrder,
+    );
+    trips(
+        lane_structure::first_and_full(&ToyLaneStruct::new().with_flaw(LaneFlaw::FullAccepts), &k),
+        FailureKind::LaneFirst,
+    );
+}
+
+#[test]
+fn statistics_helpers_reject_what_they_should() {
+    use keyword_pir_testkit::stats::{claim_not_refuted, rate_in};
+    assert!(claim_not_refuted("a", 0, 2000, 1e-9).is_ok());
+    assert!(claim_not_refuted("b", 200, 2000, 1e-3).is_err());
+    assert!(rate_in("c", 128, 1 << 15, 2f64.powi(-10) / 4.0, 2f64.powi(-10)).is_err());
+    assert!(rate_in("d", 32, 1 << 15, 2f64.powi(-10) / 4.0, 2f64.powi(-10)).is_ok());
+}
