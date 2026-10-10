@@ -46,7 +46,8 @@ pub const PUBLIC_HEADER_BYTES: usize = 60;
 /// baseline at `m = 10^6` (12 959 segments, 311 016 B) and by an independent model of the
 /// learner (mean 12 970, sigma 45, over eight seeds). The plan scales it as `(4 / eps)^2`,
 /// the random-walk law of the PGM segment length; the constant is checked at `eps = 4` only,
-/// so [`Adapter::plan`] is a `Model` and the built map reports the true count.
+/// so [`Adapter::plan`] is `Fitted` (the cells are exact, the map bytes a fit) and the built map
+/// reports the true count.
 pub const SEGMENTS_PER_KEY_AT_EPS_4: f64 = 0.01297;
 
 /// Hash domain of the key digest `D(k)`.
@@ -368,7 +369,7 @@ impl Adapter for Pla {
             seed_bytes: PUBLIC_HEADER_BYTES as u64,
             map_bytes: (segments as u64) * SEGMENT_BYTES as u64,
             aux_bytes: 0,
-            basis: PlanBasis::Model,
+            basis: PlanBasis::Fitted,
             window: Some(Window {
                 segments: shape.m,
                 tau: 1,

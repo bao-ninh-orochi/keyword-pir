@@ -245,7 +245,7 @@ fn plan_pins_and_matches_the_built_instance() {
     let g = a.geometry(&enc.public);
     assert_eq!(
         (plan.d, plan.expansion, plan.basis),
-        (11, 1.0, PlanBasis::Model)
+        (11, 1.0, PlanBasis::Fitted)
     );
     assert_eq!(plan.parts, g.part_lens);
     assert_eq!(plan.cell_width, g.cell_width);
