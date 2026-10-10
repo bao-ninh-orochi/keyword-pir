@@ -73,11 +73,10 @@ jobs:
         if: github.event_name != 'pull_request'
         run: scripts/check-attribution.sh
       - name: smoke
-        # scripts/smoke.sh arrives with the bench PRs. Its lib.sh guard
-        # refuses any non-empty RUSTFLAGS (even this job's -Dwarnings), so the
-        # step clears it rather than loosening the guard.
-        run: |
-          if [ -x scripts/smoke.sh ]; then scripts/smoke.sh; else echo "scripts/smoke.sh not present yet"; fi
+        # scripts/smoke.sh builds with --features mock and without LTO and runs every bench target and subcommand
+        # at tiny scale (about a minute warm). Its lib.sh guard refuses any non-empty RUSTFLAGS (even this
+        # job's -Dwarnings), so the step clears it rather than loosening the guard.
+        run: scripts/smoke.sh
         env:
           RUSTFLAGS: ""
 
