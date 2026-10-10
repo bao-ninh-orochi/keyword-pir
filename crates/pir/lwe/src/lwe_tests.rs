@@ -1,0 +1,781 @@
+//! Unit tests of `LwePir` through the public trait surface: round trips on every shape policy and
+//! both flavors, the linear-answer queries, the additive merge, payload sizes against the plan,
+//! wire round trips and hardening, and the analytic bound tables of design 04 section 10.4.
+//!
+//! (The conformance suites of the testkit are added in phase 2.)
+
+use keyword_pir_core::{
+    AdditivePir, Alignment, AlignmentHint, BuildCtx, CellArray, CellMatrix, DbShape, Error,
+    ErrorKind, IndexPir, LinearAnswerPir, PlainSpace, Profile, QueryVector, Seed, Wire,
+};
+use rand_chacha::ChaCha20Rng;
+use rand_core::{Rng, SeedableRng};
+
+use crate::scheme::{Frodo, LweScheme, Simple};
+use crate::{FrodoPir, KernelProfile, LwePir, LwePublic, ShapePolicy, SimplePir};
+
+fn rng(x: u8) -> ChaCha20Rng {
+    ChaCha20Rng::from_seed([x; 32])
+}
+
+fn space(kappa: u32) -> PlainSpace {
+    PlainSpace::pow2(kappa).unwrap()
+}
+
+/// `n` cells of width `w`, pseudo-random, canonical in `Z_{2^kappa}`.
+fn cells(kappa: u32, n: u64, w: u32, salt: u64) -> CellArray {
+    let mask = (1u64 << kappa) - 1;
+    let data: Vec<u16> = (0..n * u64::from(w))
+        .map(|i| {
+            let v = (i + salt).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            u16::try_from((v >> 29) & mask).unwrap()
+        })
+        .collect();
+    CellArray::new(space(kappa), w, data).unwrap()
+}
+
+fn err_of<T>(r: keyword_pir_core::Result<T>) -> Error {
+    match r {
+        Err(e) => e,
+        Ok(_) => panic!("expected an error"),
+    }
+}
+
+fn ctx(x: u64) -> BuildCtx {
+    BuildCtx::new(Seed::from_u64(x))
+}
+
+const POLICIES: [ShapePolicy; 5] = [
+    ShapePolicy::OnePerRow,
+    ShapePolicy::Square,
+    ShapePolicy::Lanes(1),
+    ShapePolicy::Lanes(4),
+    ShapePolicy::Fixed { rows: 6, lanes: 7 },
+];
+
+fn round_trip<S: LweScheme>(base: LwePir<S>) {
+    for policy in POLICIES {
+        let pir = base.clone().with_shape(policy);
+        let (n_cells, w) = (37u64, 5u32);
+        let db = cells(8, n_cells, w, 3);
+        let reference = db.clone();
+        let setup = pir.setup(db, &mut ctx(1), &mut rng(1)).unwrap();
+        let (pp, mut cp, sdb) = (setup.public, setup.client, setup.server);
+        let plan = pir.plan_for(&pp).unwrap();
+        let bound = plan.arrangement.cells();
+        assert!(bound >= n_cells, "{policy:?}");
+        let mut indices = vec![0, 1, n_cells / 2, n_cells - 1];
+        let mut dice = rng(77);
+        indices.extend((0..3).map(|_| dice.next_u64() % n_cells));
+        if bound > n_cells {
+            indices.push(bound - 1); // zero padding is readable (D82 (3))
+        }
+        for (k, &i) in indices.iter().enumerate() {
+            let (q, st) = pir.query(&pp, &mut cp, i, &mut rng(k as u8 + 10)).unwrap();
+            let ans = pir.answer(&pp, &sdb, &q).unwrap();
+            let got = pir.recover(&pp, &mut cp, st, &ans).unwrap();
+            let want: Vec<u16> = if i < n_cells {
+                reference.cell(i).unwrap().to_vec()
+            } else {
+                vec![0; w as usize]
+            };
+            assert_eq!(got, want, "{} {policy:?} index {i}", S::NAME);
+        }
+        // I6: past rho * L is a typed error.
+        let err = pir.query(&pp, &mut cp, bound, &mut rng(99)).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::IndexOutOfRange);
+    }
+}
+
+#[test]
+fn round_trip_every_policy_frodo() {
+    round_trip(FrodoPir::tiny());
+}
+
+#[test]
+fn round_trip_every_policy_simple() {
+    round_trip(SimplePir::tiny());
+}
+
+#[test]
+fn round_trip_through_a_deserialized_public() {
+    // client_init rebuilds A from pp alone (lazily, on the first query).
+    let pir = FrodoPir::tiny().with_shape(ShapePolicy::Lanes(3));
+    let setup = pir
+        .setup(cells(8, 20, 4, 9), &mut ctx(2), &mut rng(2))
+        .unwrap();
+    let pp = LwePublic::from_bytes(&setup.public.to_bytes()).unwrap();
+    assert_eq!(pp, setup.public);
+    let mut cp = pir.client_init(&pp).unwrap();
+    let (q, st) = pir.query(&pp, &mut cp, 11, &mut rng(3)).unwrap();
+    let ans = pir.answer(&pp, &setup.server, &q).unwrap();
+    let got = pir.recover(&pp, &mut cp, st, &ans).unwrap();
+    assert_eq!(got, cells(8, 20, 4, 9).cell(11).unwrap());
+    // A client built for another instance is refused.
+    let other = pir
+        .setup(cells(8, 20, 4, 9), &mut ctx(3), &mut rng(2))
+        .unwrap();
+    let mut wrong = pir.client_init(&other.public).unwrap();
+    assert_eq!(
+        pir.query(&pp, &mut wrong, 0, &mut rng(4))
+            .unwrap_err()
+            .kind(),
+        ErrorKind::Mismatch
+    );
+}
+
+#[test]
+fn setup_is_bit_identical_across_thread_counts_and_equals_setup_matrix() {
+    let pir = SimplePir::tiny().with_shape(ShapePolicy::Lanes(3));
+    let db = cells(8, 41, 6, 5);
+    let one = pir.setup(db.clone(), &mut ctx(7), &mut rng(0)).unwrap();
+    let four = pir
+        .setup(db.clone(), &mut ctx(7).with_threads(4), &mut rng(0))
+        .unwrap();
+    assert_eq!(one.public.to_bytes(), four.public.to_bytes());
+    // N2: setup(db) == setup_matrix(arrange(db)).
+    let matrix = db.into_matrix(3).unwrap();
+    let viaa = pir.setup_matrix(matrix, &mut ctx(7), &mut rng(0)).unwrap();
+    assert_eq!(one.public, viaa.public);
+    // Phases are logged in order.
+    let mut c = ctx(7);
+    pir.setup(cells(8, 9, 2, 1), &mut c, &mut rng(0)).unwrap();
+    let names: Vec<_> = c.phases().iter().map(|r| r.name).collect();
+    assert_eq!(names, ["lift", "expand", "hint"]);
+}
+
+#[test]
+fn setup_checks_limits_before_allocating() {
+    let pir = FrodoPir::tiny();
+    let mut c = ctx(1).with_limits(keyword_pir_core::Limits {
+        max_buffer_words: 100,
+    });
+    let err = err_of(pir.setup(cells(8, 50, 3, 1), &mut c, &mut rng(0)));
+    assert_eq!(err.kind(), ErrorKind::TooLarge);
+    assert!(c.phases().is_empty(), "nothing ran");
+}
+
+fn naive_xdb(db: &CellMatrix, x: &[u32], p: u64) -> Vec<u16> {
+    let omega = usize::try_from(db.omega()).unwrap();
+    (0..omega)
+        .map(|j| {
+            let mut acc = 0u64;
+            for (r, &xr) in x.iter().enumerate() {
+                acc += u64::from(xr) * u64::from(db.as_slice()[r * omega + j]);
+            }
+            u16::try_from(acc % p).unwrap()
+        })
+        .collect()
+}
+
+fn linear<S: LweScheme>(pir: LwePir<S>) {
+    let (rows, lanes, w) = (23u32, 3u32, 4u32);
+    let sp = space(8);
+    let data: Vec<u16> = (0..u64::from(rows * lanes * w))
+        .map(|i| u16::try_from((i * 37 + 11) % 256).unwrap())
+        .collect();
+    let m = CellMatrix::new(sp, rows, lanes, w, data).unwrap();
+    let setup = pir
+        .setup_matrix(m.clone(), &mut ctx(4), &mut rng(0))
+        .unwrap();
+    let (pp, mut cp) = (setup.public, setup.client);
+    assert_eq!(
+        pir.matrix_shape(&pp).unwrap(),
+        pir.plan_for(&pp).unwrap().arrangement
+    );
+    let dense: Vec<u16> = (0..rows)
+        .map(|r| u16::try_from((r * 5 + 1) % 256).unwrap())
+        .collect();
+    let sparse = vec![(2u32, 7u16), (9, 255), (22, 1)];
+    let mut sparse_dense = vec![0u32; rows as usize];
+    for &(r, c) in &sparse {
+        sparse_dense[r as usize] = u32::from(c);
+    }
+    let mut unit = vec![0u32; rows as usize];
+    unit[5] = 1;
+    let cases = [
+        (
+            QueryVector::Dense(dense.clone()),
+            dense.iter().map(|&c| u32::from(c)).collect::<Vec<_>>(),
+        ),
+        (QueryVector::Sparse(sparse), sparse_dense),
+        (QueryVector::Unit(5), unit),
+    ];
+    for (k, (x, xs)) in cases.iter().enumerate() {
+        let (q, st) = pir
+            .query_vector(&pp, &mut cp, x, &mut rng(k as u8 + 20))
+            .unwrap();
+        let ans = pir.answer(&pp, &setup.server, &q).unwrap();
+        let got = pir.recover_vector(&pp, &mut cp, st, &ans).unwrap();
+        assert_eq!(got, naive_xdb(&m, xs, 256), "{} case {k}", S::NAME);
+        assert_eq!(got.len(), (lanes * w) as usize, "all omega columns");
+    }
+    // N4: invalid vectors are typed errors.
+    let bad = [
+        QueryVector::Dense(vec![0; rows as usize - 1]),
+        QueryVector::Dense(vec![256; rows as usize]),
+        QueryVector::Sparse(vec![(rows, 1)]),
+        QueryVector::Sparse(vec![(3, 1), (3, 2)]),
+        QueryVector::Sparse(vec![(3, 0)]),
+        QueryVector::Unit(rows),
+    ];
+    for x in &bad {
+        assert!(
+            pir.query_vector(&pp, &mut cp, x, &mut rng(1)).is_err(),
+            "{x:?}"
+        );
+    }
+}
+
+#[test]
+fn query_vectors_match_naive_frodo() {
+    linear(FrodoPir::tiny());
+}
+
+#[test]
+fn query_vectors_match_naive_simple() {
+    linear(SimplePir::tiny());
+}
+
+#[test]
+fn aggregate_and_recover_sum_with_unequal_row_counts() {
+    let lanes = 3u32;
+    let (w, p) = (4u32, 256u16);
+    for d in [2usize, 3, 4] {
+        let pir = FrodoPir::tiny().with_shape(ShapePolicy::Lanes(lanes));
+        let sizes = [10u64, 17, 23, 31];
+        let dbs: Vec<CellArray> = (0..d)
+            .map(|j| cells(8, sizes[j], w, j as u64 * 7))
+            .collect();
+        let parent = ctx(50);
+        let (mut publics, mut clients, mut servers) = (Vec::new(), Vec::new(), Vec::new());
+        for (j, db) in dbs.iter().enumerate() {
+            let mut c = parent.child_indexed("part", u32::try_from(j).unwrap());
+            let s = pir.setup(db.clone(), &mut c, &mut rng(0)).unwrap();
+            publics.push(s.public);
+            clients.push(s.client);
+            servers.push(s.server);
+        }
+        assert_ne!(publics[0].matrix_seed(), publics[1].matrix_seed());
+        let slot = 1u32;
+        // The cell of every part in the same lane, different rows.
+        let mut idx = Vec::new();
+        let mut want = vec![0u32; w as usize];
+        for (j, db) in dbs.iter().enumerate() {
+            let row = u64::try_from(j).unwrap() % (sizes[j] / u64::from(lanes));
+            let i = row * u64::from(lanes) + u64::from(slot);
+            idx.push(i);
+            for (acc, &c) in want.iter_mut().zip(db.cell(i).unwrap()) {
+                *acc += u32::from(c);
+            }
+        }
+        let want: Vec<u16> = want
+            .into_iter()
+            .map(|v| u16::try_from(v % u32::from(p)).unwrap())
+            .collect();
+
+        let pps: Vec<&LwePublic> = publics.iter().collect();
+        let mut states = Vec::new();
+        let mut partials = Vec::new();
+        for j in 0..d {
+            let (q, st) = pir
+                .query(pps[j], &mut clients[j], idx[j], &mut rng(30 + j as u8))
+                .unwrap();
+            partials.push(pir.answer_partial(pps[j], &servers[j], &q).unwrap());
+            states.push(st);
+        }
+        assert_eq!(pir.alignment(pps[0]).unwrap(), Alignment::SameSlot);
+        assert_eq!(pir.merge_slot(pps[0], idx[0]).unwrap(), slot);
+        let summed = pir.aggregate(&pps, partials).unwrap();
+        assert!(summed.payload_len() as u64 <= pir.plan_for(pps[0]).unwrap().sizes.answer);
+        let mut refs: Vec<&mut _> = clients.iter_mut().collect();
+        let got = pir
+            .recover_sum(&pps, &mut refs, states, &summed, slot)
+            .unwrap();
+        assert_eq!(got, want, "d = {d}");
+
+        // The delta_hom bound uses the stacked rows: it equals plan_sum of the same shapes.
+        let shapes: Vec<DbShape> = (0..d)
+            .map(|j| DbShape {
+                cells: sizes[j],
+                width: w,
+                space: space(8),
+            })
+            .collect();
+        assert_eq!(
+            pir.log2_correctness_sum(&pps).unwrap(),
+            pir.plan_sum(&shapes).unwrap()
+        );
+        let alt = pir.log2_correctness_sum_alt(&pps).unwrap().unwrap();
+        assert_eq!(alt.0, "subgaussian");
+    }
+}
+
+#[test]
+fn misaligned_states_and_single_partial_identity() {
+    let pir = FrodoPir::tiny().with_shape(ShapePolicy::Lanes(3));
+    let mut s0 = pir
+        .setup(cells(8, 12, 4, 1), &mut ctx(60), &mut rng(0))
+        .unwrap();
+    let mut s1 = pir
+        .setup(cells(8, 12, 4, 2), &mut ctx(61), &mut rng(0))
+        .unwrap();
+    let (q0, st0) = pir
+        .query(&s0.public, &mut s0.client, 0, &mut rng(1))
+        .unwrap();
+    let (q1, st1) = pir
+        .query(&s1.public, &mut s1.client, 1, &mut rng(2))
+        .unwrap();
+    let a0 = pir.answer_partial(&s0.public, &s0.server, &q0).unwrap();
+    let a1 = pir.answer_partial(&s1.public, &s1.server, &q1).unwrap();
+    // aggregate([p]) == finalize(p), bytewise.
+    let fin = pir.finalize(&s0.public, a0.clone()).unwrap();
+    let agg = pir.aggregate(&[&s0.public], vec![a0.clone()]).unwrap();
+    assert_eq!(fin.to_bytes(), agg.to_bytes());
+    let sum = pir
+        .aggregate(&[&s0.public, &s1.public], vec![a0, a1])
+        .unwrap();
+    let err = pir
+        .recover_sum(
+            &[&s0.public, &s1.public],
+            &mut [&mut s0.client, &mut s1.client],
+            vec![st0, st1],
+            &sum,
+            0,
+        )
+        .unwrap_err();
+    assert!(
+        matches!(err, Error::Misaligned { ref slots } if slots == &[0, 1]),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn aggregate_rejects_disagreeing_or_malformed_input() {
+    let pir = FrodoPir::tiny().with_shape(ShapePolicy::Lanes(3));
+    let a = pir
+        .setup(cells(8, 12, 4, 1), &mut ctx(60), &mut rng(0))
+        .unwrap();
+    let narrow = pir
+        .setup(cells(8, 12, 5, 1), &mut ctx(61), &mut rng(0))
+        .unwrap();
+    let mut ca = pir.client_init(&a.public).unwrap();
+    let (q, _) = pir.query(&a.public, &mut ca, 0, &mut rng(1)).unwrap();
+    let p = pir.answer_partial(&a.public, &a.server, &q).unwrap();
+    assert!(pir.aggregate(&[], vec![]).is_err());
+    assert!(
+        pir.aggregate(&[&a.public, &narrow.public], vec![p.clone(), p.clone()])
+            .is_err()
+    );
+    assert!(
+        pir.aggregate(&[&a.public, &a.public], vec![p.clone()])
+            .is_err()
+    );
+    // a partial of the wrong length
+    let short = crate::LweAnswer::from_bytes(&[1, 0, 0, 0, 0, 0, 0, 0]).unwrap();
+    assert!(pir.finalize(&a.public, short).is_err());
+}
+
+#[test]
+fn payload_sizes_equal_the_plan_and_the_wire() {
+    {
+        let (pir_n, pir_s) = (
+            FrodoPir::tiny().with_shape(ShapePolicy::Lanes(4)),
+            SimplePir::tiny(),
+        );
+        let db = cells(8, 61, 6, 4);
+        let shape = DbShape {
+            cells: 61,
+            width: 6,
+            space: space(8),
+        };
+        let plan = pir_n.plan(&shape).unwrap();
+        let mut s = pir_n.setup(db.clone(), &mut ctx(5), &mut rng(0)).unwrap();
+        assert_eq!(plan, pir_n.plan_for(&s.public).unwrap(), "I4");
+        let (q, st) = pir_n
+            .query(&s.public, &mut s.client, 17, &mut rng(1))
+            .unwrap();
+        let ans = pir_n.answer(&s.public, &s.server, &q).unwrap();
+        assert_eq!(s.public.payload_len() as u64, plan.sizes.public);
+        assert_eq!(s.public.encoded_len(), s.public.to_bytes().len());
+        assert_eq!(s.public.encoded_len(), s.public.payload_len() + 4);
+        assert_eq!(q.payload_len() as u64, plan.sizes.query);
+        assert_eq!(q.encoded_len(), q.to_bytes().len());
+        assert_eq!(ans.payload_len() as u64, plan.sizes.answer);
+        assert_eq!(plan.sizes.answer, plan.sizes.partial);
+        assert_eq!(plan.sizes.hint + 52, plan.sizes.public);
+        let rho = u64::from(plan.arrangement.rows);
+        let omega = plan.arrangement.omega();
+        assert_eq!(plan.sizes.query, 4 * rho);
+        assert_eq!(plan.sizes.server_resident, 4 * rho * omega);
+        assert_eq!(plan.sizes.client_resident, 4 * rho * 64 + plan.sizes.hint);
+        assert_eq!(plan.work.macs, rho * omega);
+        assert_eq!(
+            plan.work.cells_processed,
+            rho * u64::from(plan.arrangement.lanes)
+        );
+        pir_n.recover(&s.public, &mut s.client, st, &ans).unwrap();
+        // The same identities for the Gaussian flavor on the square shape.
+        let shape = DbShape {
+            cells: 200,
+            width: 3,
+            space: space(8),
+        };
+        let plan = pir_s.plan(&shape).unwrap();
+        let s = pir_s
+            .setup(cells(8, 200, 3, 1), &mut ctx(6), &mut rng(0))
+            .unwrap();
+        assert_eq!(plan, pir_s.plan_for(&s.public).unwrap(), "I4");
+        assert_eq!(s.public.payload_len() as u64, plan.sizes.public);
+    }
+}
+
+#[test]
+fn wire_round_trips_and_hardening() {
+    let pir = SimplePir::tiny().with_shape(ShapePolicy::Lanes(2));
+    let mut s = pir
+        .setup(cells(8, 9, 3, 1), &mut ctx(8), &mut rng(0))
+        .unwrap();
+    let (q, _) = pir.query(&s.public, &mut s.client, 3, &mut rng(1)).unwrap();
+    let ans = pir.answer(&s.public, &s.server, &q).unwrap();
+
+    let pb = s.public.to_bytes();
+    assert_eq!(LwePublic::from_bytes(&pb).unwrap(), s.public);
+    assert_eq!(crate::LweQuery::from_bytes(&q.to_bytes()).unwrap(), q);
+    assert_eq!(crate::LweAnswer::from_bytes(&ans.to_bytes()).unwrap(), ans);
+
+    // Every truncation and a trailing byte are typed Wire errors.
+    for cut in 0..pb.len() {
+        let e = LwePublic::from_bytes(&pb[..cut]).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::Wire, "cut {cut}");
+    }
+    let mut extended = pb.clone();
+    extended.push(0);
+    assert_eq!(
+        LwePublic::from_bytes(&extended).unwrap_err().kind(),
+        ErrorKind::Wire
+    );
+    for cut in 0..q.to_bytes().len() {
+        assert!(crate::LweQuery::from_bytes(&q.to_bytes()[..cut]).is_err());
+    }
+    for cut in 0..ans.to_bytes().len() {
+        assert!(crate::LweAnswer::from_bytes(&ans.to_bytes()[..cut]).is_err());
+    }
+
+    // Named header corruptions.
+    let corrupt = |at: usize, v: u8| {
+        let mut b = pb.clone();
+        b[at] = v;
+        LwePublic::from_bytes(&b)
+    };
+    assert!(corrupt(0, 0).is_err(), "flavor 0");
+    assert!(corrupt(0, 3).is_err(), "flavor 3");
+    assert!(corrupt(1, 0).is_err(), "kappa 0");
+    assert!(corrupt(1, 17).is_err(), "kappa 17");
+    assert!(corrupt(2, 2).is_err(), "centering 2");
+    assert!(corrupt(3, 1).is_err(), "pad");
+    // n = 0 and n above the ceiling; a hint count that lies; lanes * width overflow.
+    let with_u32 = |at: usize, v: u32| {
+        let mut b = pb.clone();
+        b[at..at + 4].copy_from_slice(&v.to_le_bytes());
+        LwePublic::from_bytes(&b)
+    };
+    assert!(with_u32(4, 0).is_err());
+    assert!(with_u32(8, 0).is_err(), "rows 0");
+    assert!(with_u32(12, 0).is_err(), "lanes 0");
+    assert!(with_u32(16, 0).is_err(), "width 0");
+    assert!(with_u32(4, 8193).is_err());
+    assert!(with_u32(8, 0).is_err());
+    assert!(with_u32(12, u32::MAX).is_err());
+    assert!(with_u32(16, u32::MAX).is_err());
+    assert!(
+        with_u32(52, u32::MAX).is_err(),
+        "declared 2^32-1 hint words, no allocation"
+    );
+    assert!(with_u32(52, 1).is_err());
+
+    // Bit flips anywhere never panic, and any success is canonical.
+    for byte in 0..pb.len().min(120) {
+        for bit in 0..8 {
+            let mut b = pb.clone();
+            b[byte] ^= 1 << bit;
+            if let Ok(pp) = LwePublic::from_bytes(&b) {
+                assert_eq!(pp.to_bytes(), b);
+            }
+        }
+    }
+}
+
+#[test]
+fn engine_is_checked_at_the_boundaries() {
+    let pir = FrodoPir::tiny();
+    let simple = SimplePir::tiny();
+    let s = pir
+        .setup(cells(8, 10, 3, 1), &mut ctx(9), &mut rng(0))
+        .unwrap();
+    // A public of another flavor is refused everywhere.
+    assert_eq!(
+        simple.plan_for(&s.public).unwrap_err().kind(),
+        ErrorKind::Mismatch
+    );
+    assert_eq!(
+        simple.client_init(&s.public).unwrap_err().kind(),
+        ErrorKind::Mismatch
+    );
+    // Another plaintext space is refused at plan and setup.
+    let wrong = DbShape {
+        cells: 10,
+        width: 3,
+        space: space(9),
+    };
+    assert_eq!(pir.plan(&wrong).unwrap_err().kind(), ErrorKind::Mismatch);
+    assert_eq!(
+        err_of(pir.setup(cells(9, 10, 3, 1), &mut ctx(9), &mut rng(0))).kind(),
+        ErrorKind::Mismatch
+    );
+    // A database of another instance is refused by answer.
+    let other = pir
+        .setup(cells(8, 12, 3, 1), &mut ctx(9), &mut rng(0))
+        .unwrap();
+    let mut c = pir.client_init(&s.public).unwrap();
+    let (q, _) = pir.query(&s.public, &mut c, 0, &mut rng(2)).unwrap();
+    assert_eq!(
+        pir.answer(&s.public, &other.server, &q).unwrap_err().kind(),
+        ErrorKind::Mismatch
+    );
+    // A query of the wrong length is a ShapeMismatch.
+    let (q2, _) = pir
+        .query(
+            &other.public,
+            &mut pir.client_init(&other.public).unwrap(),
+            0,
+            &mut rng(3),
+        )
+        .unwrap();
+    assert_eq!(
+        pir.answer(&s.public, &s.server, &q2).unwrap_err().kind(),
+        ErrorKind::ShapeMismatch
+    );
+    // The Debug forms never print secrets or buffers.
+    let (_, st) = pir.query(&s.public, &mut c, 0, &mut rng(2)).unwrap();
+    assert!(format!("{st:?}").len() < 80);
+    assert!(format!("{:?}", s.public).len() < 160);
+}
+
+#[test]
+fn shape_policy_resolve() {
+    let r = |p: ShapePolicy, n: u64, w: u32| p.resolve(n, w);
+    assert_eq!(r(ShapePolicy::OnePerRow, 10, 3).unwrap(), (10, 1));
+    assert_eq!(r(ShapePolicy::Lanes(4), 10, 3).unwrap(), (3, 4));
+    assert_eq!(
+        r(ShapePolicy::Fixed { rows: 3, lanes: 4 }, 10, 3).unwrap(),
+        (3, 4)
+    );
+    assert!(r(ShapePolicy::Fixed { rows: 3, lanes: 3 }, 10, 3).is_err());
+    assert!(r(ShapePolicy::Lanes(0), 10, 3).is_err());
+    assert!(r(ShapePolicy::OnePerRow, 0, 3).is_err());
+    assert!(r(ShapePolicy::OnePerRow, 10, 0).is_err());
+    // Design 04 10.1: N = 1.01e6, l = 1024 B (w = 918): L = 33, rho = 30 607, omega = 30 294.
+    assert_eq!(
+        r(ShapePolicy::Square, 1_010_000, 918).unwrap(),
+        (30_607, 33)
+    );
+    assert_eq!(33 * 918, 30_294);
+    // w = 235: L = 66, rho = 15 304, omega = 15 510 (LanePIR's S-256 omega).
+    assert_eq!(
+        r(ShapePolicy::Square, 1_010_000, 235).unwrap(),
+        (15_304, 66)
+    );
+    assert_eq!(66 * 235, 15_510);
+    // rho and omega must fit u32.
+    assert_eq!(
+        r(ShapePolicy::OnePerRow, 1 << 33, 1).unwrap_err().kind(),
+        ErrorKind::TooLarge
+    );
+    assert_eq!(
+        r(ShapePolicy::Lanes(u32::MAX), 100, u32::MAX)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::TooLarge
+    );
+}
+
+#[test]
+fn flavors_defaults_info_and_alignment() {
+    let f = FrodoPir::new(space(9)).unwrap();
+    let s = SimplePir::new(space(9)).unwrap();
+    assert_eq!(f.config().lwe_dim, 1566);
+    assert_eq!(s.config().lwe_dim, 1275);
+    assert_eq!(f.config().shape, ShapePolicy::OnePerRow);
+    assert_eq!(s.config().shape, ShapePolicy::Square);
+    assert_eq!(f.config().centering, crate::Centering::Canonical);
+    assert_eq!(s.config().centering, crate::Centering::Centered);
+    let (fi, si) = (f.info(), s.info());
+    assert_eq!((fi.id, si.id), ("frodo", "simple"));
+    assert!(fi.caps.contains(keyword_pir_core::Caps::ADDITIVE));
+    assert!(fi.caps.contains(keyword_pir_core::Caps::LINEAR_ANSWER));
+    assert!(!fi.caps.contains(keyword_pir_core::Caps::SAME_SLOT_MERGE));
+    assert!(si.caps.contains(keyword_pir_core::Caps::SAME_SLOT_MERGE));
+    assert_eq!(fi.profile, Profile::Reference);
+    assert!(fi.security.is_none());
+    assert_eq!(f.alignment_hint(), AlignmentHint::OneRecordPerAnswer);
+    assert_eq!(s.alignment_hint(), AlignmentHint::MayPack);
+    let l1 = f.clone().with_shape(ShapePolicy::Lanes(1));
+    assert_eq!(l1.alignment_hint(), AlignmentHint::OneRecordPerAnswer);
+    let l4 = f.clone().with_shape(ShapePolicy::Lanes(4));
+    assert_eq!(l4.alignment_hint(), AlignmentHint::MayPack);
+    assert!(!f.requires_equal_parts());
+    // An invalid dimension is a typed configuration error at the first use.
+    let bad = f.clone().with_lwe_dim(0);
+    let shape = DbShape {
+        cells: 10,
+        width: 3,
+        space: space(9),
+    };
+    assert_eq!(
+        bad.plan(&shape).unwrap_err().kind(),
+        ErrorKind::InvalidParams
+    );
+    // The fast kernel is gated by the cargo feature.
+    let fast = f.clone().with_kernel(KernelProfile::Fast);
+    assert_eq!(fast.is_ok(), cfg!(feature = "fast-kernel"));
+    if !cfg!(feature = "fast-kernel") {
+        assert_eq!(fast.unwrap_err().kind(), ErrorKind::Unsupported);
+    }
+}
+
+#[cfg(feature = "fast-kernel")]
+#[test]
+fn fast_profile_is_bit_equal_to_reference() {
+    let reference = FrodoPir::tiny().with_shape(ShapePolicy::Lanes(4));
+    let fast = reference.clone().with_kernel(KernelProfile::Fast).unwrap();
+    assert_eq!(fast.info().profile, Profile::Fast);
+    let db = cells(8, 301, 7, 2);
+    let mut s = reference.setup(db, &mut ctx(12), &mut rng(0)).unwrap();
+    let (q, st) = reference
+        .query(&s.public, &mut s.client, 100, &mut rng(1))
+        .unwrap();
+    let a_ref = reference.answer(&s.public, &s.server, &q).unwrap();
+    let a_fast = fast.answer(&s.public, &s.server, &q).unwrap();
+    assert_eq!(a_ref, a_fast);
+    assert_eq!(
+        fast.recover(&s.public, &mut s.client, st, &a_fast)
+            .unwrap()
+            .len(),
+        7
+    );
+}
+
+// ---- the analytic bound tables of design 04 section 10.4 (no allocation) ----
+
+fn paper_delta(pir: &impl IndexPir, cells: u64, w: u32, kappa: u32) -> (f64, f64) {
+    let plan = pir
+        .plan(&DbShape {
+            cells,
+            width: w,
+            space: space(kappa),
+        })
+        .unwrap();
+    (
+        plan.bounds.paper.delta.log2(),
+        plan.bounds.alt.unwrap().delta.log2(),
+    )
+}
+
+#[test]
+fn tall_table_through_plan() {
+    let pir = FrodoPir::new(space(9)).unwrap();
+    let n = 1_130_000;
+    for (w, hoeffding, sub) in [
+        (235, -34.0, -55.4),
+        (232, -34.0, -55.4),
+        (918, -32.0, -53.4),
+        (914, -32.0, -53.4),
+    ] {
+        let (h, s) = paper_delta(&pir, n, w, 9);
+        assert!((h - hoeffding).abs() < 0.05, "w={w}: {h}");
+        assert!((s - sub).abs() < 0.05, "w={w}: {s}");
+    }
+    let plan = pir
+        .plan(&DbShape {
+            cells: n,
+            width: 918,
+            space: space(9),
+        })
+        .unwrap();
+    assert_eq!(plan.bounds.paper.label, "hoeffding");
+    assert_eq!(plan.bounds.alt.unwrap().label, "subgaussian");
+    assert_eq!(plan.arrangement.rows as u64, n);
+}
+
+#[test]
+fn merged_and_lanepir_f_through_plan() {
+    // Sigma_hom on the tall shape at kappa = 8, w = 1032: -674.4, also as four parts summing to N.
+    let pir = FrodoPir::new(space(8)).unwrap();
+    let whole = pir
+        .plan_sum(&[DbShape {
+            cells: 1_130_000,
+            width: 1032,
+            space: space(8),
+        }])
+        .unwrap();
+    assert!((whole.log2() + 674.4).abs() < 0.05, "{whole:?}");
+    let parts: Vec<DbShape> = (0..4)
+        .map(|_| DbShape {
+            cells: 282_500,
+            width: 1032,
+            space: space(8),
+        })
+        .collect();
+    assert_eq!(pir.plan_sum(&parts).unwrap(), whole);
+    // LanePIR-F: kappa = 9, rho = 255 000, L = 4: delta_lin over omega = 3672, delta over w = 918.
+    let f = FrodoPir::new(space(9))
+        .unwrap()
+        .with_shape(ShapePolicy::Lanes(4));
+    let plan = f
+        .plan(&DbShape {
+            cells: 1_020_000,
+            width: 918,
+            space: space(9),
+        })
+        .unwrap();
+    assert_eq!(plan.arrangement.rows, 255_000);
+    assert!((plan.bounds.paper.delta_lin.log2() + 176.996).abs() < 0.01);
+    assert!((plan.bounds.paper.delta.log2() + 178.996).abs() < 0.01);
+    // The Gaussian flavor has no second form.
+    let s = SimplePir::new(space(9)).unwrap();
+    let plan = s
+        .plan(&DbShape {
+            cells: 1_010_000,
+            width: 918,
+            space: space(9),
+        })
+        .unwrap();
+    assert_eq!(plan.bounds.paper.label, "gaussian");
+    assert!(plan.bounds.alt.is_none());
+    assert_eq!(
+        (plan.arrangement.rows, plan.arrangement.lanes),
+        (30_607, 33)
+    );
+    assert_eq!(plan.sizes.answer, 4 * 30_294);
+    assert_eq!(plan.sizes.query, 4 * 30_607);
+}
+
+#[test]
+fn max_kappa_through_the_pir() {
+    // 256 B records at f = 64: w = ceil((64 + 2048) / kappa).
+    let pir = SimplePir::new(space(9)).unwrap();
+    let got = pir.max_kappa(keyword_pir_core::Log2Prob::new(-41.0).unwrap(), |sp| {
+        let w = (64 + 2048u32).div_ceil(sp.kappa());
+        let cells = 1_010_000u64;
+        let (rows, lanes) = ShapePolicy::Square.resolve(cells, w).ok()?;
+        Some(keyword_pir_core::MatrixShape {
+            rows,
+            lanes,
+            width: w,
+            space: sp,
+        })
+    });
+    assert!(got.is_some_and(|sp| sp.kappa() >= 9), "{got:?}");
+    let _ = (Frodo::NAME, Simple::NAME);
+}

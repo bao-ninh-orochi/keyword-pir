@@ -1,0 +1,81 @@
+# keyword-pir-lwe
+
+`LwePir<S>`: FrodoPIR and SimplePIR as one engine behind the three PIR traits of
+`keyword-pir-core` (`IndexPir`, `AdditivePir`, `LinearAnswerPir`). The engine is
+ported from `lanepir-lwe`; its Answer kernel (`src/kernel/matvec.rs`) and
+arithmetic (`src/arith.rs`) are verbatim.
+
+## Parameters
+
+| | `FrodoPir` | `SimplePir` |
+|---|---|---|
+| catalogue id | `frodo` | `simple` |
+| LWE dimension `n` | 1566 | 1275 |
+| secret / error | ternary / ternary | uniform over `Z_q` / discrete Gaussian, sigma = 6.4 |
+| database cells | canonical in `[0, p)` | centered in `[-p/2, p/2)` |
+| default shape policy | `OnePerRow` | `Square` |
+
+`q = 2^32` is native `u32` wrapping arithmetic, `p = 2^kappa` with `kappa` in 1..=16
+(so `p | q`), and `Delta = 2^(32 - kappa)`. Queries are never centered; a coefficient
+`>= p` is rejected rather than reduced. Flavor and shape are orthogonal: LanePIR-F is
+Frodo noise on `Lanes(4)`, LanePIR-S is Simple noise on `Square`, ChalametPIR is Frodo
+on `OnePerRow`.
+
+Shape policies resolve `N` cells of width `w` into `rho` rows and `L` lanes
+(`omega = L*w`): `OnePerRow` gives `(N, 1)`, `Square` gives `L = round(sqrt(N/w))` and
+`rho = ceil(N/L)`, `Lanes(L)` gives `rho = ceil(N/L)`, `Fixed { rows, lanes }` requires
+`N <= rows*lanes`. A cell is addressed as row `i / L`, lane `i % L`; indices in
+`[N, rho*L)` read zero padding and `index >= rho*L` is `IndexOutOfRange`.
+
+## Payload sizes (bytes, asserted against the wire)
+
+| quantity | size |
+|---|---|
+| query | `4 rho` (`encoded_len = 4 + 4 rho`) |
+| answer = partial | `4 omega` |
+| hint `H` | `4 n omega` |
+| public | `4 n omega + 52` (20-byte header, 32-byte matrix seed, hint) |
+| server resident | `4 rho omega` |
+| client resident | `4 rho n + 4 n omega` while `A` is resident |
+
+Work per run of Answer on a database of `rho * omega` cells: `rho * omega` multiply-adds.
+
+## Correctness bounds (both forms are reported)
+
+`Plan.bounds.paper` is the form `lanepir-lwe` proves, labelled `hoeffding` (ternary)
+or `gaussian`. `Plan.bounds.alt` is the labelled `subgaussian` form for a ternary error,
+which the paper does not prove (paper note N2); it is `None` for the Gaussian flavor.
+Per-column exponent `E`, with `Delta = 2^(32-kappa)`; the tail is `log2(2 e^-E)`:
+
+| error x centering | paper form `E` | sub-Gaussian form `E` |
+|---|---|---|
+| ternary, canonical | `Delta^2 / (8 rho p^2)` | `3 Delta^2 / (16 rho p^2)` |
+| ternary, centered | `Delta^2 / (2 rho p^2)` | `3 Delta^2 / (4 rho p^2)` |
+| Gaussian, centered | `Delta^2 / (2 sigma^2 p^2 rho)` | none |
+| Gaussian, canonical | `Delta^2 / (8 sigma^2 p^2 rho)` | none |
+
+`delta` unions the tail over the `w` columns of one record, `delta_lin` over all `omega`
+columns. `log2_correctness_sum` (delta_hom) uses the stacked rows `sum_j rho_j`. Values
+checked in the tests (N = 1.13e6 stacked rows, kappa = 9): `-34.0` / `-55.4` at w = 235,
+`-32.0` / `-53.4` at w = 918 (Hoeffding / sub-Gaussian); Sigma_hom at kappa = 8, w = 1032:
+`-674.4`; LanePIR-F: delta_lin `-176.996`, delta `-178.996`.
+
+## Setup
+
+`setup(db, ctx, rng)`: check the limits on the words of `D`, `A` and `H` before
+allocating, reshape (`into_matrix`), then the phases `lift` (one fused `u16 -> u32`
+pass, centering included), `expand` (ChaCha20 from `ctx.seed().derive("lwe/matrix")`),
+`hint`. The reference path is single-threaded; with `ctx.threads() > 1` the parallel
+twins run and are bit-identical. The library reads no environment variable. `rng` is
+unused: LWE secrets are drawn per query.
+
+## Features
+
+`fast-kernel` enables `KernelProfile::Fast`: threaded row blocks over the same kernel,
+bit-equal to `Reference`, reported separately (`Profile::Fast`).
+
+## Tests
+
+Unit and ported tests run with `cargo test -p keyword-pir-lwe --all-features`. The four
+paper-scale `noise_margin_*` probes are `#[ignore]`; run them in release, one at a time:
+`cargo test -p keyword-pir-lwe --release -- --ignored noise_margin`.
