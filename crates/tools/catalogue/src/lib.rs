@@ -23,14 +23,20 @@
 //! Feature `mock` adds the INSECURE `mock`, `toy-bff` and `toy-ribbon-lane` entries of the `tiny-*` smoke recipes.
 
 pub mod adapters;
+pub mod assemble;
 pub mod compilers;
 pub mod constructions;
 pub mod convert;
+pub mod matrix;
 #[cfg(feature = "mock")]
 pub mod mock;
 pub mod models;
 pub mod pirs;
 
+pub use assemble::{
+    AdapterValue, AssembleError, FIXED_LANE_RHO, assemble, assemble_adapter, assemble_recipe,
+    build_pir, pir_params,
+};
 pub use convert::{parse_resolved, to_registry_expr};
 
 use keyword_pir_core::{ConstructionKind, Error, Result};
