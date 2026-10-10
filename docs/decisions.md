@@ -520,7 +520,6 @@ documents reference it and do not redefine core types.
 
 ## Part 5 — Implementation rulings (2026-10-10)
 
-
 - **D77 (L, 2026-10-10) — Hash input encoding and derive order.** Every hashed message is
   `"keyword-pir/v1"` ‖ le64(len(domain)) ‖ domain (UTF-8) ‖ seed (32 B) ‖ le64(index) ‖
   le64(len(key)) ‖ key, squeezed from SHAKE128 (`shake` 0.1.0, RustCrypto/XOFs). This is
@@ -642,3 +641,18 @@ documents reference it and do not redefine core types.
   saturates; `QueryVector::validate(rows, space)` in core (N4 error kinds); the `Placer` edge
   cases and `CostReport::relative`/`drift` definitions of S6 §(d) 13–16. The S6 `fit_square`
   body is a placeholder: PR 4 replaces it with LanePIR's `fit.rs` and keeps the signature.
+- **D86 (L, 2026-10-10) — Where cross-crate claim tests live; dev-dependencies.** A claim test
+  lives in the crate that 08 §5 names. A plugin crate may take `keyword-pir-compose` (and,
+  for tiny end-to-end claims such as `cor_lanepir`, `keyword-pir-lwe`) as a
+  **dev-dependency**; normal dependencies stay core + hash (03 §2 is about normal edges).
+  Claim tests without a named crate (`thm_*`, `prop_interleave`, `prop_anylane`, `thm_lane`,
+  `cor_lanepir`, `app_anylane`, `app_layouts`) live in compose if they need only MockPir and
+  toys, otherwise in the plugin crate that owns the adapter (`prop_anylane`, `app_anylane`,
+  `fig_expansion`, `cor_lanepir` in ribbon; `cor_bff_merge` in bff; `app_layouts` in pla).
+  Per-recipe end-to-end tests live in `keyword-pir-zoo` (PR 8).
+- **D87 (L, 2026-10-10) — Schedule: wave A starts in parallel with PR 2.** After PR 1 merges,
+  three implementers run at once: PR 2 (testkit + compose), PR 3 phase 1 (LWE port, trait
+  impls, unit tests, golden digest) and PR 4 phase 1 (BFF, Ribbon, `core::lane` production
+  port, unit tests and `lem_lift`). When PR 2 merges, the lead rebases the wave-A branches on
+  `main` and the same implementers add the testkit conformance and claim tests (phase 2).
+  PR 4 touches only `crates/core/core/src/lane/` in core; PR 2 does not touch `core/src/lane/`.

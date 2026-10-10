@@ -26,3 +26,4 @@ zeroize = { workspace = true }
 [dev-dependencies]
 keyword-pir-testkit = { workspace = true }
 proptest = { workspace = true }
+rand = { workspace = true }

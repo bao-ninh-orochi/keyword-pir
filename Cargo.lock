@@ -560,20 +560,27 @@ dependencies = [
 name = "keyword-pir-bff"
 version = "0.1.0"
 dependencies = [
+ "keyword-pir-compose",
  "keyword-pir-core",
  "keyword-pir-hash",
+ "keyword-pir-lwe",
  "keyword-pir-testkit",
  "proptest",
+ "rand 0.10.3",
+ "rand_chacha 0.10.0",
 ]
 
 [[package]]
 name = "keyword-pir-bins"
 version = "0.1.0"
 dependencies = [
+ "keyword-pir-compose",
  "keyword-pir-core",
  "keyword-pir-hash",
  "keyword-pir-testkit",
  "proptest",
+ "rand 0.10.3",
+ "rand_chacha 0.10.0",
 ]
 
 [[package]]
@@ -656,6 +663,7 @@ dependencies = [
  "keyword-pir-hash",
  "keyword-pir-testkit",
  "proptest",
+ "rand 0.10.3",
  "rand_chacha 0.10.0",
  "rand_core 0.10.1",
  "zeroize",
@@ -665,21 +673,27 @@ dependencies = [
 name = "keyword-pir-mphf"
 version = "0.1.0"
 dependencies = [
+ "keyword-pir-compose",
  "keyword-pir-core",
  "keyword-pir-hash",
  "keyword-pir-testkit",
  "ph",
  "proptest",
+ "rand 0.10.3",
+ "rand_chacha 0.10.0",
 ]
 
 [[package]]
 name = "keyword-pir-pla"
 version = "0.1.0"
 dependencies = [
+ "keyword-pir-compose",
  "keyword-pir-core",
  "keyword-pir-hash",
  "keyword-pir-testkit",
  "proptest",
+ "rand 0.10.3",
+ "rand_chacha 0.10.0",
 ]
 
 [[package]]
@@ -707,20 +721,27 @@ dependencies = [
 name = "keyword-pir-ribbon"
 version = "0.1.0"
 dependencies = [
+ "keyword-pir-compose",
  "keyword-pir-core",
  "keyword-pir-hash",
+ "keyword-pir-lwe",
  "keyword-pir-testkit",
  "proptest",
+ "rand 0.10.3",
+ "rand_chacha 0.10.0",
 ]
 
 [[package]]
 name = "keyword-pir-scf"
 version = "0.1.0"
 dependencies = [
+ "keyword-pir-compose",
  "keyword-pir-core",
  "keyword-pir-hash",
  "keyword-pir-testkit",
  "proptest",
+ "rand 0.10.3",
+ "rand_chacha 0.10.0",
 ]
 
 [[package]]
