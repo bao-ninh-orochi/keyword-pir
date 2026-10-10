@@ -122,7 +122,7 @@ pub(crate) fn wire_laws<T: Wire>(x: &T) -> core::result::Result<(), String> {
     Ok(())
 }
 
-/// Flip each of the first `limit` bytes and decode: used to produce malformed `Public` values.
+/// Flip each byte and every single bit of the first `limit` bytes and decode: used to produce malformed `Public` values.
 pub(crate) fn mutants<T: Wire>(x: &T, limit: usize, rng: &mut ChaCha20Rng) -> Vec<T> {
     let b = x.to_bytes();
     let mut out = Vec::new();
@@ -131,6 +131,13 @@ pub(crate) fn mutants<T: Wire>(x: &T, limit: usize, rng: &mut ChaCha20Rng) -> Ve
         let mut m = b.clone();
         m[i] ^= 0xFF;
         cands.push(m);
+    }
+    for i in 0..b.len().min(limit) {
+        for bit in 0..8 {
+            let mut m = b.clone();
+            m[i] ^= 1 << bit;
+            cands.push(m);
+        }
     }
     for _ in 0..16 {
         let mut m = b.clone();
