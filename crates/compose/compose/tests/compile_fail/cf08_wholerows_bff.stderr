@@ -1,0 +1,22 @@
+error[E0277]: `keyword_pir_testkit::toys::ToyBff` has segments longer than one cell
+ --> tests/compile_fail/cf08_wholerows_bff.rs:5:28
+  |
+5 |     let _ = WholeRows::new(ToyBff::default(), RowShape::Tight, 0);
+  |             -------------- ^^^^^^^^^^^^^^^^^ the trait `keyword_pir_core::adapter::UnitWindowed` is not implemented for `keyword_pir_testkit::toys::ToyBff`
+  |             |
+  |             required by a bound introduced by this call
+  |
+  = note: WholeRows needs tau = 1 (Pla, Ribbon, HashBins, Mphf); a BFF cannot be laid out in whole rows
+  = help: the following other types implement trait `keyword_pir_core::adapter::UnitWindowed`:
+            FakeUnit<A>
+            Lossy<A>
+            ToyRibbon
+            ToyUnitPick
+note: required by a bound in `keyword_pir_compose::WholeRows::<A>::new`
+ --> src/wholerows.rs
+  |
+  | impl<A: UnitWindowed> WholeRows<A> {
+  |         ^^^^^^^^^^^^ required by this bound in `WholeRows::<A>::new`
+...
+  |     pub fn new(inner: A, shape: RowShape, slack: u32) -> Result<Self> {
+  |            --- required by a bound in this associated function

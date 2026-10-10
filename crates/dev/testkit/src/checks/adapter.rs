@@ -377,17 +377,36 @@ pub fn plan_matches_build<A: Adapter>(a: &A, k: &Knobs) -> Check {
             plan.d,
             a.probes()
         );
+        // D92: `cell_width(codec)` is the pre-build width; after encode the authoritative width is
+        // `geometry(pp).cell_width`. They are equal unless the adapter's width is data-dependent.
+        let pre = a.cell_width(&b.codec);
         kp_ensure!(
             k,
             PROP,
             FailureKind::PlanMismatch,
             case,
-            plan.cell_width == geo.cell_width && geo.cell_width == a.cell_width(&b.codec),
-            "cell width: plan {} geometry {} adapter {}",
-            plan.cell_width,
+            pre <= geo.cell_width && b.enc.db.parts().iter().all(|p| p.width() == geo.cell_width),
+            "cell width: pre-build {pre}, geometry {}, parts {:?}",
             geo.cell_width,
-            a.cell_width(&b.codec)
+            b.enc
+                .db
+                .parts()
+                .iter()
+                .map(CellArray::width)
+                .collect::<Vec<_>>()
         );
+        if pre == geo.cell_width {
+            kp_ensure!(
+                k,
+                PROP,
+                FailureKind::PlanMismatch,
+                case,
+                plan.cell_width == geo.cell_width,
+                "planned cell width {} != {}",
+                plan.cell_width,
+                geo.cell_width
+            );
+        }
         let built_parts: Vec<u64> = b.enc.db.parts().iter().map(CellArray::len).collect();
         kp_ensure!(
             k,

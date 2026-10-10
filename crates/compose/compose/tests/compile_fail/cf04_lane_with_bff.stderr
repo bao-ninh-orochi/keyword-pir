@@ -1,0 +1,22 @@
+error[E0277]: `keyword_pir_testkit::toys::ToyBff` is not a linear adapter
+ --> tests/compile_fail/cf04_lane_with_bff.rs:6:51
+  |
+6 |     let _ = LinearReduction::new(MockPir::new(8), ToyBff::default());
+  |             --------------------                  ^^^^^^^^^^^^^^^^^ the trait `keyword_pir_core::adapter::LinearAdapter` is not implemented for `keyword_pir_testkit::toys::ToyBff`
+  |             |
+  |             required by a bound introduced by this call
+  |
+  = note: Sigma_lane needs `LinearAdapter` (e.g. `OneLane<_>` or `LanePlacement<_>`); an `Adapter` has probes, not a query vector
+  = help: the following other types implement trait `keyword_pir_core::adapter::LinearAdapter`:
+            FlawedLinear<L>
+            LanePlacement<S>
+            OneLane<A>
+            WholeRows<A>
+note: required by a bound in `keyword_pir_compose::LinearReduction::<P, A>::new`
+ --> src/reduction/linear.rs
+  |
+  | impl<P: LinearAnswerPir, A: LinearAdapter> LinearReduction<P, A> {
+  |                             ^^^^^^^^^^^^^ required by this bound in `LinearReduction::<P, A>::new`
+...
+  |     pub fn new(pir: P, adapter: A) -> Result<Self> {
+  |            --- required by a bound in this associated function

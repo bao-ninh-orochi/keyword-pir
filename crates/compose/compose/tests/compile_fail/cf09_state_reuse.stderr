@@ -1,0 +1,15 @@
+error[E0382]: use of moved value: `st`
+  --> tests/compile_fail/cf09_state_reuse.rs:14:45
+   |
+11 |     let (q, st) = p.query(&public, &mut client, 0, &mut rng).unwrap();
+   |             -- move occurs because `st` has type `MockState`, which does not implement the `Copy` trait
+12 |     let a = p.answer(&public, &server, &q).unwrap();
+13 |     let _ = p.recover(&public, &mut client, st, &a);
+   |                                             -- value moved here
+14 |     let _ = p.recover(&public, &mut client, st, &a);
+   |                                             ^^ value used here after move
+   |
+help: consider cloning the value if the performance cost is acceptable
+   |
+13 |     let _ = p.recover(&public, &mut client, st.clone(), &a);
+   |                                               ++++++++

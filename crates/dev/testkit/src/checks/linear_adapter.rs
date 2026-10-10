@@ -255,21 +255,22 @@ pub fn deterministic<L: LinearAdapter>(l: &L, k: &Knobs) -> Check {
     );
     for i in 0..100usize {
         let key = SyntheticKv::key(i);
-        kp_ensure!(
-            k,
-            PROP,
-            FailureKind::PublicNotPublic,
-            0,
-            l.locate(&e1.public, &key) == l.locate(&pp2, &key),
-            "locate differs after a Public round trip"
-        );
+        let (first, second) = (l.locate(&e1.public, &key), l.locate(&e1.public, &key));
         kp_ensure!(
             k,
             PROP,
             FailureKind::Nondeterministic,
             0,
-            l.locate(&e1.public, &key) == l.locate(&e1.public, &key),
+            first == second,
             "locate is not repeatable"
+        );
+        kp_ensure!(
+            k,
+            PROP,
+            FailureKind::PublicNotPublic,
+            0,
+            first == l.locate(&pp2, &key),
+            "locate differs after a Public round trip"
         );
     }
     PASS
@@ -337,13 +338,16 @@ pub fn plan_matches_build<L: LinearAdapter>(l: &L, k: &Knobs) -> Check {
             },
             &b.codec,
         );
+        // D92: the pre-build width may be below the built one only for data-dependent widths.
         kp_ensure!(
             k,
             PROP,
             FailureKind::PlanMismatch,
             case,
-            plan.cell_width == g.cell_width,
-            "planned cell width {} != {}",
+            l.cell_width(&b.codec) <= g.cell_width
+                && (l.cell_width(&b.codec) < g.cell_width || plan.cell_width == g.cell_width),
+            "cell width: pre-build {}, planned {}, built {}",
+            l.cell_width(&b.codec),
             plan.cell_width,
             g.cell_width
         );

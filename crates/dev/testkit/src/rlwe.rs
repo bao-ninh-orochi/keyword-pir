@@ -191,6 +191,14 @@ impl IndexPir for ToyRlwe {
 impl AdditivePir for ToyRlwe {
     type Partial = RlwePartial;
 
+    fn alignment_hint(&self) -> AlignmentHint {
+        self.mock.alignment_hint()
+    }
+
+    fn plan_sum(&self, shapes: &[DbShape]) -> Result<Log2Prob> {
+        self.mock.plan_sum(shapes)
+    }
+
     fn answer_partial(&self, pp: &MockPublic, db: &MockDb, q: &MockQuery) -> Result<RlwePartial> {
         let MockPartial(plain) = self.mock.answer_partial(pp, db, q)?;
         let mask = (1u32 << self.kappa) - 1;

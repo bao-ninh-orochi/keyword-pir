@@ -1,0 +1,23 @@
+error[E0277]: `keyword_pir_testkit::toys::ToyCuckoo` is not d-windowed
+ --> tests/compile_fail/cf06_interleave_cuckoo.rs:5:29
+  |
+5 |     let _ = Interleave::new(ToyCuckoo::default());
+  |             --------------- ^^^^^^^^^^^^^^^^^^^^ the trait `keyword_pir_core::adapter::Windowed` is not implemented for `keyword_pir_testkit::toys::ToyCuckoo`
+  |             |
+  |             required by a bound introduced by this call
+  |
+  = note: the d probes must lie in d consecutive segments of one array
+  = help: the following other types implement trait `keyword_pir_core::adapter::Windowed`:
+            FakeUnit<A>
+            Lossy<A>
+            ToyBff
+            ToyRibbon
+            ToyUnitPick
+note: required by a bound in `keyword_pir_compose::Interleave::<A>::new`
+ --> src/interleave.rs
+  |
+  | impl<A: Windowed> Interleave<A> {
+  |         ^^^^^^^^ required by this bound in `Interleave::<A>::new`
+...
+  |     pub fn new(inner: A) -> Self {
+  |            --- required by a bound in this associated function

@@ -1,0 +1,14 @@
+error[E0382]: use of moved value: `states`
+  --> tests/compile_fail/cf09b_recover_sum_state_reuse.rs:16:59
+   |
+14 |     let states = vec![st];
+   |         ------ move occurs because `states` has type `Vec<MockState>`, which does not implement the `Copy` trait
+15 |     let _ = p.recover_sum(&[&public], &mut [&mut client], states, &ans, 0);
+   |                                                           ------ value moved here
+16 |     let _ = p.recover_sum(&[&public], &mut [&mut client], states, &ans, 0);
+   |                                                           ^^^^^^ value used here after move
+   |
+help: consider cloning the value if the performance cost is acceptable
+   |
+15 |     let _ = p.recover_sum(&[&public], &mut [&mut client], states.clone(), &ans, 0);
+   |                                                                 ++++++++
