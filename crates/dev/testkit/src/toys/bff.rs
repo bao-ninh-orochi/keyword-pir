@@ -97,7 +97,7 @@ impl ToyBff {
         let per = f64::from(self.tau.max(1));
         // slack * m / tau is small and positive; the ceil is the intended rounding.
         let base = (self.slack * m as f64 / per).ceil() as u64;
-        base + u64::from(self.arity).saturating_sub(1)
+        base.saturating_add(u64::from(self.arity).saturating_sub(1))
     }
 }
 
@@ -369,7 +369,9 @@ impl Adapter for ToyBff {
 
     fn plan(&self, shape: StoreShape, codec: &PayloadCodec) -> AdapterPlan {
         let segments = self.segments_for(shape.m);
-        let cells = segments * u64::from(self.tau) + u64::from(self.has(BffFlaw::BadPlan));
+        let cells = segments
+            .saturating_mul(u64::from(self.tau))
+            .saturating_add(u64::from(self.has(BffFlaw::BadPlan)));
         AdapterPlan {
             d: self.arity,
             parts: vec![cells],

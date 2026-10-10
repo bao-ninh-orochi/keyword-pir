@@ -240,6 +240,12 @@ impl MockPir {
                 what: "plaintext space of the mock pp",
             });
         }
+        // Sizes derived from a server-supplied pp are bounded before anything allocates (ONR-005).
+        let words = u64::from(pp.rows)
+            .checked_mul(u64::from(pp.lanes))
+            .and_then(|c| c.checked_mul(u64::from(pp.width)))
+            .unwrap_or(u64::MAX);
+        Limits::DEFAULT.check("mock pp matrix", words)?;
         Ok(MatrixShape {
             rows: pp.rows,
             lanes: pp.lanes,
@@ -248,23 +254,33 @@ impl MockPir {
         })
     }
 
-    fn plan_of(&self, s: MatrixShape, lwe_n: u32) -> Plan {
+    fn plan_of(&self, s: MatrixShape, lwe_n: u32) -> Result<Plan> {
+        let too_large = || Error::TooLarge {
+            what: "mock plan size",
+            words: u64::from(s.rows),
+            max: u64::MAX,
+        };
         let omega = s.omega();
         let hint = 4u64.saturating_mul(u64::from(lwe_n)).saturating_mul(omega);
-        let answer = 4 * omega + if self.has(Flaw::WireLenLiar) { 4 } else { 0 };
+        let omega4 = omega.checked_mul(4).ok_or_else(too_large)?;
+        let answer = omega4
+            .checked_add(if self.has(Flaw::WireLenLiar) { 4 } else { 0 })
+            .ok_or_else(too_large)?;
+        let rows_omega = u64::from(s.rows).checked_mul(omega).ok_or_else(too_large)?;
+        let resident = rows_omega.checked_mul(2).ok_or_else(too_large)?;
         let p = self.p_cell(s.rows);
-        Plan {
+        Ok(Plan {
             sizes: Sizes {
                 query: 8 + 4 * u64::from(s.rows),
                 answer,
-                partial: 4 * omega,
+                partial: omega4,
                 hint,
                 public: HEADER_BYTES.saturating_add(hint),
                 client_resident: 0,
-                server_resident: 2 * u64::from(s.rows) * omega,
+                server_resident: resident,
             },
             work: Work {
-                macs: u64::from(s.rows) * omega,
+                macs: rows_omega,
                 cells_processed: s.cells(),
             },
             bounds: PirBounds {
@@ -276,7 +292,7 @@ impl MockPir {
                 alt: None,
             },
             arrangement: s,
-        }
+        })
     }
 
     /// `true` with probability `p`, keyed by `parts` (salt, nonce, index, group): independent trials come from
@@ -550,7 +566,7 @@ impl IndexPir for MockPir {
             return Err(Error::invalid("empty database shape"));
         }
         let rows = self.rows_of_shape(shape.cells)?;
-        Ok(self.plan_of(
+        self.plan_of(
             MatrixShape {
                 rows,
                 lanes: self.lanes,
@@ -558,14 +574,14 @@ impl IndexPir for MockPir {
                 space: self.space,
             },
             self.lwe_n(),
-        ))
+        )
     }
 
     fn plan_for(&self, pp: &MockPublic) -> Result<Plan> {
         if self.has(Flaw::PanicOnEmptyPlan) && pp.rows == 0 {
             panic!("MockPir flaw: plan_for on an empty pp");
         }
-        let mut plan = self.plan_of(self.arrangement(pp)?, pp.lwe_n);
+        let mut plan = self.plan_of(self.arrangement(pp)?, pp.lwe_n)?;
         if self.has(Flaw::BadPlan) {
             plan.work.cells_processed += 1;
         }
@@ -846,7 +862,7 @@ impl LinearAnswerPir for MockPir {
                 what: "plaintext space of the shape",
             });
         }
-        Ok(self.plan_of(*shape, self.lwe_n()))
+        self.plan_of(*shape, self.lwe_n())
     }
 
     fn setup_matrix<R: CryptoRng + ?Sized>(
