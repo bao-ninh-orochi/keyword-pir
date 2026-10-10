@@ -429,7 +429,7 @@ impl Adapter for Mphf {
         ctx.limits().check("mphf cells", total)?;
 
         // Exact duplicate keys are an error, not a reseed.
-        ctx.phase("dedupe", || -> Result<()> {
+        ctx.phase("place", || -> Result<()> {
             let mut seen = std::collections::HashSet::with_capacity(m);
             let mut key = Vec::new();
             for i in 0..m {
@@ -446,7 +446,7 @@ impl Adapter for Mphf {
                 .seed()
                 .derive_indexed("mphf/attempt", u64::from(attempt));
             let fp_seed = seed.derive(FINGERPRINT);
-            let digests = ctx.phase("digest", || -> Result<Vec<u64>> {
+            let digests = ctx.phase("place", || -> Result<Vec<u64>> {
                 let mut key = Vec::new();
                 let mut out = Vec::with_capacity(m);
                 for i in 0..m {
@@ -461,7 +461,7 @@ impl Adapter for Mphf {
                 continue;
             }
             drop(sorted);
-            let Some((eval, bytes)) = ctx.phase("mphf", || self.build(&digests)) else {
+            let Some((eval, bytes)) = ctx.phase("solve", || self.build(&digests)) else {
                 continue;
             };
             // What a client will accept must include what the server built.
@@ -469,7 +469,7 @@ impl Adapter for Mphf {
                 continue;
             }
             // The function must be a bijection onto [m]; anything else is a failed attempt.
-            let positions = ctx.phase("verify", || -> Option<Vec<usize>> {
+            let positions = ctx.phase("place", || -> Option<Vec<usize>> {
                 let mut seen = vec![false; m];
                 let mut pos = Vec::with_capacity(m);
                 for d in &digests {
@@ -485,7 +485,7 @@ impl Adapter for Mphf {
             let Some(positions) = positions else {
                 continue;
             };
-            let data = ctx.phase("assemble", || -> Result<Vec<u16>> {
+            let data = ctx.phase("solve", || -> Result<Vec<u16>> {
                 let mut data = vec![0u16; to_usize(total, "mphf cells")?];
                 let mut key = Vec::new();
                 let mut value = vec![0u8; kv.value_len()];
