@@ -1,0 +1,22 @@
+[package]
+name        = "keyword-pir-bff"
+description = "Binary fuse filter adapter"
+
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+authors.workspace      = true
+repository.workspace   = true
+license.workspace      = true
+publish.workspace      = true
+
+[lints]
+workspace = true
+
+[dependencies]
+keyword-pir-core = { workspace = true }
+keyword-pir-hash = { workspace = true }
+
+[dev-dependencies]
+keyword-pir-testkit = { workspace = true }
+proptest = { workspace = true }

@@ -1,0 +1,105 @@
+[workspace]
+resolver = "3"                    # MSRV-aware resolution against rust-version below
+members  = ["crates/*/*"]
+
+[workspace.package]
+version      = "0.1.0"
+edition      = "2024"
+rust-version = "1.85"
+authors      = ["Bao Ninh <bao.ninh@orochi.network>"]
+repository   = "https://github.com/bao-ninh-orochi/keyword-pir"
+license      = "Apache-2.0"
+# Research-paper companion code; nothing is published to crates.io.
+publish      = false
+
+# Every dependency of every crate (through milestone F2) is declared here and
+# only here; crate manifests say `name = { workspace = true }`. Each external
+# version was checked against the registry on 2026-10-10 (docs/decisions.md
+# D11, D12, D41, D47; design 10 section 9). Add or bump a dependency in its own
+# PR and repeat the registry check (ONR-039).
+[workspace.dependencies]
+# --- internal crates (paths; dependency DAG of design 03 section 2) ---------
+keyword-pir-hash      = { path = "crates/core/hash",         version = "0.1" }
+keyword-pir-core      = { path = "crates/core/core",         version = "0.1" }
+keyword-pir-lwe       = { path = "crates/pir/lwe",           version = "0.1" }
+keyword-pir-bff       = { path = "crates/adapters/bff",      version = "0.1" }
+keyword-pir-ribbon    = { path = "crates/adapters/ribbon",   version = "0.1" }
+keyword-pir-scf       = { path = "crates/adapters/scf",      version = "0.1" }
+keyword-pir-pla       = { path = "crates/adapters/pla",      version = "0.1" }
+keyword-pir-bins      = { path = "crates/adapters/bins",     version = "0.1" }
+keyword-pir-mphf      = { path = "crates/adapters/mphf",     version = "0.1" }
+keyword-pir-compose   = { path = "crates/compose/compose",   version = "0.1" }
+keyword-pir-testkit   = { path = "crates/dev/testkit",       version = "0.1" }
+keyword-pir-recipe    = { path = "crates/tools/recipe",      version = "0.1" }
+keyword-pir-zoo       = { path = "crates/tools/zoo",         version = "0.1" }
+keyword-pir-erased    = { path = "crates/tools/erased",      version = "0.1" }
+keyword-pir-registry  = { path = "crates/tools/registry",    version = "0.1" }
+keyword-pir-catalogue = { path = "crates/tools/catalogue",   version = "0.1" }
+keyword-pir-cli       = { path = "crates/tools/cli",         version = "0.1" }
+keyword-pir-bench     = { path = "crates/bench/bench",       version = "0.1" }
+keyword-pir           = { path = "crates/facade/keyword-pir", version = "0.1" }
+
+# --- randomness: the 0.10 line (D11); same ChaCha20 stream as 0.9 -----------
+rand_core   = "0.10"
+rand        = "0.10"
+rand_chacha = "0.10"
+
+# --- hashing: SHAKE128 (D12). `shake` is RustCrypto/XOFs (publisher: the -----
+# RustCrypto hashes team); sha3 0.12 no longer exports Shake128.
+shake       = "0.1"
+
+# --- digests: SHA-256 for recipe hashes and db/hint digests (D83) -----------
+# RustCrypto/hashes; latest stable 0.11.0, MSRV 1.85 (crates.io, 2026-10-10).
+sha2        = "0.11"
+
+# Zeroize the LWE negated secret on drop (design 03 section 6).
+zeroize     = "1"
+
+# --- recipes, CLI, result sidecars -------------------------------------------
+serde       = { version = "1", features = ["derive"] }
+serde_json  = "1"
+toml        = "1"
+clap        = { version = "4", features = ["derive"] }
+
+# --- MPHF adapter (F1, D47); default features off. MPL-2.0 `ptr_hash` is ----
+# rejected; `boomphf` 0.6 is the fallback.
+ph          = { version = "0.11", default-features = false }
+
+# --- bench: pinned exactly, not "latest" -------------------------------------
+# The shared measurement contract with the baselines (RisePIR/IKPIR,
+# KPIR-index, ChalametPIR) is Criterion 0.5.1's `iter_custom` reduction,
+# bug-compatible warm-up inclusion and all (D40). Latest is 0.8.2.
+criterion   = { version = "=0.5.1", default-features = false, features = ["cargo_bench_support"] }
+
+# --- tests -------------------------------------------------------------------
+proptest    = "1"
+# Pinned: 1.0.120 and later declare rust-version 1.88 (D41). Its .stderr
+# snapshots are tied to the 1.85.0 toolchain.
+trybuild    = "=1.0.119"
+tempfile    = "3"
+assert_cmd  = "2"
+
+[workspace.lints.rust]
+unsafe_code            = "forbid"
+unsafe_op_in_unsafe_fn = "deny"
+missing_docs           = "warn"
+
+[workspace.lints.clippy]
+todo         = "warn"
+dbg_macro    = "warn"
+print_stdout = "allow"   # bench binaries print CSV rows
+
+[profile.release]
+lto           = "fat"
+codegen-units = 1
+
+[profile.bench]
+inherits = "release"
+debug    = true
+
+[profile.test]
+# Tests at deployed LWE dimensions must run in seconds; keep the arithmetic
+# guards on regardless (an accidental `+` on a Z_q or Z_2^kappa value must trap).
+opt-level        = 2
+debug-assertions = true
+overflow-checks  = true

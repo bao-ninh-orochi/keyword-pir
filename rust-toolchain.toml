@@ -1,0 +1,7 @@
+[toolchain]
+# Pinned to 1.85.0: the paper's numbers are measured on this channel, and
+# the baselines (RisePIR/IKPIR, KPIR-index) were measured at 1.85.0 too.
+# Bump deliberately, in its own PR — never as a side effect of another change.
+channel    = "1.85.0"
+components = ["rustfmt", "clippy"]
+profile    = "minimal"

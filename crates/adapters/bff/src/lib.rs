@@ -1,0 +1,1 @@
+//! Binary fuse filter adapter.

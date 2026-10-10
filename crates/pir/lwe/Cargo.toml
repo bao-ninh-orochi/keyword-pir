@@ -1,0 +1,28 @@
+[package]
+name        = "keyword-pir-lwe"
+description = "LwePir over FrodoPIR and SimplePIR: verbatim kernel, samplers, bounds"
+
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+authors.workspace      = true
+repository.workspace   = true
+license.workspace      = true
+publish.workspace      = true
+
+[lints]
+workspace = true
+
+[features]
+fast-kernel = []
+
+[dependencies]
+keyword-pir-core = { workspace = true }
+keyword-pir-hash = { workspace = true }
+rand_core = { workspace = true }
+rand_chacha = { workspace = true }
+zeroize = { workspace = true }
+
+[dev-dependencies]
+keyword-pir-testkit = { workspace = true }
+proptest = { workspace = true }

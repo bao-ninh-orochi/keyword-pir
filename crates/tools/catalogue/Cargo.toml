@@ -1,0 +1,31 @@
+[package]
+name        = "keyword-pir-catalogue"
+description = "Explicit plugin list, register wrappers, plan-only models and assemble"
+
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+authors.workspace      = true
+repository.workspace   = true
+license.workspace      = true
+publish.workspace      = true
+
+[lints]
+workspace = true
+
+[dependencies]
+keyword-pir-core = { workspace = true }
+keyword-pir-erased = { workspace = true }
+keyword-pir-registry = { workspace = true }
+keyword-pir-recipe = { workspace = true }
+keyword-pir-lwe = { workspace = true }
+keyword-pir-bff = { workspace = true }
+keyword-pir-ribbon = { workspace = true }
+keyword-pir-scf = { workspace = true }
+keyword-pir-pla = { workspace = true }
+keyword-pir-bins = { workspace = true }
+keyword-pir-mphf = { workspace = true }
+keyword-pir-compose = { workspace = true }
+
+[dev-dependencies]
+keyword-pir-testkit = { workspace = true }

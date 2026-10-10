@@ -1,0 +1,27 @@
+keyword-pir
+Copyright (c) 2026 Orochi Network
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Provenance is recorded per crate, not in this file:
+
+    crates/<group>/<dir>/NOTICE.md     the files ported into that crate, with the
+                                       source repository, path and commit
+    crates/<group>/<dir>/ported.lock   one row per ported file: path, source
+                                       repository, commit, sha256 of the body,
+                                       and whether the body is verbatim
+
+A ported file carries a `PORTED-FROM` header on its first line naming the source
+repository, path and commit, followed by a `Changed:` paragraph listing every
+edit. `scripts/check-ported.sh` checks the headers against the lock files in CI.
+
+Source repositories this project ports from (read-only sources; the commits are
+recorded in the per-crate files):
+
+    LanePIR               hash, ribbon, bff, lwe wrappers, codec, kv, bench plumbing
+    interleaved-bff-pir   AdditivePir shape, Frodo merge, analytic memory model
+    IKPIR (RisePIR)       LWE kernel, arithmetic, samplers, SCF
+    KPIR-index            PLA
+
+All of them are Apache-2.0 works of the same authors. Vendored third-party code, if
+any is added later, keeps its licence text under `third_party/`.

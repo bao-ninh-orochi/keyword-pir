@@ -1,0 +1,7 @@
+# scripts/check-wording.sh allow-list. One entry per line:
+#   <path relative to the repo root>|<fixed substring the offending line must contain>
+# A hit is accepted only if both match. Keep this file minimal; prefer rewording.
+#
+# The decision log is copied verbatim from the design and quotes the banned word
+# once, to state the rule itself (D31).
+docs/decisions.md|(never "scan")

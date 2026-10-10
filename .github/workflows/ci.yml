@@ -1,0 +1,94 @@
+name: CI
+
+# No paths-ignore: claim sync, catalogue and generated-doc freshness, the
+# attribution check and the wording check must run on docs-only PRs too.
+# `deny` lives in its own workflow (deny.yml).
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: "-Dwarnings"
+
+jobs:
+  check:
+    name: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # check-attribution.sh walks the PR's commit range.
+          fetch-depth: 0
+
+      # `rust-toolchain.toml` pins 1.85.0 with rustfmt+clippy; installing it
+      # explicitly keeps this step boring and reproducible on a plain
+      # rustup-equipped runner.
+      - name: Install Rust 1.85.0
+        run: rustup toolchain install 1.85.0 --profile minimal -c rustfmt -c clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      - run: cargo test --workspace --all-features
+      - name: bench --no-run (compile check only)
+        # Compiles the bench targets without running them, so the release
+        # profile's fat LTO / single codegen unit / debug info (tuned for
+        # measurement quality) only cost CI minutes. Override them here alone.
+        run: cargo bench --workspace --no-run --all-features
+        env:
+          CARGO_PROFILE_BENCH_LTO: "false"
+          CARGO_PROFILE_BENCH_CODEGEN_UNITS: "16"
+          CARGO_PROFILE_BENCH_DEBUG: "0"
+      - name: doc
+        run: cargo doc --workspace --no-deps --all-features
+        env:
+          RUSTDOCFLAGS: "-D warnings"
+
+      - name: check-ported
+        run: scripts/check-ported.sh
+      - name: check-claims
+        run: scripts/check-claims.sh
+      - name: check-wording
+        run: scripts/check-wording.sh
+      - name: check-attribution (pull request)
+        # The commit range and the PR title/body come from the event payload
+        # (read with jq inside the script); no `gh` call is needed.
+        if: github.event_name == 'pull_request'
+        run: scripts/check-attribution.sh "${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
+      - name: check-attribution (push)
+        # A squash-merged push to main carries the PR title and body in its
+        # commit message; check that single commit.
+        if: github.event_name != 'pull_request'
+        run: scripts/check-attribution.sh
+      - name: smoke
+        # scripts/smoke.sh arrives with the bench PRs. Its lib.sh guard
+        # refuses any non-empty RUSTFLAGS (even this job's -Dwarnings), so the
+        # step clears it rather than loosening the guard.
+        run: |
+          if [ -x scripts/smoke.sh ]; then scripts/smoke.sh; else echo "scripts/smoke.sh not present yet"; fi
+        env:
+          RUSTFLAGS: ""
+
+  heavy:
+    name: heavy
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    if: github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust 1.85.0
+        run: rustup toolchain install 1.85.0 --profile minimal -c rustfmt -c clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --release --workspace -- --ignored
+        env:
+          KWPIR_TESTKIT_PROFILE: heavy

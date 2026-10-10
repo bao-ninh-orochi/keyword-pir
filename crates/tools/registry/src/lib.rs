@@ -1,0 +1,1 @@
+//! Registry (milestone F2).
