@@ -1,1 +1,4 @@
 path,source_repo,commit,sha256,verbatim
+crates/core/core/src/codec.rs,LanePIR,13b6a5a4cc3f17970893baf998638be9bd0509ad,f09ca77696511a5edcec5b53b7b433b96d93c563c3781914826b623f6a22d4af,false
+crates/core/core/src/kv.rs,LanePIR,13b6a5a4cc3f17970893baf998638be9bd0509ad,bc3a70b5bba997e1185b97734061a289286e3c9afa1cc69cfcd1e9f269cd8529,false
+crates/core/core/src/ct.rs,LanePIR,13b6a5a4cc3f17970893baf998638be9bd0509ad,d8c75c710cc1b9dca9af6d08e79ce2e73d2b52dfde632aacfa7e4e36f58e15ba,false

@@ -1,0 +1,251 @@
+//! The single error type of every trait method (D9, D54).
+use std::borrow::Cow;
+use std::error::Error as StdError;
+use std::fmt;
+
+/// Result alias used by every fallible method; the error defaults to [`Error`].
+pub type Result<T, E = Error> = core::result::Result<T, E>;
+
+/// All failures of the framework. `non_exhaustive`: variants can be added in a minor release.
+///
+/// There is no `EncodeFailed` (use [`Error::Build`]), no `Config` (use [`Error::InvalidParams`]) and no
+/// `MissingCapability` (use [`Error::Unsupported`]).
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum Error {
+    /// Invalid parameters, including configuration errors.
+    InvalidParams {
+        /// What is wrong.
+        what: Cow<'static, str>,
+    },
+    /// A length or shape differs from the expected one.
+    ShapeMismatch {
+        /// The object whose shape is wrong.
+        what: &'static str,
+        /// Expected value.
+        expected: u64,
+        /// Value found.
+        got: u64,
+    },
+    /// An index is at or beyond its bound.
+    IndexOutOfRange {
+        /// The indexed object.
+        what: &'static str,
+        /// The offending index.
+        index: u64,
+        /// Exclusive upper bound.
+        bound: u64,
+    },
+    /// An element is not below the modulus.
+    ValueOutOfRange {
+        /// The object holding the element.
+        what: &'static str,
+        /// The offending value.
+        value: u64,
+        /// The modulus it must stay below.
+        modulus: u64,
+    },
+    /// An allocation would exceed [`crate::Limits`]; raised before allocating.
+    TooLarge {
+        /// The buffer.
+        what: &'static str,
+        /// Requested size in `u32` words.
+        words: u64,
+        /// The ceiling.
+        max: u64,
+    },
+    /// A capability is missing; always names the capability.
+    Unsupported {
+        /// The missing capability.
+        capability: &'static str,
+    },
+    /// Sigma_hom: the probes of one key sit in different merge slots.
+    Misaligned {
+        /// The merge slot of each probe (empty when raised before any key exists).
+        slots: Vec<u32>,
+    },
+    /// A secret would be reused under a repeated public matrix.
+    SecretReuse {
+        /// What was reused.
+        what: &'static str,
+    },
+    /// Client-preprocessing PIR: the hints are used up.
+    Exhausted {
+        /// What ran out.
+        what: &'static str,
+    },
+    /// Malformed or truncated wire bytes.
+    Wire {
+        /// What failed to parse.
+        what: &'static str,
+    },
+    /// An object of another PIR, instance or parameter set.
+    Mismatch {
+        /// What does not match.
+        what: &'static str,
+    },
+    /// An internal invariant broke: a bug, not bad input.
+    Invariant {
+        /// The broken invariant.
+        what: &'static str,
+    },
+    /// Encoding or placement failed after `attempts` tries.
+    Build {
+        /// What could not be built.
+        what: &'static str,
+        /// Attempts made.
+        attempts: u32,
+    },
+    /// The key-value source failed.
+    Kv(Box<dyn StdError + Send + Sync>),
+    /// A plugin-specific error.
+    Plugin {
+        /// Plugin name.
+        plugin: &'static str,
+        /// The plugin's own error.
+        source: Box<dyn StdError + Send + Sync>,
+    },
+}
+
+/// Payload-free discriminant of [`Error`], for matching in tests and tables.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+#[allow(missing_docs)] // variant names mirror `Error`
+pub enum ErrorKind {
+    InvalidParams,
+    ShapeMismatch,
+    IndexOutOfRange,
+    ValueOutOfRange,
+    TooLarge,
+    Unsupported,
+    Misaligned,
+    SecretReuse,
+    Exhausted,
+    Wire,
+    Mismatch,
+    Invariant,
+    Build,
+    Kv,
+    Plugin,
+}
+
+impl Error {
+    /// The discriminant of this error.
+    pub fn kind(&self) -> ErrorKind {
+        match self {
+            Error::InvalidParams { .. } => ErrorKind::InvalidParams,
+            Error::ShapeMismatch { .. } => ErrorKind::ShapeMismatch,
+            Error::IndexOutOfRange { .. } => ErrorKind::IndexOutOfRange,
+            Error::ValueOutOfRange { .. } => ErrorKind::ValueOutOfRange,
+            Error::TooLarge { .. } => ErrorKind::TooLarge,
+            Error::Unsupported { .. } => ErrorKind::Unsupported,
+            Error::Misaligned { .. } => ErrorKind::Misaligned,
+            Error::SecretReuse { .. } => ErrorKind::SecretReuse,
+            Error::Exhausted { .. } => ErrorKind::Exhausted,
+            Error::Wire { .. } => ErrorKind::Wire,
+            Error::Mismatch { .. } => ErrorKind::Mismatch,
+            Error::Invariant { .. } => ErrorKind::Invariant,
+            Error::Build { .. } => ErrorKind::Build,
+            Error::Kv(_) => ErrorKind::Kv,
+            Error::Plugin { .. } => ErrorKind::Plugin,
+        }
+    }
+
+    /// Wrap a plugin's own error.
+    pub fn plugin<E: StdError + Send + Sync + 'static>(plugin: &'static str, e: E) -> Self {
+        Error::Plugin {
+            plugin,
+            source: Box::new(e),
+        }
+    }
+
+    /// A missing capability; `capability` names it.
+    pub fn unsupported(capability: &'static str) -> Self {
+        Error::Unsupported { capability }
+    }
+
+    /// Invalid parameters or configuration.
+    pub fn invalid(what: impl Into<Cow<'static, str>>) -> Self {
+        Error::InvalidParams { what: what.into() }
+    }
+
+    /// A broken internal invariant.
+    pub fn invariant(what: &'static str) -> Self {
+        Error::Invariant { what }
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Error::InvalidParams { what } => write!(f, "invalid parameters: {what}"),
+            Error::ShapeMismatch {
+                what,
+                expected,
+                got,
+            } => write!(f, "{what}: expected {expected}, got {got}"),
+            Error::IndexOutOfRange { what, index, bound } => {
+                write!(f, "{what} {index} out of range (must be < {bound})")
+            }
+            Error::ValueOutOfRange {
+                what,
+                value,
+                modulus,
+            } => {
+                write!(f, "{what}: value {value} is not below {modulus}")
+            }
+            Error::TooLarge { what, words, max } => {
+                write!(f, "{what}: {words} words exceeds the limit of {max}")
+            }
+            Error::Unsupported { capability } => write!(f, "unsupported capability: {capability}"),
+            Error::Misaligned { slots } => {
+                write!(f, "probes fall in different merge slots {slots:?}")
+            }
+            Error::SecretReuse { what } => write!(f, "secret reuse: {what}"),
+            Error::Exhausted { what } => write!(f, "exhausted: {what}"),
+            Error::Wire { what } => write!(f, "wire format: {what}"),
+            Error::Mismatch { what } => write!(f, "mismatch: {what}"),
+            Error::Invariant { what } => write!(f, "internal invariant broken: {what}"),
+            Error::Build { what, attempts } => {
+                write!(f, "could not build {what} after {attempts} attempts")
+            }
+            Error::Kv(e) => write!(f, "key-value source: {e}"),
+            Error::Plugin { plugin, source } => write!(f, "{plugin}: {source}"),
+        }
+    }
+}
+
+impl StdError for Error {
+    fn source(&self) -> Option<&(dyn StdError + 'static)> {
+        match self {
+            Error::Kv(e) => Some(&**e),
+            Error::Plugin { source, .. } => Some(&**source),
+            _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kinds_and_display() {
+        assert_eq!(
+            Error::unsupported("additive").kind(),
+            ErrorKind::Unsupported
+        );
+        assert_eq!(Error::invariant("x").kind(), ErrorKind::Invariant);
+        assert!(
+            Error::Build {
+                what: "ribbon",
+                attempts: 3
+            }
+            .to_string()
+            .contains("3 attempts")
+        );
+        let e = Error::plugin("lwe", std::fmt::Error);
+        assert!(StdError::source(&e).is_some());
+        assert_eq!(e.kind(), ErrorKind::Plugin);
+    }
+}

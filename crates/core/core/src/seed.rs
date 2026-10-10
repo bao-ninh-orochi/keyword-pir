@@ -1,0 +1,68 @@
+//! 32-byte seeds with a derivation tree (D10, D11).
+use keyword_pir_hash::{derive_seed, derive_seed_indexed, master_from_u64};
+use rand_core::SeedableRng;
+use std::fmt;
+
+/// 32-byte seed. `Debug` is redacted; no `Display`; no serde.
+///
+/// A seed is never a secret and never a source of one (rule S2): client-secret randomness comes from the `rng`
+/// argument only.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub struct Seed([u8; 32]);
+
+impl fmt::Debug for Seed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Seed(..)")
+    }
+}
+
+impl Seed {
+    /// Wrap 32 bytes.
+    pub const fn from_bytes(b: [u8; 32]) -> Self {
+        Seed(b)
+    }
+
+    /// A seed for tests and benches: `x` expanded to 32 bytes by `master_from_u64`.
+    pub fn from_u64(x: u64) -> Self {
+        Seed(master_from_u64(x))
+    }
+
+    /// The raw bytes.
+    pub fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
+
+    /// Child seed for `label` (no index: distinct from `derive_indexed(label, 0)`).
+    ///
+    /// Domain `"seed"` of `keyword-pir-hash` (D77): the first 32 bytes of the SHAKE128 stream keyed by `self`.
+    pub fn derive(&self, label: &str) -> Seed {
+        Seed(derive_seed(&self.0, label))
+    }
+
+    /// Child seed for `label` and `index` (instance j of a construction); domain `"seed/indexed"` (D77).
+    pub fn derive_indexed(&self, label: &str, index: u64) -> Seed {
+        Seed(derive_seed_indexed(&self.0, label, index))
+    }
+
+    /// Expand into a deterministic generator, e.g. `ChaCha20Rng`.
+    pub fn expand<R: SeedableRng<Seed = [u8; 32]>>(&self) -> R {
+        R::from_seed(self.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rand_chacha::ChaCha20Rng;
+    use rand_core::Rng;
+
+    #[test]
+    fn debug_is_redacted_and_expand_is_deterministic() {
+        let s = Seed::from_u64(5);
+        assert_eq!(format!("{s:?}"), "Seed(..)");
+        let (mut a, mut b): (ChaCha20Rng, ChaCha20Rng) = (s.expand(), s.expand());
+        assert_eq!(a.next_u64(), b.next_u64());
+        assert_ne!(s.derive("x"), s.derive("y"));
+        assert_ne!(s.derive_indexed("part", 0), s.derive_indexed("part", 1));
+    }
+}
