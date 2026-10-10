@@ -35,6 +35,11 @@ lane by a public hash, so the fullest lane (balls into bins, spread about `sqrt(
   `the_two_coincide_at_one_lane` (the paper point `m = 2^14`, `#[ignore]`: about 85 s and 15 s; run once for
   this PR, both passed: the hash lane needs a larger `rho` at `L = 16`, the two coincide at `L = 4` and `L = 1`)
 
+## Scale
+
+The default test uses `m = 2^12`, `L` in {4, 16} and five seeds. The paper point `m = 2^14` is a pair of
+`#[ignore]` variants (about 85 s and 15 s), passed once by hand.
+
 ## Known gaps
 
 Two lane counts (the any-lane fit costs seconds per build at `m = 2^14`); the full curves are a bench output, not a test.

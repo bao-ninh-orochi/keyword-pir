@@ -12,3 +12,9 @@ changes no file name.
 | `prop:interleave` | Proposition 1 | exact | `crates/compose/compose/tests/prop_interleave.rs` | [prop-interleave](math/prop-interleave.md) |
 | `thm:hom` | Theorem 3 | exact | `crates/compose/compose/tests/thm_hom.rs` | [thm-hom](math/thm-hom.md) |
 | `thm:lane` | Theorem 4 | statistical | `crates/compose/compose/tests/thm_lane.rs` | [thm-lane](math/thm-lane.md) |
+| `cor:bff-merge` | Corollary 1 | statistical | `crates/adapters/bff/tests/cor_bff_merge.rs` | [cor-bff-merge](math/cor-bff-merge.md) |
+| `lem:lift` | Lemma 1 | exact | `crates/adapters/ribbon/tests/lem_lift.rs` | [lem-lift](math/lem-lift.md) |
+| `prop:anylane` | Proposition 4 | statistical | `crates/adapters/ribbon/tests/prop_anylane.rs` | [prop-anylane](math/prop-anylane.md) |
+| `app:anylane` | Appendix (any-lane) | statistical | `crates/adapters/ribbon/tests/app_anylane.rs` | [app-anylane](math/app-anylane.md) |
+| `fig:expansion` | Figure (expansion) | statistical | `crates/adapters/ribbon/tests/fig_expansion.rs` | [fig-expansion](math/fig-expansion.md) |
+| `cor:lanepir` | Corollary 2 | statistical | `crates/adapters/ribbon/tests/cor_lanepir.rs` | [cor-lanepir](math/cor-lanepir.md) |

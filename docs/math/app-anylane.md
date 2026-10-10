@@ -37,6 +37,13 @@ a lane is within a few percent of full. The BFF size factor is `max(floor, a + b
   each other): `bff_expansion_grows_as_the_array_shrinks` (analytic, decades `10^3` to `10^7`),
   `built_bff_expansion_follows_the_same_trend_at_tiny_scale`
 
+## Scale and paper note
+
+The default test runs at `rho` of 2048 and 4096 with `m` of `2^16` and `2^17` (at least 16 closed lanes each). The
+paper's "above 99 percent" holds at paper scale (about 99.2 percent measured by LanePIR); the test's 98.5 percent
+threshold is the test-scale bound (paper note for the author). The alias `app:lanepir` of `cor:lanepir` is
+noted on that page; the index format has no alias column.
+
 ## Known gaps
 
 The fill figure is an empirical threshold, not a theorem.
