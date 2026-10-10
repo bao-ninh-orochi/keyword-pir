@@ -9,9 +9,13 @@ rest.
 
 `keyword-pir` is a framework in which a keyword PIR is a triple (construction, index PIR,
 adapter expression) and also the artifact of the CSF 2027 paper "Aligning Probes with
-Answers: Keyword PIR at the Cost of Index PIR". Math pages and the claim-to-test map are
-in `docs/math.md` and `docs/math/`; paper numbers are in `docs/paper-numbers.md` (these
-files arrive with the PRs that need them).
+Answers: Keyword PIR at the Cost of Index PIR". v1 is complete. `docs/design.md` is the
+as-built overview; `docs/math.md` and `docs/math/` hold the claim-to-test map;
+`docs/paper-numbers.md` maps every paper number to a recipe, a bench and a CSV column;
+`docs/parameters.md` is the parameter policy; `docs/testing.md`, `docs/bench.md`,
+`docs/erased.md`, `docs/registry.md` and `docs/recipes.md` describe the tiers. `CONTRIBUTING.md`
+has the guides "How to add an index PIR" and "How to add an adapter", with the template crates
+`crates/pir/_template` and `crates/adapters/_template`.
 
 ## 2. Crate map and dependency graph
 
@@ -24,14 +28,19 @@ crates/compose/compose    keyword-pir-compose    compilers, the four reductions,
 crates/dev/testkit        keyword-pir-testkit    MockPir, toy adapters, conformance macros
 crates/tools/{recipe,zoo,erased,registry,catalogue,cli}
 crates/bench/bench        keyword-pir-bench      measurement contract, benches, report
-crates/facade/keyword-pir keyword-pir            prelude re-exports
+crates/facade/keyword-pir keyword-pir            facade (no prelude yet)
+crates/{pir,adapters}/_template   keyword-pir-template-{pir,adapter}   copy-me templates, registered nowhere
 ```
 
-`hash` <- `core` <- {`lwe`, adapters, `compose`, `testkit`, `recipe`}; `zoo` <- lwe,
-adapters, compose, recipe; `bench` <- `zoo`; `erased` <- `registry` <- `catalogue` <-
-`cli`. PIR and adapter crates never depend on each other or on `compose`; `core` depends
-only on `hash`, `rand_core` and std. The testkit is a dev-dependency everywhere, except
-as an optional dependency of `zoo` and `bench` under their non-default feature `mock`.
+Normal edges: `hash` <- `core` <- {`lwe`, adapters, `compose`, `testkit`, `recipe`,
+`erased`}; `registry` -> `core`, `erased` (compose and testkit are dev-dependencies);
+`catalogue` -> `registry`, `erased`, `compose`, `recipe` and every plugin; `cli` ->
+`catalogue`, `zoo`; `zoo` -> lwe, adapters, compose, recipe; `bench` -> `zoo`. PIR and
+adapter crates never depend on each other or on `compose` (they take `compose` and the testkit
+as dev-dependencies, D86); `compose` depends on `core` and `hash`; `core` depends only on
+`hash`, `rand_core` and std. The testkit is a dev-dependency everywhere, except as an optional dependency of `zoo` and
+`bench` under their non-default feature `mock`. The templates carry no
+`[package.metadata.keyword-pir] plugin = true` and appear in no catalogue or zoo.
 
 ## 3. Notation (binding)
 
@@ -144,12 +153,17 @@ ported file carries a `PORTED-FROM` header, a `Changed:` paragraph, a row in its
 ## 11. Local gates (run before every push)
 
 ```
+export CARGO_BUILD_JOBS=3 RUSTFLAGS=-Dwarnings
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features
-cargo bench --workspace --no-run --all-features     # with CARGO_PROFILE_BENCH_{LTO=false,CODEGEN_UNITS=16,DEBUG=0}
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features
-scripts/check-ported.sh && scripts/check-claims.sh && scripts/check-wording.sh
+CARGO_PROFILE_BENCH_LTO=false CARGO_PROFILE_BENCH_CODEGEN_UNITS=16 CARGO_PROFILE_BENCH_DEBUG=0 \
+  cargo bench --workspace --no-run --all-features
+for s in scripts/check-*.sh; do bash "$s"; done   # ported, claims, census, wording, attribution
 scripts/check-attribution.sh origin/main..HEAD
 cargo deny check
 ```
+
+CI also runs `scripts/smoke.sh` (tiny-scale run of every bench target and subcommand; it needs
+an empty `RUSTFLAGS`).
