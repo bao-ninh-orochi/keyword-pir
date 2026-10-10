@@ -72,6 +72,16 @@ impl AdapterCaps {
         AdapterCaps(self.0 & !o.0)
     }
 
+    /// Flags that both have.
+    pub const fn intersection(self, o: AdapterCaps) -> AdapterCaps {
+        AdapterCaps(self.0 & o.0)
+    }
+
+    /// `caps` if `cond`, else no flag (`const`-friendly building block of the registry's probe macros).
+    pub const fn when(cond: bool, caps: AdapterCaps) -> AdapterCaps {
+        if cond { caps } else { AdapterCaps::NONE }
+    }
+
     /// True if no flag is set.
     pub const fn is_empty(self) -> bool {
         self.0 == 0

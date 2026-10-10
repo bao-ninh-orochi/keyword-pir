@@ -19,3 +19,4 @@ keyword-pir-erased = { workspace = true }
 
 [dev-dependencies]
 keyword-pir-testkit = { workspace = true }
+keyword-pir-compose = { workspace = true }
