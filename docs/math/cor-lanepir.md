@@ -6,6 +6,8 @@ status: statistical
 
 # Corollary 2: LanePIR
 
+Alias: the label `app:lanepir` names this claim too (D95); it has no row, page or test file of its own.
+
 ## Statement
 
 LanePIR is `Sigma_lane` (Theorem 4) on a linear-answer LWE PIR with the any-lane Ribbon adapter: one query, one
