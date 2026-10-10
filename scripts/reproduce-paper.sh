@@ -7,13 +7,6 @@
 # after and (Darwin) the memory compressor's decompression delta to
 # <results-dir>/reproduce.log.
 #
-# NOT YET WIRED (PR 9a draft). This script is written against the subcommands
-# of keyword-pir-bench specified in the PR 8b brief (list, params, pins,
-# expand, appb, report, drift, and the bench targets answer and setup). Until
-# PR 9b wires and runs it, a real execution is refused unless
-# KWPIR_ALLOW_UNWIRED=1; --help, --dry-run and `bash -n` work. PR 9b deletes
-# the UNWIRED guard below.
-#
 # A step's failure stops the run and prints the exact --resume-from command:
 # every CSV is append-only, so restarting from the top after a partial run would
 # duplicate rows. A resumed step gets a new run_id, and the report takes the
@@ -103,12 +96,6 @@ while [ $# -gt 0 ]; do
     *) { echo "unknown flag: $1"; usage; } >&2; exit 1 ;;
   esac
 done
-
-# PR 9b: delete this guard once the bench subcommands exist and a --dev run is green.
-UNWIRED=1
-if [ "$UNWIRED" -eq 1 ] && [ "$DRY_RUN" -eq 0 ] && [ "${KWPIR_ALLOW_UNWIRED:-0}" != "1" ]; then
-  die "reproduce-paper: not yet wired (PR 9a draft); the bench subcommands arrive in PR 8b and this script is run by PR 9b. Use --dry-run to see the plan."
-fi
 
 STEPS="machine toolchain pins params table2 table3 expansion appb setup baselines report drift"
 
@@ -266,7 +253,9 @@ fi
 
 BB=(cargo run --locked -q --release -p keyword-pir-bench --)
 DEV_FLAG=()
-[ "$DEV" -eq 1 ] && DEV_FLAG=(--dev)
+PIN_TABLES=()
+# At dev scale only the recipes of the tables are fitted (the zoo-only placements have no dev-scale fit).
+[ "$DEV" -eq 1 ] && DEV_FLAG=(--dev) && PIN_TABLES=(--tables 2,3,setup)
 
 # ---------------------------------------------------------------------------
 # Steps
@@ -312,7 +301,7 @@ step_toolchain() {
 step_pins() {
   run_step pins "pins: write missing, verify present (exit 3 on drift)" \
     "$(_step_eta pins)" "$LOG_FILE" \
-    "${BB[@]}" pins ${DEV_FLAG[@]+"${DEV_FLAG[@]}"} --results-dir "$RESULTS_DIR"
+    "${BB[@]}" pins ${DEV_FLAG[@]+"${DEV_FLAG[@]}"} ${PIN_TABLES[@]+"${PIN_TABLES[@]}"} --results-dir "$RESULTS_DIR"
 }
 
 step_params() {
@@ -405,7 +394,8 @@ step_baselines() {
 step_report() {
   local args=(--results-dir "$RESULTS_DIR" --out-dir "$RESULTS_DIR/report")
   if [ "$DEV" -eq 1 ]; then
-    args+=(--dev)
+    # Dev rows (table = dev) stand in for both tables; no paper table is expected.
+    args+=(--dev --table2-from "$RESULTS_DIR" --table3-from "$RESULTS_DIR")
   else
     # A VM has only its own tables: ask the report for those and verify those.
     _selected table2 && args+=(--table2-from "$RESULTS_DIR")

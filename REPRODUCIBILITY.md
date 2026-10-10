@@ -3,14 +3,6 @@
 How to reproduce the measured numbers of the paper from this repository, what
 the numbers do and do not claim, and which steps are the author's by hand.
 
-> **Status (PR 9a).** `scripts/reproduce-paper.sh` and `scripts/smoke.sh` are
-> drafts written against the `keyword-pir-bench` subcommands of PR 8b; they
-> refuse to run until PR 9b wires and tests them (`KWPIR_ALLOW_UNWIRED=1`
-> overrides, for the person wiring them). Sections 3 and 4 describe the
-> intended behaviour; the wall-clock and RSS columns are estimates from the
-> LanePIR and ibff runs, to be replaced by the first GCP run. PR 9b removes this
-> note.
-
 ## 1. What is claimed and what is not
 
 - **Claimed.** Every timing in a paper table is a *contract row*: Criterion
@@ -73,7 +65,7 @@ with default features only (no `mock`, no `fast-kernel`).
 |---|---|---|---|
 | `machine` | `machine-info.sh --markdown` to `machine.md`, plain to `machine.txt` | seconds | seconds |
 | `toolchain` | version record in `toolchain.txt`, `cargo build --release --locked`, `cargo bench --no-run --locked` | minutes (cold build) | minutes |
-| `pins` | `keyword-pir-bench pins`: write missing pins, verify the rest (exit 3 on drift) | seconds | about 1 h on the author's first run, minutes after |
+| `pins` | `keyword-pir-bench pins` (dev: `--dev --tables 2,3,setup`): write missing pins, verify the rest (exit 3 on drift) | seconds | about 1 h on the author's first run, minutes after |
 | `params` | `keyword-pir-bench params`: analytic sizes and constants | seconds | seconds |
 | `table2` | `cargo bench --bench answer -- --recipe V` for the 21 Table II variants (`KWPIR_TABLE=t2`) | the dev variants | 6-9 min each, 2.1-3.2 h; peak RSS 20-25 GiB (`kpir-kvs-f@1024,d4`) |
 | `table3` | the same for the 12 Table III variants (`t3`) | skipped | about 1.5 h; up to 14 GiB native |

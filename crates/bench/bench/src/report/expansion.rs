@@ -47,7 +47,7 @@ pub struct ExpSummary {
     pub rows: Vec<ExpRow>,
     /// Keys `m` of the study (from the rows), 0 if unknown.
     pub m: u64,
-    /// Mean closed-lane fill of the any-lane rows with four or more lanes, percent.
+    /// Mean fill of the closed lanes of the any-lane rows with four or more lanes, percent.
     pub any_lane_fill_pct: Option<f64>,
 }
 
@@ -103,9 +103,17 @@ pub fn summarize(rows: &[Rec]) -> ExpSummary {
             .1
             .push(e);
         if policy == 1 && lanes >= 4 {
-            if let Some(load) = r.f("min_lane_load") {
-                // The column is a fraction of the lane capacity; accept a percentage too.
-                fills.push(if load <= 1.5 { 100.0 * load } else { load });
+            // Closed lanes: every lane but the last is closed, and the loads are fractions of rho, so
+            // their mean is (m / rho - last_lane_fill) / (lanes_used - 1) (exact; expand.rs writes these).
+            if let (Some(mm), Some(rho), Some(used), Some(last)) = (
+                r.f("m"),
+                r.f("rho"),
+                r.f("lanes_used"),
+                r.f("last_lane_fill"),
+            ) {
+                if used > 1.0 && rho > 0.0 {
+                    fills.push(100.0 * (mm / rho - last) / (used - 1.0));
+                }
             }
         }
     }

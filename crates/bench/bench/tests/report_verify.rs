@@ -731,3 +731,18 @@ fn baseline_modes_parse() {
     assert_eq!("both".parse::<BaselineMode>(), Ok(BaselineMode::Both));
     assert!("quoted".parse::<BaselineMode>().is_err());
 }
+
+#[test]
+fn the_expected_variants_are_the_recipes_lists() {
+    use keyword_pir_bench::{catalog::Catalog, list};
+    let l = list::lists(&Catalog::load(None).unwrap()).unwrap();
+    let e = keyword_pir_bench::report::Expected::default();
+    let sorted = |v: &[String]| {
+        let mut v = v.to_vec();
+        v.sort();
+        v
+    };
+    assert_eq!(sorted(&e.t2), sorted(&l.t2));
+    assert_eq!(sorted(&e.t3), sorted(&l.t3));
+    assert_eq!(sorted(&e.setup), sorted(&l.setup));
+}

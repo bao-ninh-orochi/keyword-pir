@@ -274,10 +274,49 @@ pub enum Cmd {
     },
     /// Setup phase times of one variant (same as the `setup` bench target).
     Setup(SetupArgs),
-    /// Report generator (arrives with the report PR).
-    Report,
-    /// Drift against the external baselines (arrives with the report PR).
-    Drift,
+    /// The report generator: `tables.tex`, `summary.md`, `est-map.md`, `setup.tex`, the figure data and the drift
+    /// table from the CSVs of the results directory (exit 4 on `--verify` failure, 6 on the expansion gate alone).
+    Report {
+        /// Common flags (`--results-dir`, `--recipes-dir`, `--dev`).
+        #[command(flatten)]
+        common: Common,
+        /// Directory whose `answer.csv` feeds Table II (none: Table II is not requested).
+        #[arg(long)]
+        table2_from: Option<PathBuf>,
+        /// Directory whose `answer.csv` feeds Table III (none: Table III is not requested).
+        #[arg(long)]
+        table3_from: Option<PathBuf>,
+        /// Where the report is written. Default: `<results-dir>/report`.
+        #[arg(long)]
+        out_dir: Option<PathBuf>,
+        /// `native`, `external` or `both` (the Table III rule of `docs/paper-numbers.md`).
+        #[arg(long, default_value = "both", value_parser = ["native", "external", "both"])]
+        baselines: String,
+        /// A native row and its authors'-code pair must share a `run_id`.
+        #[arg(long)]
+        session: bool,
+        /// Exit non-zero on a contract violation, a missing row, pin drift or a failed gate.
+        #[arg(long)]
+        verify: bool,
+        /// The existing `e2_expansion.csv`, for the D70 gate.
+        #[arg(long)]
+        figure_baseline: Option<PathBuf>,
+    },
+    /// Drift of the native Table III rows against the authors' code (`<results-dir>/baselines`); exit 5 on FAIL.
+    Drift {
+        /// Common flags.
+        #[command(flatten)]
+        common: Common,
+        /// Directory whose `answer.csv` holds the native Table III rows (default: the results directory).
+        #[arg(long)]
+        table3_from: Option<PathBuf>,
+        /// Where `drift.md` and `drift.csv` are written. Default: `<results-dir>/report`.
+        #[arg(long)]
+        out_dir: Option<PathBuf>,
+        /// The pair must share a `run_id`.
+        #[arg(long)]
+        session: bool,
+    },
 }
 
 /// Parse `1..5` (inclusive) or `1,2,3`.
@@ -334,6 +373,37 @@ mod tests {
         assert_eq!(parse_seeds("4,9").unwrap(), [4, 9]);
         assert!(parse_seeds("3..1").is_err());
         assert!(parse_seeds("x").is_err());
+    }
+
+    #[test]
+    fn report_and_drift_parse() {
+        let c = Cli::try_parse_from([
+            "keyword-pir-bench",
+            "report",
+            "--dev",
+            "--table2-from",
+            "a",
+            "--table3-from",
+            "b",
+            "--baselines",
+            "native",
+            "--verify",
+            "--session",
+        ])
+        .unwrap();
+        assert!(matches!(
+            c.cmd,
+            Cmd::Report {
+                verify: true,
+                session: true,
+                ..
+            }
+        ));
+        assert!(
+            Cli::try_parse_from(["keyword-pir-bench", "report", "--baselines", "quoted"]).is_err()
+        );
+        let d = Cli::try_parse_from(["keyword-pir-bench", "drift", "--results-dir", "r"]).unwrap();
+        assert!(matches!(d.cmd, Cmd::Drift { .. }));
     }
 
     #[test]

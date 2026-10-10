@@ -772,7 +772,11 @@ fn expansion(c: &Ctx<'_>, out: &mut Out) {
 }
 
 fn appb(c: &Ctx<'_>, out: &mut Out) {
-    let counts: Vec<f64> = c.appb.iter().filter_map(|r| r.f("count")).collect();
+    let counts: Vec<f64> = c
+        .appb
+        .iter()
+        .filter_map(|r| r.f("same_lane").or_else(|| r.f("count")))
+        .collect();
     put(out, "APPB-COUNT", range_with(&counts, print::int));
     put(
         out,

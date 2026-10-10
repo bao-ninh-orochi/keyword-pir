@@ -220,21 +220,28 @@ def expansion_rows():
         for seed, e in enumerate([emin, emax, mid, mid, mid], start=1):
             r = prov("expansion", "expansion-figure", f"{name}@L{lanes}", "exp", VM_A[0], VM_A[1])
             r["setup_mode"] = "none"
+            # Any-lane rows: choose rho so that the closed lanes are 99.2 % full, as expand.rs would write
+            # them: mean closed load = (m / rho - last_lane_fill) / (lanes_used - 1).
+            rho = round(1000000 / (0.992 * (int(lanes) - 1) + 0.5)) if name == "any-lane" and int(lanes) > 1 else 1
             r.update({"policy": name, "m": 1000000, "beta": 128, "eta": 4, "lanes_requested": lanes,
-                      "lanes_used": lanes, "seed": seed, "rho": 1, "expansion": f"{e:.7f}", "search_evals": 10,
+                      "lanes_used": lanes, "seed": seed, "rho": rho, "expansion": f"{e:.7f}", "search_evals": 10,
                       "search_repairs": 0, "search_stable": 1, "steps_per_key": 1.5, "last_lane_fill": 0.5,
-                      "max_lane_load": 1.0, "min_lane_load": 0.992, "wall_s": 1.0, "jobs": 8})
+                      "max_lane_load": 1.0, "min_lane_load": 0.5, "wall_s": 1.0, "jobs": 8})
             rows.append(r)
     write(os.path.join(OUT, "expansion.csv"), cols, rows)
 
 
 def appb_rows():
-    cols = [c for c in header("params")[:16]] + ["m", "lanes", "seed", "count", "expected"]
+    # appb.csv is local to the bench crate (csv.rs appb_columns): provenance plus the study columns.
+    cols = header("params")[:16] + ["m", "arity", "seed", "array_len", "w", "lanes", "same_lane",
+                                    "expected_same_lane", "same_row", "lane_or_row", "wall_s", "jobs"]
     rows = []
     for seed, count in [(1, 178), (2, 199), (3, 219)]:
         r = prov("appb", "appb-servable", "appb-servable", "exp", VM_A[0], VM_A[1])
         r["setup_mode"] = "none"
-        r.update({"m": 1000000, "lanes": 69, "seed": seed, "count": count, "expected": 210})
+        r.update({"m": 1000000, "arity": 3, "seed": seed, "array_len": 1130496, "w": 1, "lanes": 69,
+                  "same_lane": count, "expected_same_lane": 210, "same_row": 0, "lane_or_row": count,
+                  "wall_s": 1.0, "jobs": 1})
         rows.append(r)
     write(os.path.join(OUT, "appb.csv"), cols, rows)
 
