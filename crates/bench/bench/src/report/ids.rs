@@ -267,7 +267,7 @@ pub const SPECS: &[Spec] = &[
     sp(Exp, "HASH-ANALYTIC", &["1.02\u{2013}1.04"], "2196-2199", "formula, L = 66 to 128", "`1 + sqrt(2 L ln L / m)`", Analytic),
     sp(Exp, "BFF-E-RANGE", &["1.125\u{2013}1.156"], "569, 594, 598, 861", "`kpir-kvs-*`, `ibff-*`", "range of `expansion` over the settings measured (Table I)", Derived),
     sp(Exp, "BFF-E-LINE", &["1.13"], "1832-1834, 1568, 1624", "`kpir-kvs-*@256,d3`", "`expansion`, two decimals", Measured),
-    sp(Exp, "ANYLANE-FULL", &["~over 99 percent"], "2216", "`any-lane`", "mean `min_lane_load` as a percentage (closed lanes)", Derived),
+    sp(Exp, "ANYLANE-FULL", &["~over 99 percent"], "2216", "`any-lane`", "mean fill of the closed lanes, `(m / rho - last_lane_fill) / (lanes_used - 1)`", Derived),
     sp(Exp, "PLA-E-RANGE", &["1.18\u{2013}1.38"], "599, 2185", "`kpir-index-s`", "range of `expansion`, two decimals", Derived),
     sp(Exp, "KPIR-HASH-E", &["~1.142 to 1.873"], "564, 593", "literature (Hao et al.)", "quoted; no pipeline value", Literature),
     sp(Exp, "MPHF-BITS", &["~1.44 bits; 1.56 to 1.8; 0.2 MB"], "577-579, 595", "literature (N5)", "quoted; no pipeline value", Literature),

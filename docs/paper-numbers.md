@@ -136,7 +136,7 @@ defined once, in `keyword_pir_recipe::result::columns` (checked against
 | `setup.csv` | provenance, configuration, then `trial, trials, fit_s, place_s, solve_s, peel_s, hint_s, encode_s, total_s, db_digest, hint_digest, attempts, selfcheck` |
 | `params.csv` | provenance, configuration, cost, then `p, sigma, log2_fp_present, log2_fp_absent, log2_delta_col, pin_rho, pin_lanes, pin_status` |
 | `expansion.csv` | provenance, then `policy, m, beta, eta, lanes_requested, lanes_used, seed, rho, expansion, search_evals, search_repairs, search_stable, steps_per_key, last_lane_fill, max_lane_load, min_lane_load, wall_s, jobs` |
-| `appb.csv` | provenance, then `m, lanes, seed, count, expected` (the report reads `count`, `lanes`, `m`; `expected` is `m / L^(d-1)`) |
+| `appb.csv` (bench-local) | provenance, then `m, arity, seed, array_len, w, lanes, same_lane, expected_same_lane, same_row, lane_or_row, wall_s, jobs` (the report reads `same_lane`, `lanes`, `m`) |
 
 Columns the report reads from `answer.csv`: `table`, `recipe`, `variant`,
 `run_id`, `machine`, `git_commit`, `profile`, `path`, `insecure`, `contract`,
@@ -147,8 +147,9 @@ Columns the report reads from `answer.csv`: `table`, `recipe`, `variant`,
 `agg_mean_ns`, `rho`, `lanes`, `w`, `n`, `kappa`, `beta`, `eta`, `f`, `l0`,
 `value_bytes`, `m`, `selfcheck_absent`. Expansion rows have no `contract`
 column; they are filtered on `path` and `insecure` only. The `min_lane_load`
-column is read as the fill of the closed lanes (a fraction of the lane capacity,
-or a percentage) for `ANYLANE-FULL`.
+column is not used for `ANYLANE-FULL`: the fill of the closed lanes is
+`(m / rho - last_lane_fill) / (lanes_used - 1)`, averaged over the any-lane rows
+with four or more lanes.
 
 The authors' code is read from `<results>/baselines/` (`scripts/baselines.sh`):
 
@@ -364,7 +365,7 @@ five-seed means differ by up to about 0.01 between streams). A failure fails
 | `HASH-ANALYTIC` | 1.02–1.04 | 2196-2199 | formula, L = 66 to 128 | `1 + sqrt(2 L ln L / m)` | analytic |
 | `BFF-E-RANGE` | 1.125–1.156 | 569, 594, 598, 861 | `kpir-kvs-*`, `ibff-*` | range of `expansion` over the settings measured (Table I) | derived |
 | `BFF-E-LINE` | 1.13 | 1832-1834, 1568, 1624 | `kpir-kvs-*@256,d3` | `expansion`, two decimals | measured |
-| `ANYLANE-FULL` | over 99 percent | 2216 | `any-lane` | mean `min_lane_load` as a percentage (closed lanes) | derived |
+| `ANYLANE-FULL` | over 99 percent | 2216 | `any-lane` | mean fill of the closed lanes, `(m / rho - last_lane_fill) / (lanes_used - 1)` | derived |
 | `PLA-E-RANGE` | 1.18–1.38 | 599, 2185 | `kpir-index-s` | range of `expansion`, two decimals | derived |
 | `KPIR-HASH-E` | 1.142 to 1.873 | 564, 593 | literature (Hao et al.) | quoted; no pipeline value | literature |
 | `MPHF-BITS` | 1.44 bits; 1.56 to 1.8; 0.2 MB | 577-579, 595 | literature (N5) | quoted; no pipeline value | literature |
