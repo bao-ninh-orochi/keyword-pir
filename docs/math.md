@@ -18,3 +18,4 @@ changes no file name.
 | `app:anylane` | Appendix (any-lane) | statistical | `crates/adapters/ribbon/tests/app_anylane.rs` | [app-anylane](math/app-anylane.md) |
 | `fig:expansion` | Figure (expansion) | statistical | `crates/adapters/ribbon/tests/fig_expansion.rs` | [fig-expansion](math/fig-expansion.md) |
 | `cor:lanepir` | Corollary 2 | statistical | `crates/adapters/ribbon/tests/cor_lanepir.rs` | [cor-lanepir](math/cor-lanepir.md) |
+| `app:layouts` | Appendix B (layouts) | exact | `crates/adapters/pla/tests/app_layouts.rs` | [app-layouts](math/app-layouts.md) |
