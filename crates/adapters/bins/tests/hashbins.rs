@@ -389,3 +389,48 @@ fn name_and_accessors() {
     assert_eq!(a.n_bins(0), 1);
     assert_eq!(a.n_bins(10), 4);
 }
+
+#[test]
+fn sum_decode_laws_on_random_bins() {
+    // S1/S2/M1 at the built width b_max * w (the testkit macros use the slot width, see conformance.rs).
+    let a = HashBins::new(4.0, 8).unwrap();
+    let c = codec(8, 2, 9);
+    let enc = a
+        .encode(&store(300, 2), &c, &mut BuildCtx::new(Seed::from_u64(13)))
+        .unwrap();
+    let width = a.geometry(&enc.public).cell_width as usize;
+    let mask = c.space().mask();
+    let mut x = 0x9e37_79b9_7f4a_7c15u64;
+    let mut hits = 0;
+    for i in 0..300u64 {
+        let k = key(i);
+        let mut coef = [0u16; 1];
+        a.coefficients(&enc.public, &k, &mut coef);
+        for round in 0..20 {
+            let cell: Vec<u16> = (0..width)
+                .map(|_| {
+                    x = x
+                        .wrapping_mul(6364136223846793005)
+                        .wrapping_add(1442695040888963407);
+                    ((x >> 33) as u16) & mask
+                })
+                .collect();
+            let merged: Vec<u16> = cell
+                .iter()
+                .map(|v| coef[0].wrapping_mul(*v) & mask)
+                .collect();
+            let got = a.decode(&enc.public, &k, &[cell.as_slice()]);
+            assert_eq!(
+                got,
+                a.check(&enc.public, &k, &merged),
+                "key {i} round {round}"
+            );
+            let mut m2 = vec![0u16; width];
+            a.merge(&enc.public, &[cell.as_slice()], &mut m2);
+            assert_eq!(got, a.check(&enc.public, &k, &m2));
+            hits += usize::from(got.is_some());
+        }
+    }
+    // f = 8 and b_max slots: random cells are accepted at a rate near b_max / 256.
+    assert!(hits > 0 && hits < 6000 / 4, "hits {hits}");
+}

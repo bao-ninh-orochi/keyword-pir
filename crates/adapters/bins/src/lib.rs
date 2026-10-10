@@ -309,7 +309,7 @@ impl Adapter for HashBins {
         ctx.limits().check("hashbins cells", total)?;
 
         // Phase 2: write the slots in input order.
-        let data = ctx.phase("assemble", || -> Result<Vec<u16>> {
+        let data = ctx.phase("solve", || -> Result<Vec<u16>> {
             let mut data = vec![0u16; to_usize(total, "bin array")?];
             let mut fill = vec![0u32; to_usize(n_bins, "bin count")?];
             let mut value = vec![0u8; kv.value_len()];
