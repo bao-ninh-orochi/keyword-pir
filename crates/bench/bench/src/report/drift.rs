@@ -1,0 +1,480 @@
+//! The drift table: native Table III rows against the authors' code (design 09
+//! section 10).
+//!
+//! The real pairs are `KPI-S` (`kpir-index-s`), `RISE-S` and `RISE-F`
+//! (`risepir-*`) and `CHAL-F` (`chalamet-f`; the Table II layout row has no
+//! external twin). Native and external runs of a pair share a VM session, so
+//! the paper's "sessions differ" allowance does not apply.
+//!
+//! | Quantity | Tolerance | On violation |
+//! |---|---|---|
+//! | query, answer, hint bytes (payload) | 0.1 percent; Chalamet bincode adds 8 B per `Vec` (up to [`BINCODE_ALLOWANCE_BYTES`] absolute) | FAIL: modelling bug |
+//! | expansion e | 0.5 percent | FAIL |
+//! | answer time, both sizes (D70) | within 5 percent | WARN above 5, FAIL above 10 |
+//! | kernel parity at equal width | 3 percent | FAIL; a manual author step, not computed here |
+//!
+//! **The Table III rule** (recommended; the author confirms): if every pair is
+//! within 5 percent, native rows print and the external run is cited as
+//! validation; in the WARN band (5 to 10 percent) native rows print with a
+//! footnote naming the deviation; if a pair FAILs, that row prints the authors'
+//! code number with a dagger, and the native row stays in the artifact. A native
+//! row 18 percent off would reverse the paper's "18 percent less time than
+//! Chalamet" claim, which is why the band is 5 percent, not 20.
+
+use super::csv::{Csv, Rec, RecExt};
+use super::select::Selection;
+use super::{Issue, IssueKind, Severity};
+use std::fmt::Write as _;
+
+/// Tolerance on analytic byte sizes (relative).
+pub const BYTES_TOLERANCE: f64 = 0.001;
+/// Tolerance on the expansion (relative).
+pub const EXPANSION_TOLERANCE: f64 = 0.005;
+/// Time ratio within this is OK.
+pub const TIME_WARN: f64 = 0.05;
+/// Time ratio beyond this is a FAIL.
+pub const TIME_FAIL: f64 = 0.10;
+/// Chalamet's bincode adds 8 B per `Vec`; up to 16 length prefixes are explained.
+pub const BINCODE_ALLOWANCE_BYTES: f64 = 128.0;
+
+/// The verdict of one comparison; ordered from best to worst.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum DriftStatus {
+    /// The external side has no such column, or no external row exists.
+    Skipped,
+    /// Within tolerance.
+    Ok,
+    /// Differs, but an explained exception covers it (Chalamet bincode).
+    Explained,
+    /// Time in the 5 to 10 percent band.
+    Warn,
+    /// Out of tolerance.
+    Fail,
+}
+
+impl DriftStatus {
+    /// `SKIP`, `OK`, `EXPLAINED`, `WARN` or `FAIL`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            DriftStatus::Skipped => "SKIP",
+            DriftStatus::Ok => "OK",
+            DriftStatus::Explained => "EXPLAINED",
+            DriftStatus::Warn => "WARN",
+            DriftStatus::Fail => "FAIL",
+        }
+    }
+}
+
+/// One pair of the drift table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pair {
+    /// `KPI-S`, `RISE-S`, `RISE-F`, `CHAL-F`.
+    pub id: &'static str,
+    /// Native base recipe.
+    pub recipe: &'static str,
+    /// Which external CSV and row.
+    pub ext: ExtKind,
+}
+
+/// Which baseline a pair is compared with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExtKind {
+    /// IKPIR `headtohead_answer`, arity 4, bucket size 1; the backend column value.
+    Ikpir(&'static str),
+    /// KPIR-index `headtohead`.
+    KpirIndex,
+    /// ChalametPIR `server_answer`.
+    Chalamet,
+}
+
+impl ExtKind {
+    /// The `baseline` name in `baselines_provenance.csv`.
+    pub fn baseline(self) -> &'static str {
+        match self {
+            ExtKind::Ikpir(_) => "ikpir",
+            ExtKind::KpirIndex => "kpir-index",
+            ExtKind::Chalamet => "chalamet",
+        }
+    }
+}
+
+/// The four real pairs.
+pub const PAIRS: [Pair; 4] = [
+    Pair {
+        id: "KPI-S",
+        recipe: "kpir-index-s",
+        ext: ExtKind::KpirIndex,
+    },
+    Pair {
+        id: "RISE-S",
+        recipe: "risepir-s",
+        ext: ExtKind::Ikpir("simple"),
+    },
+    Pair {
+        id: "RISE-F",
+        recipe: "risepir-f",
+        ext: ExtKind::Ikpir("frodo"),
+    },
+    Pair {
+        id: "CHAL-F",
+        recipe: "chalamet-f",
+        ext: ExtKind::Chalamet,
+    },
+];
+
+/// The values of one row, native or external, in the units the paper prints.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Vals {
+    /// Answer time, ms.
+    pub time_ms: Option<f64>,
+    /// Query payload, kB.
+    pub qry_kb: Option<f64>,
+    /// Answer payload, kB.
+    pub ans_kb: Option<f64>,
+    /// Hint, MB.
+    pub hint_mb: Option<f64>,
+    /// Client map, kB.
+    pub map_kb: Option<f64>,
+    /// Expansion.
+    pub e: Option<f64>,
+}
+
+/// The CSVs written by `scripts/baselines.sh`, by baseline.
+#[derive(Clone, Debug, Default)]
+pub struct External {
+    /// `ikpir/ikpir-server/ikpir_headtohead_server_answer.csv`.
+    pub ikpir: Option<Csv>,
+    /// `kpir/kpir-index/kpir_headtohead.csv`.
+    pub kpir_index: Option<Csv>,
+    /// `chalamet/chalamet_server_answer.csv`.
+    pub chalamet: Option<Csv>,
+    /// `baselines_provenance.csv`.
+    pub provenance: Option<Csv>,
+}
+
+impl External {
+    /// True if no external CSV was found.
+    pub fn is_empty(&self) -> bool {
+        self.ikpir.is_none() && self.kpir_index.is_none() && self.chalamet.is_none()
+    }
+
+    /// The `run_id` of the latest provenance row of a baseline, if any.
+    pub fn run_id(&self, baseline: &str) -> Option<String> {
+        let p = self.provenance.as_ref()?;
+        p.rows
+            .iter()
+            .rev()
+            .find(|r| r.s("baseline") == baseline)
+            .map(|r| r.s("run_id").to_string())
+    }
+
+    /// The external row of a pair at a value size (bytes), converted to paper units.
+    pub fn vals(&self, kind: ExtKind, value_bytes: u32) -> Option<Vals> {
+        let bits = f64::from(value_bytes) * 8.0;
+        match kind {
+            ExtKind::Ikpir(backend) => {
+                let row = self.ikpir.as_ref()?.rows.iter().rev().find(|r| {
+                    r.s("backend") == backend
+                        && r.f("arity") == Some(4.0)
+                        && r.f("bucket_size") == Some(1.0)
+                        && r.f("value_bits") == Some(bits)
+                })?;
+                Some(qps_vals(row))
+            }
+            ExtKind::Chalamet => {
+                let row = self
+                    .chalamet
+                    .as_ref()?
+                    .rows
+                    .iter()
+                    .rev()
+                    .find(|r| r.f("value_bits") == Some(bits))?;
+                Some(qps_vals(row))
+            }
+            ExtKind::KpirIndex => {
+                let row = self
+                    .kpir_index
+                    .as_ref()?
+                    .rows
+                    .iter()
+                    .rev()
+                    .find(|r| r.f("value_bytes") == Some(f64::from(value_bytes)))?;
+                Some(Vals {
+                    time_ms: row.f("mean_ans_ms"),
+                    qry_kb: row.f("query_bytes").map(|b| b / 1e3),
+                    ans_kb: row.f("response_bytes").map(|b| b / 1e3),
+                    hint_mb: row.f("hint_bytes").map(|b| b / 1e6),
+                    map_kb: row.f("map_bytes").map(|b| b / 1e3),
+                    e: row.f("expansion"),
+                })
+            }
+        }
+    }
+}
+
+/// IKPIR and ChalametPIR report `mean_qps` (time is `1e3 / qps` ms), payload bytes
+/// and a `load_factor` (the expansion is its inverse); neither reports a hint.
+fn qps_vals(row: &Rec) -> Vals {
+    Vals {
+        time_ms: row.f("mean_qps").filter(|q| *q > 0.0).map(|q| 1e3 / q),
+        qry_kb: row.f("query_bytes").map(|b| b / 1e3),
+        ans_kb: row.f("response_bytes").map(|b| b / 1e3),
+        hint_mb: None,
+        map_kb: None,
+        e: row.f("load_factor").filter(|l| *l > 0.0).map(|l| 1.0 / l),
+    }
+}
+
+/// The native values of a recipe at a value size, from a Table III selection.
+pub fn native_vals(t3: &Selection, recipe: &str, value_bytes: u32) -> Option<Vals> {
+    let cell = t3.get(&format!("{recipe}@{value_bytes}"))?;
+    Some(Vals {
+        time_ms: cell.f("answer_mean_ns").map(|x| x / 1e6),
+        qry_kb: cell.f("query_bytes").map(|x| x / 1e3),
+        ans_kb: cell.f("answer_bytes").map(|x| x / 1e3),
+        hint_mb: cell.f("hint_bytes").map(|x| x / 1e6),
+        map_kb: cell.f("map_bytes").map(|x| x / 1e3),
+        e: cell.f("expansion"),
+    })
+}
+
+/// One comparison of the table.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DriftRow {
+    /// `D-<pair>-<size>-<quantity>`.
+    pub id: String,
+    /// Pair id.
+    pub pair: &'static str,
+    /// Value size label: `256` or `1K`.
+    pub size: &'static str,
+    /// `TIME`, `QRY`, `ANS`, `HINT` or `E`.
+    pub quantity: &'static str,
+    /// Native value in paper units.
+    pub native: Option<f64>,
+    /// External value.
+    pub external: Option<f64>,
+    /// Time: native / external. Others: (native - external) / external.
+    pub measure: Option<f64>,
+    /// Verdict.
+    pub status: DriftStatus,
+    /// Tolerance text or explanation.
+    pub note: String,
+}
+
+/// The whole drift table.
+#[derive(Clone, Debug, Default)]
+pub struct DriftTable {
+    /// One row per pair, size and quantity.
+    pub rows: Vec<DriftRow>,
+    /// Problems (a pair that is not the same session).
+    pub issues: Vec<Issue>,
+}
+
+impl DriftTable {
+    /// The worst verdict of a pair, or `None` if nothing was compared.
+    pub fn pair_status(&self, pair: &str) -> Option<DriftStatus> {
+        self.rows
+            .iter()
+            .filter(|r| r.pair == pair && r.status != DriftStatus::Skipped)
+            .map(|r| r.status)
+            .max()
+    }
+
+    /// True if any comparison FAILed.
+    pub fn failed(&self) -> bool {
+        self.rows.iter().any(|r| r.status == DriftStatus::Fail)
+    }
+
+    /// The deviation worth a footnote for a WARN pair: the time ratio per size.
+    pub fn time_note(&self, pair: &str) -> String {
+        let parts: Vec<String> = self
+            .rows
+            .iter()
+            .filter(|r| r.pair == pair && r.quantity == "TIME")
+            .filter_map(|r| {
+                r.measure
+                    .map(|m| format!("{:+.1} percent at {} B", 100.0 * (m - 1.0), r.size))
+            })
+            .collect();
+        parts.join(", ")
+    }
+
+    /// `drift.md`.
+    pub fn to_markdown(&self) -> String {
+        let mut out = String::from("# Drift: native Table III rows against the authors' code\n\n");
+        out.push_str(
+            "Tolerances: analytic bytes 0.1 percent (Chalamet bincode adds 8 B per `Vec`), \
+             expansion 0.5 percent, time within 5 percent (WARN above 5, FAIL above 10). \
+             Time rows show native / external; the others show (native - external) / external.\n\n",
+        );
+        if self.rows.is_empty() {
+            out.push_str("No external run to compare with (not run).\n");
+            return out;
+        }
+        out.push_str(
+            "| ID | Native | External | Measure | Status | Note |\n|---|---:|---:|---:|---|---|\n",
+        );
+        for r in &self.rows {
+            let f = |x: Option<f64>| x.map_or_else(|| "n/a".to_string(), |v| format!("{v:.4}"));
+            let m = match (r.measure, r.quantity) {
+                (Some(v), "TIME") => format!("{v:.3}"),
+                (Some(v), _) => format!("{:+.3} %", 100.0 * v),
+                (None, _) => "n/a".to_string(),
+            };
+            let _ = writeln!(
+                out,
+                "| `{}` | {} | {} | {} | {} | {} |",
+                r.id,
+                f(r.native),
+                f(r.external),
+                m,
+                r.status.as_str(),
+                r.note
+            );
+        }
+        out.push_str("\n## Pairs\n\n| Pair | Worst | Table III rule |\n|---|---|---|\n");
+        for p in PAIRS {
+            let rule = match self.pair_status(p.id) {
+                None => "no comparison",
+                Some(DriftStatus::Fail) => "authors' code number with a dagger",
+                Some(DriftStatus::Warn) => "native, footnote names the deviation",
+                Some(_) => "native, external run cited as validation",
+            };
+            let worst = self.pair_status(p.id).map_or("n/a", DriftStatus::as_str);
+            let _ = writeln!(out, "| {} | {} | {} |", p.id, worst, rule);
+        }
+        out
+    }
+
+    /// `drift.csv`.
+    pub fn to_csv(&self) -> String {
+        let mut out = String::from("id,pair,size,quantity,native,external,measure,status\n");
+        for r in &self.rows {
+            let f = |x: Option<f64>| x.map_or_else(String::new, |v| format!("{v:.6}"));
+            let _ = writeln!(
+                out,
+                "{},{},{},{},{},{},{},{}",
+                r.id,
+                r.pair,
+                r.size,
+                r.quantity,
+                f(r.native),
+                f(r.external),
+                f(r.measure),
+                r.status.as_str()
+            );
+        }
+        out
+    }
+}
+
+fn rel(native: f64, external: f64) -> Option<f64> {
+    (external != 0.0).then(|| (native - external) / external)
+}
+
+/// Compare the native Table III rows with the external runs.
+///
+/// With `session`, a pair whose baseline ran in a different `run_id` than its
+/// native rows is skipped and recorded as a failing [`IssueKind::Session`] issue.
+pub fn compute(t3: &Selection, ext: &External, session: bool) -> DriftTable {
+    let mut table = DriftTable::default();
+    for pair in PAIRS {
+        for (size, vb) in [("256", 256_u32), ("1K", 1024_u32)] {
+            let (Some(nat), Some(extv)) =
+                (native_vals(t3, pair.recipe, vb), ext.vals(pair.ext, vb))
+            else {
+                continue;
+            };
+            if session {
+                let native_run = t3
+                    .get(&format!("{}@{vb}", pair.recipe))
+                    .map(|c| c.run_id.clone());
+                let ext_run = ext.run_id(pair.ext.baseline());
+                if native_run.is_some() && ext_run.is_some() && native_run != ext_run {
+                    table.issues.push(Issue::new(
+                        Severity::Fail,
+                        IssueKind::Session,
+                        format!(
+                            "drift {}: native rows are from run {} but {} ran in {}; they must share a session",
+                            pair.id,
+                            native_run.unwrap_or_default(),
+                            pair.ext.baseline(),
+                            ext_run.unwrap_or_default()
+                        ),
+                    ));
+                    continue;
+                }
+            }
+            let chalamet = matches!(pair.ext, ExtKind::Chalamet);
+            for (q, n, x) in [
+                ("TIME", nat.time_ms, extv.time_ms),
+                ("QRY", nat.qry_kb, extv.qry_kb),
+                ("ANS", nat.ans_kb, extv.ans_kb),
+                ("HINT", nat.hint_mb, extv.hint_mb),
+                ("E", nat.e, extv.e),
+            ] {
+                let id = format!("D-{}-{}-{}", pair.id, size, q);
+                let (status, measure, note) = match (n, x) {
+                    (Some(n), Some(x)) if x != 0.0 => judge(q, n, x, chalamet),
+                    _ => (DriftStatus::Skipped, None, "no external value".to_string()),
+                };
+                table.rows.push(DriftRow {
+                    id,
+                    pair: pair.id,
+                    size,
+                    quantity: q,
+                    native: n,
+                    external: x,
+                    measure,
+                    status,
+                    note,
+                });
+            }
+        }
+    }
+    table
+}
+
+fn judge(q: &str, n: f64, x: f64, chalamet: bool) -> (DriftStatus, Option<f64>, String) {
+    match q {
+        "TIME" => {
+            let ratio = n / x;
+            let d = (ratio - 1.0).abs();
+            let (s, note) = if d <= TIME_WARN {
+                (DriftStatus::Ok, "within 5 percent")
+            } else if d <= TIME_FAIL {
+                (DriftStatus::Warn, "5 to 10 percent")
+            } else {
+                (DriftStatus::Fail, "above 10 percent")
+            };
+            (s, Some(ratio), note.to_string())
+        }
+        "E" => {
+            let r = rel(n, x);
+            let ok = r.is_some_and(|r| r.abs() <= EXPANSION_TOLERANCE);
+            (
+                if ok {
+                    DriftStatus::Ok
+                } else {
+                    DriftStatus::Fail
+                },
+                r,
+                "0.5 percent".to_string(),
+            )
+        }
+        _ => {
+            // Bytes: kB for QRY and ANS, MB for HINT.
+            let r = rel(n, x);
+            let unit = if q == "HINT" { 1e6 } else { 1e3 };
+            let diff_bytes = (n - x).abs() * unit;
+            let (s, note) = if r.is_some_and(|r| r.abs() <= BYTES_TOLERANCE) {
+                (DriftStatus::Ok, "0.1 percent")
+            } else if chalamet && diff_bytes <= BINCODE_ALLOWANCE_BYTES {
+                (DriftStatus::Explained, "Chalamet bincode adds 8 B per Vec")
+            } else {
+                (DriftStatus::Fail, "modelling bug: analytic size differs")
+            };
+            (s, r, note.to_string())
+        }
+    }
+}
