@@ -64,6 +64,5 @@ is uniform whatever the error; seeing it needs the public matrix and `rho > n`, 
 do not attempt. The probe-uniformity test has its own control (one key asked 6000 times). The
 search for secrets has a planted-secret control.
 
-Known limit: `MockPir::plan_for` multiplies unchecked, so a mutated `MockPublic` can overflow. The
-mock is a test double, so the compose hardening test does not call `cost` or `bounds` on mutated
-mock publics.
+The compose hardening test also runs `cost` and `bounds` on every accepted mutated construction `Public`
+(MockPir plan arithmetic is checked, so these return `Err`, never panic).

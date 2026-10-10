@@ -259,8 +259,8 @@ fn smoke_wire_hardening() {
         &s.public.to_bytes(),
         ROUNDS,
         |pp| {
-            // `cost` and `bounds` are not called: they reach MockPir's plan, which multiplies unchecked (mock.rs).
-            let _ = red.adapter().geometry(&pp.adapter);
+            let _ = red.cost(pp);
+            let _ = red.bounds(pp);
         },
     );
     assert!(h.rejected > 0, "{h:?}");
@@ -288,7 +288,8 @@ fn smoke_wire_hardening() {
         &ps.public.to_bytes(),
         ROUNDS,
         |pp| {
-            let _ = pr.adapter().geometry(&pp.adapter);
+            let _ = pr.cost(pp);
+            let _ = pr.bounds(pp);
         },
     );
 }
