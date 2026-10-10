@@ -9,9 +9,8 @@ real scheme (`Public`, `Query`, `Answer`, `QueryState` all implement `Wire`; `pl
 `plan_for` agree; setup is a pure function of the seed) so that
 `tests/conformance.rs` can run `index_pir_conformance!` on it.
 
-This crate is deliberately **not** registered anywhere: it carries no
-`[package.metadata.keyword-pir] plugin = true`, appears in no catalogue and no zoo.
-Your copy must add that metadata (and a `declare_index_pir!` line) once it is real.
+This crate is deliberately **not** registered anywhere: it lives in a `_`-prefixed directory, which plugin discovery skips, and appears in no catalogue
+and no zoo. Your copy needs a normal directory name and a `declare_index_pir!` line in the catalogue once it is real.
 
 ```
 cargo test -p keyword-pir-template-pir

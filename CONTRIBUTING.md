@@ -89,10 +89,10 @@ It is not registered anywhere; yours will be.
    package to `keyword-pir-<name>`, update `description`, `README.md`, `NOTICE.md` and the test
    imports, keep `[lints] workspace = true` and `publish.workspace = true`. Add the crate to the
    root `[workspace.dependencies]` (`keyword-pir-<name> = { path = "crates/pir/<name>", version =
-   "0.1" }`). Add
-   `[package.metadata.keyword-pir]` with `plugin = true` to its `Cargo.toml` so the catalogue test
-   `catalogue_lists_every_workspace_plugin` demands an entry (the template itself must keep no
-   such metadata). <!-- verify after PR 10 -->
+   "0.1" }`). No metadata key is needed: the catalogue test `catalogue_lists_every_workspace_plugin`
+   discovers plugins by directory (`crates/pir/*`, `crates/adapters/*`) and skips directories whose
+   name starts with `_`, which is why the templates are not listed (D100). Rename your copy's
+   directory so it does not start with `_`.
 2. **Implement `IndexPir`** (`crates/core/core/src/pir.rs`): the six associated types
    (`Public`, `ClientPriv`, `ServerDb`, `Query`, `QueryState`, `Answer`, all `'static + Send`; the
    three transmitted ones implement `Wire`, for example with `wire_struct!`), and `info`,
@@ -115,7 +115,8 @@ It is not registered anywhere; yours will be.
    Put a claim-named test (`prop_<slug>.rs`) in the crate if it proves a claim of the paper (see
    step 6).
 5. **Register it.** Add a `declare_index_pir!` block to `crates/tools/catalogue/src/pirs.rs`
-   (the plugin crate itself stays core-only; D64). <!-- verify after PR 10 -->
+   (the plugin crate itself stays core-only; D64), and add the crate as a dependency of
+   `keyword-pir-catalogue`. A parameter without a default must be registered as required (D100).
    The fields are `module`, `ty`, `id`, `name`, `maturity`, `cites`, `summary`, `notes`,
    `crate_name`, `caps: [Additive, LinearAnswer]`, `flags`, `serves: ShapeSupport::..`, `params`,
    `plan`, `build`, `ctor` and `conformance: [index_pir_conformance as <suite>, ..]`; the worked
@@ -133,12 +134,14 @@ It is not registered anywhere; yours will be.
    `crates/tools/zoo/src/recipes.rs`. A recipe tagged `paper` also needs a typed arm in the
    `typed_arms!` table of `crates/tools/zoo/src/arms.rs` and a PIR id in the recipe crate; other
    recipes run through the erased path. Try it with a dev run, then regenerate the generated docs
-   (`docs/catalogue.md`, `docs/compat-matrix.md`) and check them:
+   (`docs/catalogue.md`, `docs/compat-matrix.md` and the zoo and CLI pages) and check them:
    ```
-   cargo run -p keyword-pir-cli -- run <variant> --m 2000       # <!-- verify after PR 10 -->
-   cargo run -p keyword-pir-cli -- docs --write                  # <!-- verify after PR 10 -->
-   cargo run -p keyword-pir-cli -- docs --check                  # <!-- verify after PR 10 -->
+   cargo run -p keyword-pir-cli -- run <variant> --m 2000
+   cargo run -p keyword-pir-cli -- docs --write
+   cargo run -p keyword-pir-cli -- docs --check
    ```
+   `run` builds the recipe on a small store and checks present and absent keys (`--keys K` for
+   more). `docs --check` also resolves every recipe, so a recipe that does not parse fails it.
 
 ## How to add an adapter
 
@@ -147,9 +150,8 @@ hash-to-bins adapter that implements `Adapter` and `PickDecode` and runs
 `adapter_conformance!` and `pick_decode_conformance!`. It is not registered anywhere either.
 
 1. **Copy the template.** `cp -r crates/adapters/_template crates/adapters/<name>`, rename the
-   package, README and `NOTICE.md`, add the crate to the root `[workspace.dependencies]`, and add
-   `[package.metadata.keyword-pir]` `plugin = true` as in step 1 of the PIR guide.
-   <!-- verify after PR 10 -->
+   package, README and `NOTICE.md`, add the crate to the root `[workspace.dependencies]`, and keep
+   the directory name free of a leading `_` (step 1 of the PIR guide).
 2. **Implement `Adapter`** (`crates/core/core/src/adapter.rs`): `name`, `probes`,
    `fingerprint_bits`, `cell_width(codec)`, `encode(kv, codec, ctx)`, `codec(pp)`,
    `geometry(pp)` (and `part_len` for O(1)), `locate`, `decode`, `bounds(pp)` and `plan(shape,
@@ -173,7 +175,8 @@ hash-to-bins adapter that implements `Adapter` and `PickDecode` and runs
    `skip = [(property, reason)]` is allowed and printed, never silent. If the plan is a model
    (not exact), say so in the skip reason and test the model band in its own test.
 5. **Register it.** Add a `declare_adapter!` block to `crates/tools/catalogue/src/adapters.rs`
-   (the plugin crate itself stays core-only; D64). <!-- verify after PR 10 -->
+   (the plugin crate itself stays core-only; D64), and add the crate as a dependency of
+   `keyword-pir-catalogue`. A parameter without a default must be registered as required (D100).
    The fields are `module`, `ty`, `shape: Probe | Linear | LaneStructure`, `id`, `name`,
    `maturity`, `cites`, `summary`, `notes`, `crate_name`, `caps`, `flags`, `lane_twin`, `decode`,
    `typical_e`, `pp_r`, `probes`, `tau`, `params`, `build`, `ctor` and `conformance`. `lane_twin`
@@ -191,4 +194,4 @@ hash-to-bins adapter that implements `Adapter` and `PickDecode` and runs
    `NOTICE.md` entry and `ported.lock` row.
 8. **Recipes.** One recipe per construction it joins (step 7 of the PIR guide, including the
    `embed!` line and `docs --write`, which makes the compatibility matrix pick up the new
-   combinations). <!-- verify after PR 10 -->
+   combinations).

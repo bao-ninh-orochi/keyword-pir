@@ -39,8 +39,8 @@ Normal edges: `hash` <- `core` <- {`lwe`, adapters, `compose`, `testkit`, `recip
 adapter crates never depend on each other or on `compose` (they take `compose` and the testkit
 as dev-dependencies, D86); `compose` depends on `core` and `hash`; `core` depends only on
 `hash`, `rand_core` and std. The testkit is a dev-dependency everywhere, except as an optional dependency of `zoo` and
-`bench` under their non-default feature `mock`. The templates carry no
-`[package.metadata.keyword-pir] plugin = true` and appear in no catalogue or zoo.
+`bench` under their non-default feature `mock`. The templates (`_`-prefixed
+directories, which plugin discovery skips, D100) appear in no catalogue or zoo.
 
 ## 3. Notation (binding)
 

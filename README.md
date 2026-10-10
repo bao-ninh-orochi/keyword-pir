@@ -48,14 +48,15 @@ The toolchain is pinned to Rust 1.85.0 in `rust-toolchain.toml`.
 ```
 cargo build --workspace
 cargo test --workspace --all-features
-cargo run -p keyword-pir-cli --release -- zoo                      # <!-- verify after PR 10 -->
-cargo run -p keyword-pir-cli --release -- run lanepir-s@256 --m 20000   # <!-- verify after PR 10 -->
+cargo run -p keyword-pir-cli --release -- zoo
+cargo run -p keyword-pir-cli --release -- run lanepir-s@256 --m 20000 --keys 32
 ```
 
 `zoo` lists the named variants (`lanepir-s@256`, `kpir-kvs-f@1024,d4`, ...); `run` builds one at
 dev scale, checks present and absent keys and the composition identities, and prints indicative
 timings (never contract numbers). Other commands: `list`, `show`, `matrix`, `why-not`,
-`explain`, `estimate`, `trace`, `docs`. <!-- verify after PR 10 -->
+`explain`, `explain-expr`, `estimate` (plan only), `trace`, `docs`. `expansion`, `bench` and
+`reproduce` are not CLI commands: use `keyword-pir-bench` and `scripts/reproduce-paper.sh`.
 
 The full local gate (what CI runs) is in `CONTRIBUTING.md`. Adding a PIR or an adapter starts
 from the template crates and is described there too.
