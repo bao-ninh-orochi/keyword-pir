@@ -1,0 +1,68 @@
+# Testing
+
+How the workspace is tested, what each tier proves, and what the labelled smoke tests do not.
+The design is `implement-design/08-testing.md`; the testkit README lists every macro and knob.
+
+## Tiers
+
+| Tier | Where | What it checks |
+|---|---|---|
+| Unit | `src/` of each crate | Ported code against its original tests; arithmetic, codecs, wire. |
+| Conformance | `tests/conformance.rs` of each PIR, adapter and construction crate | The laws of the traits, through the testkit macros. |
+| Claims | `tests/thm_*.rs`, `prop_*.rs`, `app_*.rs` (named by paper label) | One test per theorem, proposition or table row. |
+| Negative controls | `crates/dev/testkit/tests/negative_controls.rs`, `crates/compose/compose/tests/negative_controls.rs` | Each check fails with its specific `FailureKind` on a deliberately broken subject. |
+| Security smoke | `tests/security_smoke.rs` of `keyword-pir-lwe`, `keyword-pir-compose`, `keyword-pir-zoo` | Gross leaks only (below). |
+| Heavy | `#[ignore]` tests, `KWPIR_TESTKIT_PROFILE=heavy` | More than about 10 s or 2 GB; never run in parallel. |
+
+`KWPIR_TESTKIT_PROFILE=tiny|small|heavy` selects the sizes (default `tiny`, the CI tier).
+
+## Conformance macros
+
+A subject gets a whole suite from one line, for example
+`index_pir_conformance!(frodo_tiny, FrodoPir::tiny())`. Each macro expands to a module of `#[test]`
+functions, one per property, and each calls a generic check `checks::<area>::<property>(&X, &Knobs)`.
+The families are `index_pir_conformance!`, `additive_conformance!`, `linear_answer_conformance!`,
+`adapter_conformance!` (and its windowed, partite, sum-decode and mergeable variants),
+`linear_adapter_conformance!`, `lane_structure_conformance!`, `compiler_conformance!` and
+`keyword_pir_conformance!`. Reductions need their own types, so `reduction_structure` (KW5) and
+`alignment_error` (KW9) live in compose's `thm_*` and `alignment_rules` tests.
+
+## Statistics rules
+
+- Every random choice comes from a `ChaCha20Rng` seeded from SHAKE128 of
+  `(suite, property, tier, case)`. A failure prints `suite/property case=N seed=<hex>`, and
+  `KWPIR_TESTKIT_SEED=<hex>` replays it.
+- **A seed is never changed to make a test pass.** A failing statistical test is a finding.
+- Rates are checked with the Clopper-Pearson helpers of `testkit::stats` (`claim_not_refuted`,
+  `rate_in`) at alpha = 1e-6 per side. `scripts/check-census.sh` bounds the number of call sites,
+  so the family-wise error stays below the budget.
+- The smoke statistics use the same alpha. A chi-square or KS test rejects iff its p-value is
+  below `1e-6`; the p-values come from `testkit::smoke` (regularised incomplete gamma, asymptotic
+  Kolmogorov law), checked there against textbook critical values.
+
+## Security smoke tests
+
+**These are sanity checks, not security proofs.** They can catch a query whose bytes visibly depend
+on the index, a secret copied into a public value, or a decoder that trusts a count. They say
+nothing about the hardness of LWE. Every function is named `smoke_*`, and each file's module doc
+starts with that sentence. Subjects: `LwePir` (both flavors) at its conformance parameters
+(n = 64, kappa = 8), Sigma_lane over `MockPir` (compose) and over LWE (zoo, typed arm
+`LinearReduction<LwePir<Frodo>, LanePlacement<RibbonLanes<u128>>>`).
+
+| Test | What it does |
+|---|---|
+| `smoke_query_indistinguishable` | 2000 queries for each of two indices, in six rounds. Three statistics: byte-histogram chi-square (homogeneity), per-coordinate mean and variance z-tests (Bonferroni over coordinates), and a two-sample KS on the `u32` words. The advantage is the rejection rate on two indices minus the rate on two query sets of one index. The LWE queries must show no rejection and uniform bytes. |
+| `smoke_probe_distribution` | Compose, `PartiteReduction<MockPir, Interleave<ToyBff>>`: the probe positions of each of the `d` queries are uniform on the interior of the partition (a windowed adapter ramps over one segment at each end), and two disjoint key families give homogeneous histograms. |
+| `smoke_shape_independent` | Query count, every message length (encoded and payload) and the cells each answer run processes are equal for present and absent keys. The cell-access counts of `decode` are not observable, since a plain `&[u16]` cannot count reads. |
+| `smoke_no_secret_in_public` | No window of eight consecutive words of the client secret (or its negation) occurs in `Public` or `Query`; two queries for one key differ in every word. The secret is replayed from the client rng, which the test validates against a recording scheme. |
+| `smoke_wire_hardening` | 10 000 random mutations (byte flips, truncation, extension, extreme counts) per wire type: no panic, and a decoded value is never larger than its input (no count is trusted, so nothing is allocated beyond the input). A corrupt erased `Public` is `Err` at `DynPir::bind_public`. |
+
+**Negative controls.** The distinguisher is only believed if it flags known leaks with advantage
+above 0.99: `MockPir` (selector in the clear) and `LeakyLwe` (an LWE with zero secret and zero
+error, so `qu = Delta * u_row`). A bare `e = 0` is invisible to marginal statistics, because `A s`
+is uniform whatever the error; seeing it needs the public matrix and `rho > n`, which these tests
+do not attempt. The probe-uniformity test has its own control (one key asked 6000 times). The
+search for secrets has a planted-secret control.
+
+The compose hardening test also runs `cost` and `bounds` on every accepted mutated construction `Public`
+(MockPir plan arithmetic is checked, so these return `Err`, never panic).
