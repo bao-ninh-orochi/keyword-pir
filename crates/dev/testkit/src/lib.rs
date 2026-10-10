@@ -17,6 +17,7 @@ pub mod kv;
 mod macros;
 pub mod mock;
 pub mod rlwe;
+pub mod smoke;
 pub mod stats;
 pub mod toys;
 pub mod wrappers;
