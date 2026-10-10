@@ -753,3 +753,15 @@ documents reference it and do not redefine core types.
   compiler `refine` functions, `wholerows` requires `Windowed + UnitWindowed`, why-not also
   swaps the leaf under the same compilers, declare-macro hook `conformance: [macro as suite]`.
   Layer 4 (`matrix_agrees_with_erased_build`) lands with the catalogue (PR 10).
+- **D100 (L, 2026-10-11) — Catalogue and CLI rulings (PR 10).** (1) Plugin discovery for
+  `catalogue_lists_every_workspace_plugin` walks `crates/{pir,adapters}` and compose by
+  location (plugin manifests are owned by other crates, so no `[package.metadata]` key was
+  added) and skips directories whose name starts with `_` (the template crates). (2) `scf`
+  and `hashbins` are declared with a default only for the generated build test and registered
+  with the parameter required (D45, D49). (3) Adapters with both pick and sum decode
+  (`hashbins`, `mphf`) are wrapped by compilers on their sum side (no erased newtype carries
+  both); the wrapped result need not declare `PickDecode`. (4) `estimate` supports the plain
+  plan; `--sweep`, `--relative`, `--fit`, `--format tex` and the plan-only models exit 4 (F3).
+  `expansion`, `bench` and `reproduce` CLI launchers are not implemented (the bench binary and
+  `scripts/reproduce-paper.sh` are the entry points). Dev/mock recipes are not zoo members; the
+  INSECURE mock entries exist only under feature `mock` and are left out of the generated docs.
