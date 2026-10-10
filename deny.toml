@@ -1,0 +1,63 @@
+# cargo-deny — license and source policy for the keyword-pir workspace.
+#
+# The workspace is distributed under Apache-2.0 alone (see LICENSE / NOTICE).
+# That is only sound while every crate in the resolved dependency graph
+# carries a license permitting redistribution inside an Apache-2.0 work. The
+# point of this file is that the property is *checked*, not merely true
+# today: the `deny` CI job runs `cargo deny check` on every PR.
+#
+# Note the asymmetry — a dependency does not have to be Apache-2.0 or MIT. It
+# has to be *compatible*: permissive, imposing no reciprocal obligation on the
+# work it is linked into. Copyleft (GPL, AGPL, LGPL, MPL, SSPL) is what breaks
+# the property, and is absent from the allow-list below by design rather than
+# by omission. Adding such a crate fails CI; the fix is a different crate, not
+# a wider allow-list. MPL-2.0 is NOT allowed: that is why `ptr_hash` (MPL-2.0
+# dependency) was rejected for the MPHF adapter (docs/decisions.md D47).
+
+[licenses]
+# Permissive licenses only. Every entry has been checked to impose no term
+# Apache-2.0 redistribution cannot carry.
+allow = [
+    "Apache-2.0",
+    "MIT",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0", # unicode-ident — joined by AND, so mandatory, not electable
+    "Unlicense",
+    "CC0-1.0",
+    "BSL-1.0",     # kept for slack: permissive, no obligation on binary redistribution
+]
+
+# Several entries above cover licenses no current dependency resolves to; kept
+# so a routine dependency bump onto an equally permissive license does not
+# fail CI for no reason. Don't warn about the slack.
+unused-allowed-license = "allow"
+
+[[licenses.exceptions]]
+# getrandom's wasip2/uefi backends can pull in r-efi, which declares
+# `MIT OR Apache-2.0 OR LGPL-2.1-or-later`. The disjunction is ours to
+# resolve and we elect Apache-2.0; the LGPL branch is never taken. It would
+# reach the graph only through non-Linux, non-host target cfgs, never
+# through the ubuntu-latest CI build. Recorded here so the election is a
+# decision on the record, kept even if the lockfile never actually needs it.
+name = "r-efi"
+allow = ["Apache-2.0"]
+
+[sources]
+unknown-registry = "deny"
+unknown-git       = "deny"
+# No git dependencies anywhere in this workspace: every crate is either a
+# path crate under crates/ or resolved from crates.io, so there is no
+# allow-git list to maintain.
+
+[advisories]
+# Defaults: deny yanked crates and known-vulnerable versions (RUSTSEC
+# advisory DB); nothing overridden here yet.
+
+[bans]
+# A routine version bump on one side of a shared dependency shouldn't fail
+# CI before it is this workspace's turn to bump the other side; warn rather
+# than deny.
+multiple-versions = "warn"

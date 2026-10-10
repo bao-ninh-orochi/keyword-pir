@@ -1,0 +1,21 @@
+# Rust build artefacts
+/target
+
+# Benchmark and reproduction output (regenerate with scripts/reproduce-paper.sh
+# or the bench binary); never tracked.
+/results/
+
+# rustfmt backup files
+**/*.rs.bk
+
+# Editors / OS
+.DS_Store
+*.swp
+.idea/
+.vscode/
+
+# Local cargo config
+.cargo/config.toml
+
+# Reference papers
+*.pdf
