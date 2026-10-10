@@ -111,14 +111,28 @@ fn list_sh_is_evaluable_bash_with_the_counts_of_the_paper_run() {
     );
 }
 
+/// `report` and `drift` are wired: an empty results directory reports "not run" and exits 0; `--verify` of a
+/// table whose CSV is missing exits 4.
 #[test]
-fn report_and_drift_say_they_are_not_wired() {
-    for sub in ["report", "drift"] {
-        let o = bench(&[sub]);
-        let (_, err) = text(&o);
-        assert_eq!(o.status.code(), Some(1));
-        assert!(err.contains("not yet wired"), "{err}");
-    }
+fn report_and_drift_run_on_an_empty_results_directory() {
+    let dir = tempfile::tempdir().unwrap();
+    let r = dir.path().to_str().unwrap();
+    let o = bench(&["report", "--results-dir", r]);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o).1);
+    assert!(dir.path().join("report/summary.md").is_file());
+    let o = bench(&["drift", "--results-dir", r]);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o).1);
+    assert!(dir.path().join("report/drift.md").is_file());
+    let nowhere = dir.path().join("nowhere");
+    let o = bench(&[
+        "report",
+        "--results-dir",
+        r,
+        "--verify",
+        "--table2-from",
+        nowhere.to_str().unwrap(),
+    ]);
+    assert_eq!(o.status.code(), Some(4), "{}", text(&o).1);
 }
 
 /// At the paper scale the pins go into the recipe file by a patch that keeps every comment.
