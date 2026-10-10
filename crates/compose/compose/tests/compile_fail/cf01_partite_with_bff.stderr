@@ -1,0 +1,22 @@
+error[E0277]: `keyword_pir_testkit::toys::ToyBff` is not d-partite
+ --> tests/compile_fail/cf01_partite_with_bff.rs:6:52
+  |
+6 |     let _ = PartiteReduction::new(MockPir::new(8), ToyBff::default());
+  |             ---------------------                  ^^^^^^^^^^^^^^^^^ the trait `keyword_pir_core::adapter::Partite` is not implemented for `keyword_pir_testkit::toys::ToyBff`
+  |             |
+  |             required by a bound introduced by this call
+  |
+  = note: wrap a windowed adapter in `Interleave<_>`, or use a natively partite adapter such as `Scf`
+  = help: the following other types implement trait `keyword_pir_core::adapter::Partite`:
+            ClaimSlotAligned<A>
+            Interleave<A>
+            Lossy<A>
+            ToyCuckoo
+note: required by a bound in `keyword_pir_compose::PartiteReduction::<P, A>::new`
+ --> src/reduction/partite.rs
+  |
+  | impl<P: IndexPir, A: Adapter + Partite> PartiteReduction<P, A> {
+  |                                ^^^^^^^ required by this bound in `PartiteReduction::<P, A>::new`
+...
+  |     pub fn new(pir: P, adapter: A) -> Self {
+  |            --- required by a bound in this associated function

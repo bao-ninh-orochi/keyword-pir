@@ -1,0 +1,20 @@
+error[E0277]: `MockIndexOnly` is not a linear-answer PIR
+ --> tests/compile_fail/cf05_lane_with_index_only_pir.rs:6:34
+  |
+6 |     let _ = LinearReduction::new(MockIndexOnly::new(8), OneLane::new(ToyBff::default()));
+  |             -------------------- ^^^^^^^^^^^^^^^^^^^^^ the trait `keyword_pir_core::pir::LinearAnswerPir` is not implemented for `MockIndexOnly`
+  |             |
+  |             required by a bound introduced by this call
+  |
+  = note: Sigma_lane needs y = x . DB over all omega columns (Def. 7): use an LWE PIR (FrodoPir, SimplePir) or an erased `DynPir` built with `.linear()`
+  = help: the following other types implement trait `keyword_pir_core::pir::LinearAnswerPir`:
+            Counting<P>
+            MockPir
+note: required by a bound in `keyword_pir_compose::LinearReduction::<P, A>::new`
+ --> src/reduction/linear.rs
+  |
+  | impl<P: LinearAnswerPir, A: LinearAdapter> LinearReduction<P, A> {
+  |         ^^^^^^^^^^^^^^^ required by this bound in `LinearReduction::<P, A>::new`
+...
+  |     pub fn new(pir: P, adapter: A) -> Result<Self> {
+  |            --- required by a bound in this associated function

@@ -59,7 +59,7 @@ pub use cells::{
 pub use codec::PayloadCodec;
 pub use cost::{CostOrigin, CostReport, Drift, DriftClass, RelativeCost, Table2Row, Table3Row};
 pub use ctx::{BuildCtx, PhaseRecord, Stopwatch};
-pub use error::{Error, ErrorKind, Result};
+pub use error::{Error, ErrorKind, MISALIGNED_TEXT, Result};
 pub use keyword::{KeywordPir, KeywordPlan, KeywordSetup, Note, NoteLevel};
 pub use kv::{KvSource, VecKv};
 pub use pir::{AdditivePir, Alignment, IndexPir, LinearAnswerPir, PirSetup};

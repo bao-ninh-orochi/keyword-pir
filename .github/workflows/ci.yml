@@ -58,6 +58,8 @@ jobs:
         run: scripts/check-ported.sh
       - name: check-claims
         run: scripts/check-claims.sh
+      - name: check-census
+        run: scripts/check-census.sh
       - name: check-wording
         run: scripts/check-wording.sh
       - name: check-attribution (pull request)

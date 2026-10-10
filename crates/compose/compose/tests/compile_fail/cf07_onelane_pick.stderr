@@ -1,0 +1,25 @@
+error[E0277]: `keyword_pir_testkit::toys::ToyCuckoo` does not decode by a sum
+ --> tests/compile_fail/cf07_onelane_pick.rs:5:26
+  |
+5 |     let _ = OneLane::new(ToyCuckoo::default());
+  |             ------------ ^^^^^^^^^^^^^^^^^^^^ the trait `keyword_pir_core::adapter::SumDecode` is not implemented for `keyword_pir_testkit::toys::ToyCuckoo`
+  |             |
+  |             required by a bound introduced by this call
+  |
+  = note: pick decoders (Scf, Pla) cannot use OneLane or Sigma_hom; use WholeRows or Sigma_part
+  = help: the following other types implement trait `keyword_pir_core::adapter::SumDecode`:
+            ClaimSlotAligned<A>
+            FakeUnit<A>
+            Interleave<A>
+            Lossy<A>
+            Stack<A>
+            ToyBff
+            ToyRibbon
+note: required by a bound in `keyword_pir_compose::OneLane::<A>::new`
+ --> src/onelane.rs
+  |
+  | impl<A: SumDecode> OneLane<A> {
+  |         ^^^^^^^^^ required by this bound in `OneLane::<A>::new`
+  |     /// Wrap a sum-decoding adapter. `OneLane::new(pick_adapter)` does not compile.
+  |     pub fn new(inner: A) -> Self {
+  |            --- required by a bound in this associated function

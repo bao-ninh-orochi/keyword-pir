@@ -1,0 +1,21 @@
+error[E0277]: `MockIndexOnly` is not an additive PIR
+ --> tests/compile_fail/cf03_hom_with_opaque_pir.rs:6:39
+  |
+6 |     let _ = HomomorphicReduction::new(MockIndexOnly::new(8), Interleave::new(ToyBff::default()));
+  |             ------------------------- ^^^^^^^^^^^^^^^^^^^^^ the trait `keyword_pir_core::pir::AdditivePir` is not implemented for `MockIndexOnly`
+  |             |
+  |             required by a bound introduced by this call
+  |
+  = note: Sigma_hom needs Agg and Recover*: use an additive PIR (FrodoPir, SimplePir, Spiral, Respire), or switch to `PartiteReduction`
+  = help: the following other types implement trait `keyword_pir_core::pir::AdditivePir`:
+            Counting<P>
+            MockPir
+            ToyRlwe
+note: required by a bound in `keyword_pir_compose::HomomorphicReduction::<P, A>::new`
+ --> src/reduction/hom.rs
+  |
+  | impl<P: AdditivePir, A: Adapter + Partite + Mergeable> HomomorphicReduction<P, A> {
+  |         ^^^^^^^^^^^ required by this bound in `HomomorphicReduction::<P, A>::new`
+...
+  |     pub fn new(pir: P, adapter: A) -> Result<Self> {
+  |            --- required by a bound in this associated function

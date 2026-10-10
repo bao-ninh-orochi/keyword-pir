@@ -129,6 +129,9 @@ pub enum ErrorKind {
     Plugin,
 }
 
+/// The one text of the alignment error (design 06 section 4): shown by every layer, golden-tested in compose.
+pub const MISALIGNED_TEXT: &str = "Misaligned: the PIR returns several cells per answer record and Sigma_hom sums the d answers slot by slot, so the d probes of a key must share a slot. The adapter does not guarantee it (a key aligns with probability about L^-(d-1) for L cells per record). Use a one-record-per-answer PIR (frodo), or a slot-aligned adapter (hashedslots, deferred).";
+
 impl Error {
     /// The discriminant of this error.
     pub fn kind(&self) -> ErrorKind {
@@ -199,7 +202,12 @@ impl fmt::Display for Error {
             }
             Error::Unsupported { capability } => write!(f, "unsupported capability: {capability}"),
             Error::Misaligned { slots } => {
-                write!(f, "probes fall in different merge slots {slots:?}")
+                f.write_str(MISALIGNED_TEXT)?;
+                if slots.is_empty() {
+                    Ok(())
+                } else {
+                    write!(f, " [probe slots: {slots:?}]")
+                }
             }
             Error::SecretReuse { what } => write!(f, "secret reuse: {what}"),
             Error::Exhausted { what } => write!(f, "exhausted: {what}"),
@@ -243,6 +251,16 @@ mod tests {
             }
             .to_string()
             .contains("3 attempts")
+        );
+        assert!(
+            Error::Misaligned { slots: vec![] }
+                .to_string()
+                .starts_with("Misaligned: the PIR returns several cells")
+        );
+        assert!(
+            Error::Misaligned { slots: vec![1, 2] }
+                .to_string()
+                .ends_with("[probe slots: [1, 2]]")
         );
         let e = Error::plugin("lwe", std::fmt::Error);
         assert!(StdError::source(&e).is_some());
