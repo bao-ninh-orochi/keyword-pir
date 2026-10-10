@@ -3,8 +3,7 @@
 //!
 //! Placement and rho fitting are generic over the lane structure, so the plain Ribbon adapter (policy
 //! [`PlacementPolicy::Single`]) and compose's `LanePlacement<S>` both use them without depending on each other.
-//! The prototype's minimal placer (inline in `kp-compilers::lane`) is replaced by this module; the real
-//! `lanepir-ribbon` `placement.rs` / `fit.rs` port fills in the exact statistics.
+//! This module is the port of `lanepir-ribbon`'s `placement.rs` and `fit.rs` (D61, D80).
 mod fit;
 mod placer;
 mod structure;

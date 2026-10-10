@@ -1,28 +1,53 @@
+// PORTED-FROM: LanePIR crates/lanepir-ribbon/src/placement.rs @ 13b6a5a4cc3f17970893baf998638be9bd0509ad (Apache-2.0)
+// Changed: generic over `LaneStructure` instead of `Band<W>`/`Lane<W>`; the offer takes `(s, item, id, public_lane)` and no `shape` check (D80, prep S2 8.5); `Policy` becomes `PlacementPolicy` with `AnyLane{eta, l0}`, a separate `Single` variant and `RhoPolicy`; the placer keeps the accepted ids itself (lanes hold no key list or statistics, D80 (4)); `RibbonError` variants map to core `Error` (`LaneLimit` to `TooLarge`, public lane to `IndexOutOfRange`); `Placement` has no per-lane statistics; statistics, window semantics and offer outcomes are unchanged.
+
+//! The multi-lane [`Placer`] and its policies (`04` section 8, D61).
+//!
+//! A placement policy decides, key by key, which lane an item is offered to and in what order.
+//! `AnyLane` is the paper's Construction 2: newest first over the `eta` newest lane positions
+//! (a full lane inside that window is skipped without a test), opening a new lane when none
+//! accepts. `FirstFit`, `HashLane` and `Single` are the comparison arms.
+//!
+//! Design notes carried over from the source:
+//!
+//! - **Placement sees an item only.** [`Placer::offer`] takes an `&S::Item` and an id; there is
+//!   no parameter for a fingerprint or a payload, so "placement never reads a fingerprint"
+//!   (proof of Prop. 4, claim 1) is a signature fact.
+//! - **A full lane is skipped without a test.** Every loop checks `is_full` before `try_insert`;
+//!   a full lane only adds to `full_skips`, never to `walks`. This is the "at most `eta` tests per
+//!   key" half of the any-lane bound.
+//! - **`tests_total` is the paper's "lanes tested per key".** `walks` counts lanes actually tried;
+//!   `tests_total` adds the one unconditional insert into a freshly opened lane, matching the
+//!   original placement simulation. `tests_hist` grows on demand.
+//! - **Opening a lane cannot fail.** A fresh lane is empty, so its first offer is accepted; if it
+//!   is not, that is a bug in the structure and is reported as [`Error::Invariant`].
 use super::structure::{Insertion, LaneStructure};
 use crate::error::{Error, Result};
 
 /// Which lane a key goes to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlacementPolicy {
-    /// The server picks: offer the key to the `eta` newest non-full lanes, newest first; open a lane if none
-    /// accepts; start with `l0` empty lanes. Decode tests every lane.
+    /// The server picks: offer the key to the `eta` newest lane positions, newest first, skipping
+    /// full lanes inside that window; open a lane if none accepts; start with `l0` empty lanes.
+    /// Decode tests every lane (D80 (1)).
     AnyLane {
-        /// Test depth.
+        /// Test depth: the window of newest lanes.
         eta: u32,
         /// Initial lanes.
         l0: u32,
     },
-    /// The lane is a public hash of the key: one attempt at `lane_hash % lanes`.
+    /// The lane is a public hash of the key: one attempt at the lane `lane_hash` named.
     HashLane {
         /// Number of lanes.
         lanes: u32,
     },
-    /// Ascending over the lanes; `cap = Some(l)` pre-opens exactly `l` lanes (a rejected key is unplaced).
+    /// Ascending over the lanes; `cap = Some(l)` pre-opens exactly `l` lanes (a rejected key is
+    /// unplaced), `None` opens lanes on demand.
     FirstFit {
         /// Lane cap, or `None` to open lanes on demand.
         cap: Option<u32>,
     },
-    /// Plain Ribbon: `FirstFit { cap: Some(1) }`.
+    /// Plain Ribbon: one lane, tried on every offer. Behaves like `FirstFit { cap: Some(1) }`.
     Single,
 }
 
@@ -54,18 +79,18 @@ pub enum Offer {
     Placed {
         /// The lane.
         lane: u32,
-        /// Lanes tested for this key.
+        /// Existing lanes tested for this key (excludes the insert into a freshly opened lane).
         walks: u32,
-        /// Full lanes skipped.
+        /// Full lanes skipped without a test.
         skips: u32,
         /// True if the key opened a new lane.
         opened: bool,
     },
-    /// No lane accepted the key (capped policies only).
+    /// No lane accepted the key (capped policies and `HashLane` only).
     Unplaced {
-        /// Lanes tested.
+        /// Existing lanes tested.
         walks: u32,
-        /// Full lanes skipped.
+        /// Full lanes skipped without a test.
         skips: u32,
     },
 }
@@ -79,17 +104,17 @@ pub struct PlacementStats {
     pub placed: u64,
     /// Keys unplaced.
     pub unplaced: u64,
-    /// Lane tests (insert attempts) in total.
+    /// Lane tests (insert attempts against existing lanes) in total.
     pub walks: u64,
-    /// Full lanes skipped.
+    /// Full lanes skipped without a test.
     pub full_skips: u64,
-    /// Lanes opened after construction.
+    /// Lanes opened after construction (pre-opened lanes are not counted).
     pub lanes_opened: u64,
-    /// Total tests (equals `walks`; kept for the ported report columns).
+    /// `sum over keys of (walks + opened)`: the "Tests" column of the paper's placement table.
     pub tests_total: u64,
-    /// `tests_hist[t]` = keys that needed `t` tests (last bucket collects the tail).
+    /// `tests_hist[t]` = keys that needed `t` tests (`walks + opened`); grown on demand.
     pub tests_hist: Vec<u64>,
-    /// Most lane tests for one key.
+    /// Most lane tests (`walks`) for one key.
     pub max_walks_per_key: u32,
     /// Elimination steps of accepted insertions.
     pub accepted_steps: u64,
@@ -112,10 +137,8 @@ pub struct Placement {
     pub stats: PlacementStats,
 }
 
-const HIST_BUCKETS: usize = 16;
-
-/// Places items into lanes. Placement sees an `Item` only: "placement is independent of fingerprints" is a
-/// signature fact (proof of Prop. 4).
+/// Places items into lanes. Placement sees an `Item` only: "placement is independent of
+/// fingerprints" is a signature fact (proof of Prop. 4).
 pub struct Placer<S: LaneStructure> {
     policy: PlacementPolicy,
     rho: u32,
@@ -125,10 +148,21 @@ pub struct Placer<S: LaneStructure> {
     stats: PlacementStats,
 }
 
+fn lane_index(i: usize) -> Result<u32> {
+    u32::try_from(i).map_err(|_| Error::invariant("lane index exceeds u32"))
+}
+
 impl<S: LaneStructure> Placer<S> {
-    /// Pre-opens the lanes the policy calls for (`l0`, `lanes`, `cap`, or 1 for `Single`). Errors if they exceed
-    /// `max_lanes` or `rho < s.min_rows()`.
+    /// Pre-opens the lanes the policy calls for (`l0`, `lanes`, `cap`, or 1 for `Single`).
+    ///
+    /// # Errors
+    /// - [`Error::InvalidParams`] if `rho` is zero or below `s.min_rows()`, if `AnyLane` has
+    ///   `eta == 0`, `HashLane` has no lanes or `FirstFit` has `cap = Some(0)`.
+    /// - [`Error::TooLarge`] if the pre-opened lanes exceed `max_lanes`.
     pub fn new(s: &S, policy: PlacementPolicy, rho: u32, max_lanes: u32) -> Result<Self> {
+        if rho == 0 {
+            return Err(Error::invalid("rho must be positive"));
+        }
         if rho < s.min_rows() {
             return Err(Error::invalid(
                 "rho is below the structure's minimum number of rows",
@@ -165,29 +199,25 @@ impl<S: LaneStructure> Placer<S> {
             .map(|_| s.new_lane(rho))
             .collect::<Result<Vec<_>>>()?;
         let ids = vec![Vec::new(); lanes.len()];
-        let stats = PlacementStats {
-            tests_hist: vec![0; HIST_BUCKETS],
-            ..PlacementStats::default()
-        };
         Ok(Placer {
             policy,
             rho,
             max_lanes,
             lanes,
             ids,
-            stats,
+            stats: PlacementStats::default(),
         })
     }
 
-    fn try_lane(&mut self, s: &S, lane: usize, item: &S::Item, id: u32) -> bool {
-        self.stats.walks += 1;
-        self.stats.tests_total += 1;
-        let ins = s.try_insert(&mut self.lanes[lane], item, id);
-        match ins {
+    /// Calls `try_insert` on lane `idx` and folds the step count into the statistics. Every
+    /// candidate-lane attempt of every policy goes through here, so the accounting cannot drift
+    /// between policies.
+    fn try_lane(&mut self, s: &S, idx: usize, item: &S::Item, id: u32) -> bool {
+        match s.try_insert(&mut self.lanes[idx], item, id) {
             Insertion::Accepted { steps } => {
                 self.stats.accepted_steps += steps;
                 self.stats.max_accepted_walk = self.stats.max_accepted_walk.max(steps);
-                self.ids[lane].push(id);
+                self.ids[idx].push(id);
                 true
             }
             Insertion::Rejected { steps } => {
@@ -198,135 +228,180 @@ impl<S: LaneStructure> Placer<S> {
         }
     }
 
-    fn open(&mut self, s: &S, item: &S::Item, id: u32) -> Result<u32> {
-        let next = u32::try_from(self.lanes.len())
-            .map_err(|_| Error::invariant("lane count exceeds u32"))?;
+    /// Opens a lane and inserts unconditionally; returns its index.
+    fn open_and_insert(&mut self, s: &S, item: &S::Item, id: u32) -> Result<u32> {
+        let next = lane_index(self.lanes.len())?;
         if next >= self.max_lanes {
-            return Err(Error::Build {
-                what: "lane limit reached",
-                attempts: 0,
+            return Err(Error::TooLarge {
+                what: "lanes",
+                words: u64::from(next) + 1,
+                max: u64::from(self.max_lanes),
             });
         }
         self.lanes.push(s.new_lane(self.rho)?);
         self.ids.push(Vec::new());
-        self.stats.lanes_opened += 1;
-        let last = self.lanes.len() - 1;
-        if !self.try_lane(s, last, item, id) {
-            return Err(Error::invariant("a fresh lane rejected an item"));
+        if !self.try_lane(s, self.lanes.len() - 1, item, id) {
+            return Err(Error::invariant(
+                "a freshly opened, empty lane rejected an item",
+            ));
         }
+        self.stats.lanes_opened += 1;
         Ok(next)
     }
 
-    fn record(&mut self, offer: Offer, tests: u32) {
+    fn record_offer(&mut self, offer: &Offer) {
         self.stats.keys += 1;
-        match offer {
-            Offer::Placed { .. } => self.stats.placed += 1,
-            Offer::Unplaced { .. } => self.stats.unplaced += 1,
-        }
-        self.stats.max_walks_per_key = self.stats.max_walks_per_key.max(tests);
-        let bucket = (tests as usize).min(HIST_BUCKETS - 1);
-        self.stats.tests_hist[bucket] += 1;
-    }
-
-    /// Offer item `id`; `public_lane` is `s.lane_hash(..)` and is read by `HashLane` only.
-    ///
-    /// - `AnyLane`: the `eta` newest non-full lanes, newest first, else open a lane (a fresh lane always accepts,
-    ///   else [`Error::Invariant`]).
-    /// - `FirstFit { cap }`: ascending over the non-full lanes; `cap = None` opens a lane when none accepts, a cap
-    ///   leaves the key unplaced.
-    /// - `HashLane`: one attempt at `public_lane % lanes`.
-    pub fn offer(&mut self, s: &S, item: &S::Item, id: u32, public_lane: u32) -> Result<Offer> {
-        let (mut walks, mut skips) = (0u32, 0u32);
-        let offer = match self.policy {
-            PlacementPolicy::AnyLane { eta, .. } => {
-                let mut found = None;
-                for lane in (0..self.lanes.len()).rev() {
-                    if walks >= eta {
-                        break;
-                    }
-                    if s.is_full(&self.lanes[lane]) {
-                        skips += 1;
-                        continue;
-                    }
-                    walks += 1;
-                    if self.try_lane(s, lane, item, id) {
-                        found = Some(lane);
-                        break;
-                    }
-                }
-                self.stats.full_skips += u64::from(skips);
-                match found {
-                    Some(l) => Offer::Placed {
-                        lane: u32::try_from(l)
-                            .map_err(|_| Error::invariant("lane index exceeds u32"))?,
-                        walks,
-                        skips,
-                        opened: false,
-                    },
-                    None => {
-                        let lane = self.open(s, item, id)?;
-                        walks += 1;
-                        Offer::Placed {
-                            lane,
-                            walks,
-                            skips,
-                            opened: true,
-                        }
-                    }
-                }
+        let (walks, skips, opened) = match *offer {
+            Offer::Placed {
+                walks,
+                skips,
+                opened,
+                ..
+            } => {
+                self.stats.placed += 1;
+                (walks, skips, opened)
             }
-            PlacementPolicy::HashLane { lanes } => {
-                let lane = (public_lane % lanes) as usize;
-                walks = 1;
-                if self.try_lane(s, lane, item, id) {
-                    Offer::Placed {
-                        lane: public_lane % lanes,
-                        walks,
-                        skips,
-                        opened: false,
-                    }
-                } else {
-                    Offer::Unplaced { walks, skips }
-                }
-            }
-            PlacementPolicy::FirstFit { .. } | PlacementPolicy::Single => {
-                let mut found = None;
-                for lane in 0..self.lanes.len() {
-                    if s.is_full(&self.lanes[lane]) {
-                        skips += 1;
-                        continue;
-                    }
-                    walks += 1;
-                    if self.try_lane(s, lane, item, id) {
-                        found = Some(lane);
-                        break;
-                    }
-                }
-                self.stats.full_skips += u64::from(skips);
-                match (found, self.policy) {
-                    (Some(l), _) => Offer::Placed {
-                        lane: u32::try_from(l)
-                            .map_err(|_| Error::invariant("lane index exceeds u32"))?,
-                        walks,
-                        skips,
-                        opened: false,
-                    },
-                    (None, PlacementPolicy::FirstFit { cap: None }) => {
-                        let lane = self.open(s, item, id)?;
-                        walks += 1;
-                        Offer::Placed {
-                            lane,
-                            walks,
-                            skips,
-                            opened: true,
-                        }
-                    }
-                    (None, _) => Offer::Unplaced { walks, skips },
-                }
+            Offer::Unplaced { walks, skips } => {
+                self.stats.unplaced += 1;
+                (walks, skips, false)
             }
         };
-        self.record(offer, walks);
+        self.stats.walks += u64::from(walks);
+        self.stats.full_skips += u64::from(skips);
+        let tests_k = walks + u32::from(opened);
+        self.stats.tests_total += u64::from(tests_k);
+        let idx = usize::try_from(tests_k).unwrap_or(usize::MAX - 1);
+        if idx >= self.stats.tests_hist.len() {
+            self.stats.tests_hist.resize(idx + 1, 0);
+        }
+        self.stats.tests_hist[idx] += 1;
+        self.stats.max_walks_per_key = self.stats.max_walks_per_key.max(walks);
+    }
+
+    /// Newest first over the `eta` newest lane positions; a full lane in the window is skipped
+    /// without a test; open a lane when none accepts.
+    fn offer_any_lane(&mut self, s: &S, item: &S::Item, id: u32, eta: u32) -> Result<Offer> {
+        let l = self.lanes.len();
+        let lo = l.saturating_sub(usize::try_from(eta).unwrap_or(usize::MAX));
+        let (mut walks, mut skips) = (0u32, 0u32);
+        for j in (lo..l).rev() {
+            if s.is_full(&self.lanes[j]) {
+                skips += 1;
+                continue;
+            }
+            walks += 1;
+            if self.try_lane(s, j, item, id) {
+                return Ok(Offer::Placed {
+                    lane: lane_index(j)?,
+                    walks,
+                    skips,
+                    opened: false,
+                });
+            }
+        }
+        let lane = self.open_and_insert(s, item, id)?;
+        Ok(Offer::Placed {
+            lane,
+            walks,
+            skips,
+            opened: true,
+        })
+    }
+
+    /// Ascending first fit; a capped policy reports `Unplaced`, an uncapped one opens a lane.
+    fn offer_first_fit(&mut self, s: &S, item: &S::Item, id: u32, capped: bool) -> Result<Offer> {
+        let (mut walks, mut skips) = (0u32, 0u32);
+        for j in 0..self.lanes.len() {
+            if s.is_full(&self.lanes[j]) {
+                skips += 1;
+                continue;
+            }
+            walks += 1;
+            if self.try_lane(s, j, item, id) {
+                return Ok(Offer::Placed {
+                    lane: lane_index(j)?,
+                    walks,
+                    skips,
+                    opened: false,
+                });
+            }
+        }
+        if capped {
+            Ok(Offer::Unplaced { walks, skips })
+        } else {
+            let lane = self.open_and_insert(s, item, id)?;
+            Ok(Offer::Placed {
+                lane,
+                walks,
+                skips,
+                opened: true,
+            })
+        }
+    }
+
+    /// Exactly one attempt at `public_lane`; no retry, no bump.
+    fn offer_hash_lane(
+        &mut self,
+        s: &S,
+        item: &S::Item,
+        id: u32,
+        public_lane: u32,
+        lanes: u32,
+    ) -> Result<Offer> {
+        if public_lane >= lanes {
+            return Err(Error::IndexOutOfRange {
+                what: "public lane",
+                index: u64::from(public_lane),
+                bound: u64::from(lanes),
+            });
+        }
+        let j = usize::try_from(public_lane).map_err(|_| Error::invariant("lane index"))?;
+        if s.is_full(&self.lanes[j]) {
+            return Ok(Offer::Unplaced { walks: 0, skips: 1 });
+        }
+        if self.try_lane(s, j, item, id) {
+            Ok(Offer::Placed {
+                lane: public_lane,
+                walks: 1,
+                skips: 0,
+                opened: false,
+            })
+        } else {
+            Ok(Offer::Unplaced { walks: 1, skips: 0 })
+        }
+    }
+
+    /// Offer item `id`; `public_lane` is `s.lane_hash(..)` and is read by `HashLane` only (any
+    /// value is accepted by the other policies).
+    ///
+    /// - `AnyLane`: the `eta` newest lane positions, newest first, skipping full lanes; else open
+    ///   a lane (a fresh lane always accepts, else [`Error::Invariant`]). Never unplaced.
+    /// - `FirstFit { cap }`: ascending over the non-full lanes; `cap = None` opens a lane when
+    ///   none accepts, a cap leaves the key unplaced.
+    /// - `HashLane`: one attempt at `public_lane`.
+    /// - `Single`: as `FirstFit { cap: Some(1) }`: the one lane is retried on every offer.
+    ///
+    /// # Errors
+    /// [`Error::IndexOutOfRange`] (`HashLane`, `public_lane >= lanes`), [`Error::TooLarge`] if the
+    /// key would open a lane beyond `max_lanes`, [`Error::Invariant`] if a fresh lane rejects.
+    pub fn offer(&mut self, s: &S, item: &S::Item, id: u32, public_lane: u32) -> Result<Offer> {
+        let offer = match self.policy {
+            PlacementPolicy::AnyLane { eta, .. } => self.offer_any_lane(s, item, id, eta)?,
+            PlacementPolicy::FirstFit { cap } => {
+                self.offer_first_fit(s, item, id, cap.is_some())?
+            }
+            PlacementPolicy::Single => self.offer_first_fit(s, item, id, true)?,
+            PlacementPolicy::HashLane { lanes } => {
+                self.offer_hash_lane(s, item, id, public_lane, lanes)?
+            }
+        };
+        self.record_offer(&offer);
         Ok(offer)
+    }
+
+    /// The lanes open now.
+    pub fn lanes(&self) -> &[S::Lane] {
+        &self.lanes
     }
 
     /// Lanes open now.
@@ -339,7 +414,18 @@ impl<S: LaneStructure> Placer<S> {
         &self.stats
     }
 
-    /// Finish: ids per lane in acceptance order, plus statistics.
+    /// This placer's rows per lane.
+    pub fn rho(&self) -> u32 {
+        self.rho
+    }
+
+    /// This placer's policy.
+    pub fn policy(&self) -> PlacementPolicy {
+        self.policy
+    }
+
+    /// Finish: ids per lane in acceptance order, plus statistics. The lanes (pivot tables) are
+    /// dropped.
     pub fn finish(self) -> Placement {
         Placement {
             rho: self.rho,
