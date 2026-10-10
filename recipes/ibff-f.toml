@@ -1,0 +1,38 @@
+# Interleaved BFF (Sigma_part) on the tall (FrodoPIR) shape.
+# Paper: Table II row 'ibff-F, Sigma_part' (71.1 ms, query 4 522 kB, answer 2.82 kB, hint 4.42 MB) at 256 B, d=3.
+# Eight settings as for kpir-kvs; 1 kB text: 194.1 ms (S). IDs: T2-F-PART-*.
+schema = "keyword-pir/recipe/v1"
+[recipe]
+id = "ibff-f"
+title = "Interleaved BFF on FrodoPIR"
+construction = "partite"
+tables = ["II"]
+paper = "Table II, Sigma_part"
+tags = ["paper", "table2", "tall"]
+[pir]
+id = "frodo"
+kappa = 9
+n = 1566
+shape = "auto"
+[adapter]
+expr = "interleave(bff{arity=${arity},f=64})"
+[store]
+m = 1_000_000
+workload = "synthetic"
+[variants]
+value_bytes = [256, 1024]
+arity = [3, 4]
+[seeds]
+master = "label:keyword-pir/ibff-f"
+[profile]
+name = "reference"
+[checks]
+present = 16
+absent = 16
+delta_target = "none"
+# Pins stay EMPTY until the author's first run (`keyword-pir-bench pins --write`, D74).
+# Candidate pin keys: rho, lanes, n_cells, expansion.
+[expect."256,d3"]
+[expect."256,d4"]
+[expect."1024,d3"]
+[expect."1024,d4"]

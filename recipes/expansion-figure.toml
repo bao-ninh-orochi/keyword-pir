@@ -1,0 +1,32 @@
+# Sweep (kind = "sweep", 07 sec 4.2): expansion figure of the paper (Fig. expansion, Sec. VI-D).
+# Placement only, untimed, no PIR. Mirrors `keyword-pir-bench expand` / LanePIR `placement --study lanes`.
+# NOTE: the sweep sub-schema is NOT specified in 07/09; the [sweep] table below is a PROPOSAL.
+# Lanes follow 09 sec 7 and the existing e2_expansion.csv (1,2,4,8,16,33,66,128); 07 sec 4.2 says {1,2,4,..,128} (no 33, 66).
+schema = "keyword-pir/recipe/v1"
+[recipe]
+id = "expansion-figure"
+title = "Expansion of any-lane vs hashed-lane Ribbon against the number of lanes"
+kind = "sweep"
+tables = ["fig-expansion"]
+paper = "Fig. expansion, Sec. VI-D; IDs EXP-*, ONE-RIBBON, ANY-RANGE, HASH-RANGE, HASH-128"
+tags = ["paper", "sweep"]
+[adapter]
+expr = "ribbon{beta=128,f=64}"        # leaf; policies are the sweep axis
+[store]
+m = 1_000_000
+workload = "synthetic"
+[sweep]
+driver = "expand"
+lanes = [1, 2, 4, 8, 16, 33, 66, 128]
+policies = ["anylane", "hashlane", "single"]   # vid 1, 2, 0 in e2_expansion.csv
+eta = 4
+single_lanes = [1]                              # D70: `single` runs only at L = 1
+seeds = [1, 2, 3, 4, 5]
+output = "e2_expansion.csv"
+columns = ["vid", "variant", "lanes", "seeds", "e_min", "e_mean", "e_max", "err_plus", "err_minus"]
+gate_band = 0.005                               # D70: new e_mean in [old e_min - 0.005, old e_max + 0.005]
+jobs = 8
+[seeds]
+master = "label:keyword-pir/expansion-figure"
+[checks]
+delta_target = "none"

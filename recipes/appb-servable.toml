@@ -1,0 +1,27 @@
+# Sweep: Appendix B count (App. B, "Three layouts"): keys whose 3 BFF probes share one lane when the BFF array is laid out
+# row-major (lane of cell i = i mod L) at L = 69. Paper: expected about 210 per million, observed 178-219 on three seeds.
+# ID APPB-COUNT. D70 / 09 sec 7 (`appb --m 1000000 --lanes 69 --seeds 1..3`). Placement-free, no PIR, untimed.
+# NOTE: the [sweep] table is a PROPOSAL; 07/09 do not specify the sweep sub-schema.
+schema = "keyword-pir/recipe/v1"
+[recipe]
+id = "appb-servable"
+title = "Keys servable by a row-major BFF layout (App. B count)"
+kind = "sweep"
+tables = []
+paper = "App. B (layouts); ID APPB-COUNT"
+tags = ["paper", "sweep"]
+[adapter]
+expr = "bff{arity=3,f=64}"
+[store]
+m = 1_000_000
+workload = "synthetic"
+[sweep]
+driver = "appb"
+lanes = [69]
+seeds = [1, 2, 3]
+layout = "row-major"
+count = "probes_share_a_lane"
+[seeds]
+master = "label:keyword-pir/appb-servable"
+[checks]
+delta_target = "none"

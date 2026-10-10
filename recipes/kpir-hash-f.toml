@@ -1,0 +1,35 @@
+# Hao et al. hash-to-bins keyword PIR: one probe, bins padded to the maximum load.
+# Paper: Table I row 'hash to bins' (1 query on N cells, e 1.142-1.873, one hash). Not in Tables II/III.
+# PLACEHOLDER: mean_load = 256 is a guess; calibrating to Hao's 1.142-1.873 needs the author's table (D49, open). The 'tables' field cannot name Table I (see s9-recipes-zoo.md).
+schema = "keyword-pir/recipe/v1"
+[recipe]
+id = "kpir-hash-f"
+title = "KPIR^hash on FrodoPIR"
+construction = "generic"
+tables = []
+paper = "Table I (cost table); F1"
+tags = ["f1", "table1", "tall"]
+[pir]
+id = "frodo"
+kappa = 9
+n = 1566
+shape = "auto"
+[adapter]
+expr = "hashbins{mean_load=256,f=64}"
+[store]
+m = 1_000_000
+workload = "synthetic"
+[variants]
+value_bytes = [256, 1024]
+[seeds]
+master = "label:keyword-pir/kpir-hash-f"
+[profile]
+name = "reference"
+[checks]
+present = 16
+absent = 16
+delta_target = "none"
+# Pins stay EMPTY until the author's first run (`keyword-pir-bench pins --write`, D74).
+# Candidate pin keys: n_bins, b_max, expansion.
+[expect."256"]
+[expect."1024"]

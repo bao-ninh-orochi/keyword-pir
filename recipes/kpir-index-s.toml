@@ -1,0 +1,38 @@
+# Linear reduction, whole rows (slack=1 default, D46), PLA window d=2*eps+3=11.
+# Paper: Table III 'KPIR-index': query 61.3 kB, answer 72.4 kB, hint 92.3 MB, map 311 kB, e 1.180, 49.9 ms (256 B), 253.9 ms (1 kB; p=2^8, kappa 8, e 1.381, W 918 vs 1032).
+# IDs: T3-KPI-S-*. 1 kB variant overrides pir.kappa = 8 (D46). Drift pair KPI-S.
+schema = "keyword-pir/recipe/v1"
+[recipe]
+id = "kpir-index-s"
+title = "KPIR-index on SimplePIR"
+construction = "linear"
+tables = ["III"]
+paper = "Table III, KPIR-index"
+tags = ["paper", "table3", "square"]
+[pir]
+id = "simple"
+kappa = 9
+n = 1275
+shape = "auto"
+[adapter]
+expr = "wholerows{shape=kpir}(pla{eps=4,f=64})"
+[store]
+m = 1_000_000
+workload = "synthetic"
+[variants]
+value_bytes = [256, 1024]
+[[variants.override]]
+when = { value_bytes = 1024 }
+set = { "pir.kappa" = 8 }
+[seeds]
+master = "label:keyword-pir/kpir-index-s"
+[profile]
+name = "reference"
+[checks]
+present = 16
+absent = 16
+delta_target = "none"
+# Pins stay EMPTY until the author's first run (`keyword-pir-bench pins --write`, D74).
+# Candidate pin keys: rho, lanes, stride, map_bytes, expansion.
+[expect."256"]
+[expect."1024"]

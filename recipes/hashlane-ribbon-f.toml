@@ -1,0 +1,34 @@
+# Hashed-lane comparison arm of the expansion figure: a hash fixes the lane of each key (SparsePIR-like).
+# lanes = 4 matches lanepir-f at 256 B (66 square, 4 tall); the expansion figure itself comes from the `expansion-figure` sweep over L in 1..128.
+# Paper: Fig. expansion grey series (1.03-1.05); IDs EXP-HASH-L*, HASH-RANGE, HASH-128. 256 B only.
+schema = "keyword-pir/recipe/v1"
+[recipe]
+id = "hashlane-ribbon-f"
+title = "Hashed-lane Ribbon on FrodoPIR"
+construction = "linear"
+tables = ["fig-expansion"]
+paper = "Fig. expansion (hashed lane), App. B"
+tags = ["paper", "expansion", "tall"]
+[pir]
+id = "frodo"
+kappa = 9
+n = 1566
+shape = "auto"
+[adapter]
+expr = "hashlane{lanes=4}(ribbon{beta=128,f=64})"
+[store]
+m = 1_000_000
+workload = "synthetic"
+[variants]
+value_bytes = [256]
+[seeds]
+master = "label:keyword-pir/hashlane-ribbon-f"
+[profile]
+name = "reference"
+[checks]
+present = 16
+absent = 16
+delta_target = "none"
+# Pins stay EMPTY until the author's first run (`keyword-pir-bench pins --write`, D74).
+# Candidate pin keys: rho, lanes, expansion.
+[expect."256"]
