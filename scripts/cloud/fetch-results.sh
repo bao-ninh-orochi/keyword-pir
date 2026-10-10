@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# fetch-results.sh -- copy a results directory back from a paper VM to the
+# author's laptop with `gcloud compute scp --recurse`. It only reads from the
+# VM; it never creates, starts, stops or deletes an instance, and it refuses
+# the project VM `risepir-c3d` (and any name or project containing "c3d").
+#
+# Runs on the laptop, never on the VM.
+#
+# Usage:
+#   scripts/cloud/fetch-results.sh <instance> [zone] [--project P]
+#                                  [--remote-dir DIR] [--local-dir DIR]
+#
+#   <instance>         The VM name, for example kwpir-a.
+#   [zone]             Default us-central1-c.
+#   --project P        Default risepir-poc.
+#   --remote-dir DIR   Default ~/keyword-pir/results/ (the VM's results tree).
+#   --local-dir DIR    Default results/<instance>/ (under the repository).
+#
+# The report command of REPRODUCIBILITY.md reads results/run-A and
+# results/run-B: either run reproduce-paper.sh with --results-dir results/run-A
+# on the VM, or point --table2-from / --table3-from at the run directory inside
+# results/<instance>/.
+#
+# Example:
+#   scripts/cloud/fetch-results.sh kwpir-a us-central1-c
+#   scripts/cloud/fetch-results.sh kwpir-b us-central1-c --local-dir results/vm-b
+
+set -euo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=scripts/lib.sh
+source "$SCRIPT_DIR/../lib.sh"
+
+if [[ "${1:-}" == -h || "${1:-}" == --help ]]; then usage; exit 0; fi
+
+[ $# -ge 1 ] || die "usage: fetch-results.sh <instance> [zone] [--project P] [--remote-dir DIR] [--local-dir DIR] (see --help)"
+INSTANCE="$1"
+shift
+ZONE="us-central1-c"
+if [ $# -ge 1 ] && [[ "$1" != --* ]]; then
+  ZONE="$1"
+  shift
+fi
+
+PROJECT="risepir-poc"
+# shellcheck disable=SC2088  # a remote-side path: the tilde is for the VM's shell
+REMOTE_DIR="~/keyword-pir/results/"
+LOCAL_DIR=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --project) PROJECT="${2:-}"; shift 2 ;;
+    --remote-dir) REMOTE_DIR="${2:-}"; shift 2 ;;
+    --local-dir) LOCAL_DIR="${2:-}"; shift 2 ;;
+    *) die "unknown flag: $1 (see --help)" ;;
+  esac
+done
+[ -n "$LOCAL_DIR" ] || LOCAL_DIR="results/$INSTANCE/"
+
+case "$INSTANCE$PROJECT" in
+  *c3d*) die "refusing: '$INSTANCE' / '$PROJECT' names risepir-c3d, which this repository never touches" ;;
+esac
+command -v gcloud >/dev/null 2>&1 || die "gcloud is not on PATH (this script runs on the author's laptop)"
+
+mkdir -p "$LOCAL_DIR"
+log "gcloud compute scp --recurse $INSTANCE:$REMOTE_DIR -> $LOCAL_DIR (project $PROJECT, zone $ZONE)"
+gcloud compute scp --recurse --project "$PROJECT" --zone "$ZONE" \
+  "$INSTANCE:$REMOTE_DIR" "$LOCAL_DIR"
+ok "fetched into $LOCAL_DIR"
