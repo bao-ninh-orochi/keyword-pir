@@ -75,6 +75,24 @@ pub struct ShapeProbe {
     pub map_bytes: u64,
     /// Expansion `e = N / m`.
     pub expansion: f64,
+    /// SHA-256 of the encoded relaxed database (`sha256:<hex>`, D83): a pure function of the configuration, the
+    /// store and the seed, so equal across trials and machines.
+    pub db_digest: [u8; 32],
+}
+
+/// SHA-256 over the cell arrays of a database: each array as `le64(cells)`, `le32(width)` and its elements as
+/// little-endian `u16`.
+fn digest_arrays<'a>(arrays: impl IntoIterator<Item = (u64, u32, &'a [u16])>) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    for (cells, width, data) in arrays {
+        h.update(cells.to_le_bytes());
+        h.update(width.to_le_bytes());
+        for x in data {
+            h.update(x.to_le_bytes());
+        }
+    }
+    h.finalize().into()
 }
 
 fn store_shape(kv: &dyn KvSource) -> Result<StoreShape> {
@@ -109,6 +127,12 @@ fn probe_adapter<A: Adapter>(
         w: built.width(),
         map_bytes: plan.map_bytes,
         expansion,
+        db_digest: digest_arrays(
+            enc.db
+                .parts()
+                .iter()
+                .map(|p| (p.len(), p.width(), p.as_slice())),
+        ),
     })
 }
 
@@ -135,6 +159,7 @@ fn probe_linear<L: LinearAdapter>(
         w: built.width(),
         map_bytes: plan.map_bytes,
         expansion,
+        db_digest: digest_arrays([(n_cells, enc.db.width(), enc.db.as_slice())]),
     })
 }
 
@@ -146,6 +171,18 @@ pub trait BenchKeyword: KeywordPir {
     /// # Errors
     /// Whatever the adapter's `encode` reports.
     fn probe_shape(&self, kv: &dyn KvSource, ctx: &mut BuildCtx) -> Result<ShapeProbe>;
+
+    /// Sigma_lane only: the PIR's own `Answer` on the same database and query, without the reduction layer, so
+    /// `kernel_parity` can compare it with the typed `answer` (the construction must add no work). The call
+    /// returns the payload length of the answer.
+    fn pir_answer<'a>(
+        &'a self,
+        _pp: &'a Self::Public,
+        _db: &'a Self::ServerDb,
+        _q: &'a Self::Query,
+    ) -> Option<Box<dyn FnMut() -> Result<usize> + 'a>> {
+        None
+    }
 
     /// Sigma_hom only: a probe that lets the bench time the aggregation alone (`agg_*` columns). `None` for the
     /// other constructions.
@@ -181,6 +218,19 @@ impl<P: IndexPir, A: Adapter + Partite> BenchKeyword for PartiteReduction<P, A> 
 }
 
 impl<P: LinearAnswerPir, A: LinearAdapter> BenchKeyword for LinearReduction<P, A> {
+    fn pir_answer<'a>(
+        &'a self,
+        pp: &'a Self::Public,
+        db: &'a Self::ServerDb,
+        q: &'a Self::Query,
+    ) -> Option<Box<dyn FnMut() -> Result<usize> + 'a>> {
+        let pir = self.pir();
+        Some(Box::new(move || {
+            pir.answer(&pp.pir, &db.pir, q)
+                .map(|a| keyword_pir_core::Wire::payload_len(&a))
+        }))
+    }
+
     fn probe_shape(&self, kv: &dyn KvSource, ctx: &mut BuildCtx) -> Result<ShapeProbe> {
         probe_linear(self.adapter(), self.pir().plain_space(), kv, ctx)
     }
