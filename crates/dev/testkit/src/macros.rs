@@ -11,7 +11,7 @@
 //! After the constructor, options are `key = value` pairs: constructor options (`small_f`, `mismatch`,
 //! `hand_sum`, `digest`, `inner`, `counters`, `expect`), and knobs (`cap = Tier::Small`, `skip = [(property,
 //! reason)]`, `stateful = n`, `seedless`, `secret_free`, `exact_xi`, `empty_store_ok`, `d_max`, `kappa`,
-//! `value_len`, `min_store`, `max_support`). Skips are printed. The tier comes from `KWPIR_TESTKIT_PROFILE`.
+//! `value_len`, `min_store`, `max_support`, `plan_tolerance`). Skips are printed. The tier comes from `KWPIR_TESTKIT_PROFILE`.
 
 /// Set the knobs named in an option list (the rest of the options are read by the macro itself).
 #[doc(hidden)]
@@ -66,6 +66,10 @@ macro_rules! __kp_knobs_munch {
     };
     ($k:ident; value_len = $v:expr $(, $($rest:tt)*)?) => {
         $k.value_len = $v;
+        $crate::__kp_knobs_munch!($k; $($($rest)*)?);
+    };
+    ($k:ident; plan_tolerance = $v:expr $(, $($rest:tt)*)?) => {
+        $k.plan_tolerance = $v;
         $crate::__kp_knobs_munch!($k; $($($rest)*)?);
     };
     ($k:ident; min_store = $v:expr $(, $($rest:tt)*)?) => {

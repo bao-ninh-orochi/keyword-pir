@@ -187,6 +187,9 @@ pub struct Knobs {
     pub empty_store_ok: bool,
     /// Smallest store the adapter accepts (`encode_robust` starts here).
     pub min_store: usize,
+    /// Relative tolerance of a modelled (`PlanBasis::Model`) linear plan against the built matrix, for
+    /// placements whose shape is a model rather than a formula (default 0: exact).
+    pub plan_tolerance: f64,
     /// Declared support bound of a linear adapter's query vector (the Ribbon `beta`), if any.
     pub max_support: Option<usize>,
     base: [u8; 32],
@@ -223,6 +226,7 @@ impl Knobs {
             empty_store_ok: false,
             min_store: 1,
             max_support: None,
+            plan_tolerance: 0.0,
             base,
             over,
         }

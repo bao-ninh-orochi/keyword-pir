@@ -351,7 +351,17 @@ pub fn plan_matches_build<L: LinearAdapter>(l: &L, k: &Knobs) -> Check {
             u64::from(plan.rows) * u64::from(plan.lanes),
             u64::from(g.rows) * u64::from(g.lanes),
         );
-        if plan.basis == PlanBasis::Model {
+        if plan.basis == PlanBasis::Model && k.plan_tolerance > 0.0 {
+            kp_ensure!(
+                k,
+                PROP,
+                FailureKind::PlanMismatch,
+                case,
+                pc.abs_diff(bc) as f64 <= k.plan_tolerance * bc as f64,
+                "m={m}: modelled plan {pc} cells vs built {bc} (tolerance {})",
+                k.plan_tolerance
+            );
+        } else if plan.basis == PlanBasis::Model {
             kp_ensure!(
                 k,
                 PROP,

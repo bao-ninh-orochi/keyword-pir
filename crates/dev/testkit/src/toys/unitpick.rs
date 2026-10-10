@@ -26,7 +26,7 @@ impl ToyUnitPick {
     }
 
     fn window_len(&self) -> u32 {
-        2 * self.eps + 3
+        self.eps.saturating_mul(2).saturating_add(3)
     }
 
     fn block(&self) -> u64 {
@@ -242,7 +242,7 @@ impl Windowed for ToyUnitPick {
         Window {
             segments: pp.n,
             tau: 1,
-            d: 2 * pp.eps + 3,
+            d: pp.eps.saturating_mul(2).saturating_add(3),
         }
     }
 }
@@ -251,6 +251,6 @@ impl UnitWindowed for ToyUnitPick {}
 
 impl PickDecode for ToyUnitPick {
     fn candidate_slots(&self, pp: &UnitPickPublic) -> usize {
-        (2 * pp.eps + 3) as usize
+        pp.eps.saturating_mul(2).saturating_add(3) as usize
     }
 }

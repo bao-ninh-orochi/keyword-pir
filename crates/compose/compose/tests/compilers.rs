@@ -1,0 +1,291 @@
+//! The compilers under the capability macros of the testkit.
+use keyword_pir_compose::*;
+use keyword_pir_core::lane::{PlacementPolicy, RhoPolicy};
+use keyword_pir_testkit::toys::*;
+use keyword_pir_testkit::*;
+
+fn bff() -> ToyBff {
+    ToyBff::new(3, 32)
+}
+fn ribbon() -> ToyRibbon {
+    ToyRibbon::new(32)
+}
+
+// Interleave: partite; pass-through of the decode capabilities.
+adapter_conformance!(
+    il_bff,
+    Interleave::new(bff()),
+    small_f = Interleave::new(ToyBff::new(3, 8)),
+    mismatch = Interleave::new(ToyBff::new(4, 32))
+);
+adapter_conformance!(
+    il_ribbon,
+    Interleave::new(ribbon()),
+    small_f = Interleave::new(ToyRibbon::new(8))
+);
+adapter_conformance!(
+    il_unitpick,
+    Interleave::new(ToyUnitPick::new(4, 32)),
+    small_f = Interleave::new(ToyUnitPick::new(4, 8)),
+    min_store = 11
+);
+partite_conformance!(il_bff_partite, Interleave::new(bff()));
+partite_conformance!(il_ribbon_partite, Interleave::new(ribbon()));
+sum_decode_conformance!(
+    il_ribbon_sum,
+    Interleave::new(ribbon()),
+    small_f = Interleave::new(ToyRibbon::new(8)),
+    mergeable = false
+);
+sum_decode_conformance!(
+    il_bff_sum,
+    Interleave::new(bff()),
+    small_f = Interleave::new(ToyBff::new(3, 8))
+);
+mergeable_conformance!(il_bff_merge, Interleave::new(bff()));
+pick_decode_conformance!(
+    il_unitpick_pick,
+    Interleave::new(ToyUnitPick::new(4, 32)),
+    small_f = Interleave::new(ToyUnitPick::new(4, 8))
+);
+compiler_conformance!(
+    il_bff_like_inner,
+    Interleave::new(bff()),
+    inner = bff(),
+    kind = interleave
+);
+compiler_conformance!(
+    il_ribbon_like_inner,
+    Interleave::new(ribbon()),
+    inner = ribbon(),
+    kind = interleave
+);
+
+// Stack.
+adapter_conformance!(
+    stack_bff,
+    Stack::new(bff()),
+    small_f = Stack::new(ToyBff::new(3, 8))
+);
+adapter_conformance!(
+    stack_il,
+    Stack::new(Interleave::new(bff())),
+    small_f = Stack::new(Interleave::new(ToyBff::new(3, 8)))
+);
+adapter_conformance!(
+    stack_cuckoo,
+    Stack::new(ToyCuckoo::new(3, 32)),
+    small_f = Stack::new(ToyCuckoo::new(3, 8))
+);
+compiler_conformance!(
+    stack_like_inner,
+    Stack::new(Interleave::new(ribbon())),
+    inner = Interleave::new(ribbon()),
+    kind = stack
+);
+
+// OneLane.
+linear_adapter_conformance!(
+    onelane_bff,
+    OneLane::new(bff()),
+    small_f = OneLane::new(ToyBff::new(3, 8))
+);
+linear_adapter_conformance!(
+    onelane_il,
+    OneLane::new(Interleave::new(bff())),
+    small_f = OneLane::new(Interleave::new(ToyBff::new(3, 8)))
+);
+linear_adapter_conformance!(
+    onelane_ribbon,
+    OneLane::new(ribbon()),
+    small_f = OneLane::new(ToyRibbon::new(8))
+);
+compiler_conformance!(
+    onelane_x,
+    OneLane::new(ribbon()),
+    inner = ribbon(),
+    kind = onelane,
+    inner_pp = |pp: &OneLanePublic<_>| &pp.inner
+);
+compiler_conformance!(
+    onelane_il_x,
+    OneLane::new(Interleave::new(ribbon())),
+    inner = Interleave::new(ribbon()),
+    kind = onelane,
+    inner_pp = |pp: &OneLanePublic<_>| &pp.inner
+);
+
+// WholeRows.
+fn wr(shape: RowShape, slack: u32) -> WholeRows<ToyRibbon> {
+    WholeRows::new(ribbon(), shape, slack).unwrap()
+}
+linear_adapter_conformance!(
+    wr_kpir,
+    wr(RowShape::Kpir, 1),
+    small_f = WholeRows::new(ToyRibbon::new(8), RowShape::Kpir, 1).unwrap(),
+    mismatch = wr(RowShape::Tight, 0)
+);
+linear_adapter_conformance!(
+    wr_tight,
+    wr(RowShape::Tight, 0),
+    small_f = WholeRows::new(ToyRibbon::new(8), RowShape::Tight, 0).unwrap(),
+    mismatch = wr(RowShape::Kpir, 0)
+);
+linear_adapter_conformance!(
+    wr_explicit,
+    wr(
+        RowShape::Explicit {
+            rows: 25,
+            stride: 16
+        },
+        0
+    ),
+    small_f = WholeRows::new(
+        ToyRibbon::new(8),
+        RowShape::Explicit {
+            rows: 25,
+            stride: 16
+        },
+        0
+    )
+    .unwrap()
+);
+linear_adapter_conformance!(
+    wr_pick,
+    WholeRows::new(ToyUnitPick::new(4, 32), RowShape::Kpir, 1).unwrap(),
+    small_f = WholeRows::new(ToyUnitPick::new(4, 8), RowShape::Kpir, 1).unwrap(),
+    min_store = 11
+);
+compiler_conformance!(
+    wr_window,
+    wr(RowShape::Kpir, 1),
+    inner = ribbon(),
+    kind = wholerows,
+    stride = |pp: &WholeRowsPublic<_>| u64::from(pp.stride)
+);
+compiler_conformance!(
+    wr_tight_window,
+    wr(RowShape::Tight, 0),
+    inner = ribbon(),
+    kind = wholerows,
+    stride = |pp: &WholeRowsPublic<_>| u64::from(pp.stride)
+);
+
+// LanePlacement.
+fn any(l: ToyRibbonLane) -> LanePlacement<ToyRibbonLane> {
+    LanePlacement::any_lane(l, 2, 0, RhoPolicy::FitSquare { fill: 0.9 })
+        .unwrap()
+        .with_fingerprint_bits(32)
+        .unwrap()
+}
+fn any8(l: ToyRibbonLane) -> LanePlacement<ToyRibbonLane> {
+    any(l).with_fingerprint_bits(8).unwrap()
+}
+fn hash(lanes: u32, f: u32) -> LanePlacement<ToyRibbonLane> {
+    LanePlacement::hash_lane(
+        ToyRibbonLane::new(),
+        lanes,
+        RhoPolicy::TargetLoadNoBump {
+            load: 0.6,
+            step: 0.1,
+            max_retries: 20,
+        },
+    )
+    .unwrap()
+    .with_fingerprint_bits(f)
+    .unwrap()
+}
+linear_adapter_conformance!(
+    lane_any,
+    any(ToyRibbonLane::new()),
+    small_f = any8(ToyRibbonLane::new()),
+    mismatch = hash(4, 32),
+    plan_tolerance = 0.5
+);
+linear_adapter_conformance!(
+    lane_hash,
+    hash(4, 32),
+    small_f = hash(4, 8),
+    mismatch = any(ToyRibbonLane::new()),
+    plan_tolerance = 0.5
+);
+linear_adapter_conformance!(
+    lane_first_fit,
+    LanePlacement::first_fit(
+        ToyRibbonLane::new(),
+        None,
+        RhoPolicy::FitSquare { fill: 0.9 }
+    )
+    .unwrap()
+    .with_fingerprint_bits(32)
+    .unwrap(),
+    small_f = LanePlacement::first_fit(
+        ToyRibbonLane::new(),
+        None,
+        RhoPolicy::FitSquare { fill: 0.9 }
+    )
+    .unwrap()
+    .with_fingerprint_bits(8)
+    .unwrap(),
+    plan_tolerance = 0.5
+);
+linear_adapter_conformance!(
+    lane_single,
+    LanePlacement::single(ToyRibbonLane::new(), RhoPolicy::Explicit(400))
+        .unwrap()
+        .with_fingerprint_bits(32)
+        .unwrap(),
+    small_f = LanePlacement::single(ToyRibbonLane::new(), RhoPolicy::Explicit(400))
+        .unwrap()
+        .with_fingerprint_bits(8)
+        .unwrap()
+);
+linear_adapter_conformance!(
+    lane_rank1,
+    LanePlacement::any_lane(ToyLaneStruct::new(), 2, 1, RhoPolicy::Explicit(32))
+        .unwrap()
+        .with_fingerprint_bits(32)
+        .unwrap(),
+    small_f = LanePlacement::any_lane(ToyLaneStruct::new(), 2, 1, RhoPolicy::Explicit(32))
+        .unwrap()
+        .with_fingerprint_bits(8)
+        .unwrap(),
+    plan_tolerance = 0.9
+);
+compiler_conformance!(
+    lane_any_decodes,
+    any(ToyRibbonLane::new()),
+    kind = laneplacement
+);
+
+#[test]
+fn lane_placement_validates_its_configuration() {
+    let r = || ToyRibbonLane::new();
+    assert!(LanePlacement::hash_lane(r(), 4, RhoPolicy::FitSquare { fill: 0.9 }).is_err());
+    assert!(
+        LanePlacement::any_lane(
+            r(),
+            4,
+            0,
+            RhoPolicy::TargetLoadNoBump {
+                load: 0.9,
+                step: 0.1,
+                max_retries: 2
+            }
+        )
+        .is_err()
+    );
+    assert!(LanePlacement::any_lane(r(), 0, 1, RhoPolicy::Explicit(30)).is_err());
+    assert!(LanePlacement::new(r(), PlacementPolicy::Single, RhoPolicy::Explicit(30), 65).is_err());
+    assert!(
+        LanePlacement::single(
+            r(),
+            RhoPolicy::TargetLoadNoBump {
+                load: 0.9,
+                step: 0.1,
+                max_retries: 2
+            }
+        )
+        .is_ok()
+    );
+}
