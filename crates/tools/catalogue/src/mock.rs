@@ -98,7 +98,7 @@ declare_adapter! {
 /// Add the mock entries.
 ///
 /// # Errors
-/// [`Error::InvalidParams`] on a duplicate id.
+/// [`keyword_pir_core::Error::InvalidParams`] on a duplicate id.
 pub fn register(r: &mut Registry) -> Result<()> {
     mock_decl::register(r)?;
     toy_bff_decl::register(r)?;
