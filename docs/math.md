@@ -19,3 +19,6 @@ changes no file name.
 | `fig:expansion` | Figure (expansion) | statistical | `crates/adapters/ribbon/tests/fig_expansion.rs` | [fig-expansion](math/fig-expansion.md) |
 | `cor:lanepir` | Corollary 2 | statistical | `crates/adapters/ribbon/tests/cor_lanepir.rs` | [cor-lanepir](math/cor-lanepir.md) |
 | `app:layouts` | Appendix B (layouts) | exact | `crates/adapters/pla/tests/app_layouts.rs` | [app-layouts](math/app-layouts.md) |
+| `prop:frodo-hom` | Proposition 2 | statistical | `crates/pir/lwe/tests/prop_frodo_hom.rs` | [prop-frodo-hom](math/prop-frodo-hom.md) |
+| `prop:lin` | Proposition 3 | exact | `crates/pir/lwe/tests/prop_lin.rs` | [prop-lin](math/prop-lin.md) |
+| `app:pq` | Appendix (plaintext modulus) | exact | `crates/pir/lwe/tests/app_pq.rs` | [app-pq](math/app-pq.md) |
