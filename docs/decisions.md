@@ -656,3 +656,100 @@ documents reference it and do not redefine core types.
   port, unit tests and `lem_lift`). When PR 2 merges, the lead rebases the wave-A branches on
   `main` and the same implementers add the testkit conformance and claim tests (phase 2).
   PR 4 touches only `crates/core/core/src/lane/` in core; PR 2 does not touch `core/src/lane/`.
+- **D88 (L, 2026-10-10) — PR 8 split.** PR 8 is split into **8a** (`keyword-pir-recipe`:
+  schema, grammar, variants, pins writer, result schema; `recipes/*.toml`; `schema/*.toml`),
+  which depends only on core and starts in the first free slot of wave A, and **8b**
+  (`keyword-pir-zoo` + `keyword-pir-bench`), serial, after the plugins merge. Same content as
+  the prompt's PR 8; it moves the recipe layer off the critical path.
+- **D89 (L, 2026-10-10) — Lane-port details accepted from PR 4 phase 1.** `Placer::offer`
+  with `HashLane` and `public_lane ≥ lanes` is `IndexOutOfRange` (LanePIR behaviour; the
+  caller reduces the hash, 04 §8's "% lanes" describes the caller). `tests_hist` grows on
+  demand (LanePIR). `FitError` derives `Clone, PartialEq` and implements `Display`. The
+  Ribbon solver's free rows come through a public `FreeRows` trait (implemented for
+  `ChaCha20Rng`), so `lem_lift` can script them; κ comes from `LaneRecords::space()` (D84).
+  `Ribbon::new(f)` returns `Result` (β < 64 needs `with_load`, D80 (3)). The ribbon crate takes
+  `rand_chacha` as a normal dependency (the free-row stream).
+- **D90 (L, 2026-10-10) — From PR 5 phase 1.** (1) Testkit law A7 (corrupt `Public`) asserts
+  *no panic* on every single-bit flip; "never decodes to Some" holds only for the explicit A9
+  mismatch fixtures, because a flipped codec `value_bytes` can stay self-consistent (w is a
+  ceiling). (2) SCF/PLA bounds use ξ ≤ d·b·(2^f+2)/4^f and δ ≤ (d·b−1)(2^f+2)/4^f (fingerprint 0
+  folded onto 1), which differs from d·b/(2^f−1) only below 1e-19 at f = 64. (3) Constructors
+  `Scf::new(arity, bucket, f, rule)`, `Pla::new(eps, f)`; SCF requires f > log2(arity·bucket);
+  PLA caps ε at 4096. (4) The SCF and PLA crates take `rand_chacha` as a normal dependency
+  (kick stream / reseeding), like ribbon (D89).
+- **D91 (L, 2026-10-10) — Phase-1 PRs and verification under the build cap.** The phase-1
+  branches of PRs 3–7 land as their own PRs (port + unit tests); their phase 2 (testkit
+  conformance and claim tests) lands as follow-up `test/<crate>-conformance` PRs. While three
+  implementers run, the lead does not start a fourth cargo build on the laptop (PGR-008 cap):
+  it verifies scope, signatures, attribution, `cargo fmt --check` and the check scripts
+  locally, and relies on CI (a clean runner executing the full gate) for build, clippy,
+  tests, docs, bench `--no-run` and deny. When a slot is free the lead reruns the gate
+  locally as well.
+- **D92 (L, 2026-10-10) — Pre-build vs built cell width; `ph` hardening (PR 6 phase 1).**
+  `Adapter::cell_width(&codec)` is the pre-build width. An adapter with a data-dependent width
+  (HashBins: b_max·w) returns its per-payload width there and models the cell width in `plan`;
+  after encode the authoritative width is `geometry(pp).cell_width`, which constructions and
+  testkit law A3 use. `Mphf` validates the serialized `ph` function byte layout before `ph`
+  reads it, evaluates inside `catch_unwind` (`ph`'s PHast `get` can hit `unreachable!()` on
+  absent keys), and uses a fixed splitmix64-style hasher so bytes are platform independent;
+  the guard needs `panic = "unwind"` (the workspace default; documented). Constructors
+  `HashBins::new(mean_load, f)`, `Mphf::new(algo, f)`; `Mphf` rejects m = 0.
+- **D93 (L, 2026-10-10) — From PR 2 and PR 7 phase 1.** (1) `keyword-pir-compose` takes
+  `keyword-pir-hash` as a normal dependency (`LanePlacement` fingerprints; hash is a leaf
+  below core, so the DAG is unchanged in spirit). (2) Reduction `Public` structs carry the
+  store size `m` (8 B, counted in `adapter_seed_bytes`) so a built pp reports its expansion;
+  they are generic over the public types (`GenericPublic<AP, PP>`). (3) Core gains
+  `MISALIGNED_TEXT` (the golden `Misaligned` text of 06 §4). (4) Compile-fail `.stderr`
+  snapshots list the implementers rustc prints; they are refreshed with
+  `TRYBUILD=overwrite` when the testkit's toys change (compose's tests see only core,
+  testkit and compose types). (5) Testkit toy modules are public; the deliberately broken
+  ones are `#[doc(hidden)]`. (6) Erased layer: both spikes passed on 1.85.0 (erased
+  `LinearAdapter`/`LaneStructure`; autoref probe — it must be expanded at the concrete type,
+  and the fallback trait goes on the probe struct). `AdapterCaps` and `DynAdapterAny` live in
+  `keyword-pir-erased`, `NeedsMap` is metadata only; `try_new` checks capability bits only.
+- **D94 (L, 2026-10-10) — From PR 4 phase 2 and PR 9a.** (1) `Ribbon::plan` reports
+  `PlanBasis::Fitted` (its ρ comes from a placement fit). (2) The BFF half of `app:anylane`
+  lives in `bff/tests/expansion_trend.rs` (ribbon cannot depend on bff). (3) `fig_expansion`
+  runs by default at m = 2^12, L ∈ {4, 16}, 5 seeds; the design's m = 2^14 variants are
+  `#[ignore]` (≈ 85 s and 15 s; heavy tier), because the any-lane fit costs seconds per build.
+  AnyLane in that study uses η = l0 = L. (4) The report keeps the Table II Σ_hom dagger and
+  points it to a footnote with the measured Σ_hom time, the Σ_part time and `agg` alone (paper
+  note N10); the Table III rule is implemented as recommended in 09 §10 (author confirms).
+  Print rules live in `report/print.rs`.
+- **D95 (L, 2026-10-10) — Claim test-file slug.** For test files, `slug(label)` replaces both
+  `:` and `-` with `_` (`cor:bff-merge` → `cor_bff_merge.rs`, as 08 §5 names it); for pages it
+  replaces `:` with `-` (`cor-bff-merge.md`). Refines D71. The index has no alias column, so
+  `app:lanepir` is listed as an alias in the `cor-lanepir.md` page only.
+- **D96 (L, 2026-10-10) — From PR 5 phase 2.** `Pla::plan` reports `PlanBasis::Fitted`.
+  Known compose limitation (left for a follow-up; not on a paper row): the built linear plan
+  derives `seed_bytes` as the `Public` payload minus the adapter's *modelled* `map_bytes`,
+  which saturates when the model overshoots the built map (PLA at ε = 1, possibly MPHF at small
+  m). The fix is a provided hook on the adapter traits for the built map size
+  (`fn map_bytes(&self, pp) -> u64` defaulting to the plan); it is a non-breaking addition and
+  needs the lead's sign-off (traits are frozen, D42).
+- **D97 (L, 2026-10-10) — From PR 3 phase 2.** The LWE conformance suites run on tiny
+  parameters (`FrodoPir::tiny()`, `SimplePir::tiny()`: n = 64, κ = 8). `prop_frodo_hom`
+  checks the bound with Clopper–Pearson at κ ∈ {8, 10, 12, 13, 14}; κ = 14 is the negative
+  control (it must fail often: about 70 % at d = 4 parts of 64 rows, w = 8, so the test only
+  asserts a rate strictly inside (0.05, 0.95)). `app_pq` round-trips κ ≤ 12 at toy sizes
+  (κ = 13–16 sit inside the noise cliff there). `max_kappa` returns 9 at the S-256 and F-256
+  geometries (δ_lin ≤ −41 at κ = 9).
+- **D98 (L, 2026-10-10) — From PR 6 phase 2 / PR 8b.** (1) Testkit gap (follow-up): the
+  `sum_decode`/`mergeable` conformance macros size the merged cell with `cell_width(codec)`;
+  per D92 they must use `geometry(pp).cell_width`. Until fixed, `HashBins` checks those laws
+  directly at the built width. (2) `phase_log` accepts only the testkit's declared phase names;
+  bins/mphf use `place`/`solve`. (3) PR 8b: `kernel_parity` compares the typed Σ_lane `answer`
+  with `IndexPir::answer` of the same PIR (the raw kernel is private to the lwe crate); the
+  comparison with LanePIR stays an author step. Hash-lane recipes carry no ρ, so the zoo uses
+  `target_load(0.95, 0.005, 16)` for them (`HASHLANE_RHO`). `db_digest` = SHA-256 of the
+  encoded relaxed database, `hint_digest` = SHA-256 of the encoded public parameters.
+- **D99 (L, 2026-10-11) — Registry rulings (PR 7 phase 2).** (1) One expression id `ribbon`
+  serves both shapes: the registry keeps two entries (`ribbon` = probe-shaped `Ribbon<W>`,
+  `ribbon-lane` = `RibbonLanes<W>`), and the resolver maps a leaf directly under a
+  `LaneStructure`-input compiler (anylane, hashlane, firstfit, single) to the entry's declared
+  `lane_twin`; canonical printing stays `ribbon{..}`. (2) Accepted additions: code
+  `E-PROBE-NEEDED` (linear adapter under a probe construction), `E-UNSERVABLE` for a PIR without
+  `LINEAR_ANSWER` under Σ_lane, `PirEntry.serves: ShapeSupport` (drives `cond(E-SHAPE)`),
+  compiler `refine` functions, `wholerows` requires `Windowed + UnitWindowed`, why-not also
+  swaps the leaf under the same compilers, declare-macro hook `conformance: [macro as suite]`.
+  Layer 4 (`matrix_agrees_with_erased_build`) lands with the catalogue (PR 10).
