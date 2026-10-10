@@ -775,6 +775,7 @@ dependencies = [
  "keyword-pir-ribbon",
  "keyword-pir-scf",
  "keyword-pir-testkit",
+ "rand_chacha 0.10.0",
 ]
 
 [[package]]

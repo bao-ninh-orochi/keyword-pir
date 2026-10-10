@@ -28,3 +28,6 @@ keyword-pir-mphf = { workspace = true }
 keyword-pir-compose = { workspace = true }
 keyword-pir-recipe = { workspace = true }
 keyword-pir-testkit = { workspace = true, optional = true }
+
+[dev-dependencies]
+rand_chacha = { workspace = true }
