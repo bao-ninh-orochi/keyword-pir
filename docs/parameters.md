@@ -8,7 +8,7 @@ schema is in `docs/recipes.md`; the plans and bounds are computed by the crates 
 
 | Parameter | Policy |
 |---|---|
-| `kappa` | Explicit in every recipe (D50): the cell is an element of `Z_p`, `p = 2^kappa`, `kappa` in 1..=16 so `p` divides `q = 2^32`. The paper rows use `kappa = 9`, `kpir-index-s` at 1024 B included (D111: the CANS-era override to 8 came from KPIR-index's own selector, which applies SimplePIR's Theorem C.1 with the `2 sqrt 2` constant for uncentered cells; keyword-pir's SimplePIR stores centered cells, so the `sqrt 2` constant holds and `kappa = 9` reports `log2 delta_Pi = -139.7`). `LwePir::max_kappa` is a check that warns or fails when the chosen `kappa` misses the recipe's target. |
+| `kappa` | Explicit in every recipe (D50): the cell is an element of `Z_p`, `p = 2^kappa`, `kappa` in 1..=16 so `p` divides `q = 2^32`. The AWS run sets `kappa` per variant by the largest-`p` rule (D118): the largest `kappa` with `delta_PIR <= 2^-41` under the paper form on the cells the PIR stores, the other half of `delta <= 2^-40` being the adapter term. That is 10 for `risepir-f` and `lanepir-f`, 11 at 256 B and 10 at 1024 B for `kpir-hash-f`, and 9 for every other recipe of the run (all SimplePIR recipes, `ibff-f`, `ibff-hom-f`, `chalamet-layout-f`, `kpir-kvs-f`); `kpir-index-s` at 1024 B is 9 too (D111: the CANS-era override to 8 came from KPIR-index's own selector, which applies SimplePIR's Theorem C.1 with the `2 sqrt 2` constant for uncentered cells; keyword-pir's SimplePIR stores centered cells, so the `sqrt 2` constant holds and `kappa = 9` reports `log2 delta_Pi = -139.7`). `LwePir::max_kappa` is a check that warns or fails when the chosen `kappa` misses the recipe's target. |
 | `n` (LWE dimension) | `auto` resolves per flavor: 1566 for `frodo`, 1275 for `simple`. A recipe may give a number. |
 | error and secret | `frodo`: ternary secret and error. `simple`: uniform secret, discrete Gaussian error with `sigma = 6.4`. |
 | centering | Both flavors store centered cells in `[-p/2, p/2)`, the representation of SimplePIR's App. C.1; FrodoPIR since D116 (LanePIR stored its cells canonical in `[0, p)`). Decoding is unchanged because `p` divides `q`; the bound's exponent is 4 times the canonical one. Queries are never centered, and a coefficient `>= p` is rejected rather than reduced. |
@@ -56,30 +56,37 @@ ChalametPIR is Frodo on `OnePerRow`.
 
 Every plan and every built instance reports both forms of the LWE correctness bound, labelled (D21):
 
-- the **paper form**: the form LanePIR's `bounds.rs` proves, labelled `hoeffding` (ternary error) or `gaussian`
-  (SimplePIR). Documents call it "LanePIR's `bounds.rs` form", never "App. C" (the paper's App. C is about the any-lane
-  Ribbon);
+- the **paper form**: for a ternary error the Bernstein tail of the CANS 2026 paper (IKPIR `pir_params.rs`), labelled
+  `bernstein` (D117; LanePIR's `bounds.rs` printed the weaker Hoeffding tail, which this crate no longer prints); for
+  SimplePIR the Gaussian tail of its App. C, labelled `gaussian`. Documents never call it "App. C" of this paper (that
+  appendix is about the any-lane Ribbon);
 - the **sub-Gaussian form**, labelled `subgaussian`, for a ternary error only; the paper does not prove it (paper note
   N2). It is `None` for the Gaussian flavor.
 
-Per-column exponent `E`, with `Delta = 2^(32-kappa)`, tail `log2(2 e^-E)`:
+Per-column exponent `E`, with `Delta = 2^(32-kappa)`, tail `log2(2 e^-E)`; for the ternary error `t = Delta/2`, `M` is
+the cell bound (`p` canonical, `p/2` centered) and `V = (2/3) rho M^2`:
 
 | error x centering | paper form `E` | sub-Gaussian form `E` |
 |---|---|---|
-| ternary, canonical | `Delta^2 / (8 rho p^2)` | `3 Delta^2 / (16 rho p^2)` |
-| ternary, centered | `Delta^2 / (2 rho p^2)` | `3 Delta^2 / (4 rho p^2)` |
+| ternary, canonical | `t^2 / (2V + (2/3) M t)`, `M = p` | `3 Delta^2 / (16 rho p^2)` |
+| ternary, centered | `t^2 / (2V + (2/3) M t)`, `M = p/2` | `3 Delta^2 / (4 rho p^2)` |
 | Gaussian, centered | `Delta^2 / (2 sigma^2 p^2 rho)` | none |
 | Gaussian, canonical | `Delta^2 / (8 sigma^2 p^2 rho)` | none |
 
 `delta` unions the tail over the `w` columns of one record; `delta_lin` unions over all `omega` columns (Def. 7);
 `delta_hom` (Def. 6) uses the stacked rows `sum_j rho_j`. At `kappa = 9` and `N = 1.13e6` stacked rows the Frodo
-bound is `-162.5` (Hoeffding) and `-248.2` (sub-Gaussian) at `w = 235` (`-34.0` and `-55.4` with canonical cells).
+bound is `-246.3` (Bernstein) and `-248.2` (sub-Gaussian) at `w = 235` (`-55.2` and `-55.4` with canonical cells; LanePIR's
+Hoeffding tail read `-162.5` and `-34.0`).
 
 The tall rows that run Frodo on `rho = N` (`kpir-kvs-f`, `chalamet-layout-f`, `chalamet-f`, `ibff-hom-f`) get between
-`2^-158.9` and `2^-168.9` under the paper form at `kappa = 9`, unioned over the `w` columns of a read and the reads
-(D116). With canonical cells they got about `2^-32` to `2^-34`, and about `2^-53` under the sub-Gaussian form (D69, paper
-note N2); centering resolves N2. At `kappa = 10` the centered tall rows fail (paper form vacuous, sub-Gaussian about
-`2^-5`), so `kappa` stays 9. The framework prints both forms.
+`2^-242.6` and `2^-246.2` under the paper form (Bernstein, D117) at `kappa = 9`, unioned over the `w` columns of a read
+and the reads (D116). With canonical cells they got about `2^-53` under Bernstein and `2^-32` to `2^-34` under LanePIR's
+Hoeffding tail (D69, paper note N2); centering and the Bernstein tail resolve N2. At `kappa = 10` the tall rows fail
+(`2^-3.8` to `2^-7.3`), so `kappa` stays 9. The framework prints the paper and the sub-Gaussian forms.
+
+For the Frodo shapes of LanePIR (`rho = 255 000`) the centered paper form is `2^-59.7` (`omega = 940`) and `2^-57.8`
+(`omega = 3672`) at `kappa = 10`: those shapes pass the `2^-41` target at 10 and fail it at 11, while the SimplePIR
+shapes fail at 10 (the old claim "`kappa = 10` fails all four configurations" no longer holds for the Frodo shapes, D118).
 
 The adapter terms (`delta_R`, `xi_R`) carry a `Basis`: `Proven(label)` for the any-lane Ribbon (Prop. 4),
 `Derived` for the fingerprint-collision forms of `bins`, `scf` and `pla`, `Empirical` where measured. Constructions
@@ -87,9 +94,12 @@ add them to the PIR terms by Theorems 1 to 4 (`compose_bounds`).
 
 ## `delta_target`
 
-Each recipe carries `[checks] delta_target`, either `"none"` or a log2 value. Only the `lanepir-*` recipes set it,
-to `-40` (the paper's `delta_lin` claim, D69). A recipe with a target prints `met` or `missed` next to the bound;
-every other recipe reports its bound without a gate.
+Each recipe carries `[checks] delta_target`, either `"none"` or a log2 value. The 13 recipes of the AWS run
+(`ibff-{s,f}`, `ibff-hom-f`, `kpir-kvs-{s,f}`, `kpir-hash-{s,f}`, `risepir-{s,f}`, `chalamet-layout-f`, `kpir-index-s`,
+`lanepir-{s,f}`) set it to `-40` (the paper's `delta` claim, D69, D119): the bench refuses any measured row whose total
+failure bound is above it, and with the per-variant `kappa` of D118 every variant of the run totals at most `-51`. A
+recipe with a target prints `met` or `missed` next to the bound; every other recipe (`chalamet-f`, `hashlane-*`,
+`liang-mphf-*`, `ibff-hom-s`, `setup-times` and the development recipes) reports its bound without a gate.
 
 ## Store scale
 

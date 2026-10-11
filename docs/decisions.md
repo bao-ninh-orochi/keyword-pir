@@ -139,7 +139,8 @@ with a recorded reason), **deferred** (designed for, built after v1).
   (Hoeffding for ternary, Gaussian for SimplePIR; see D69, not the paper's App. C) and, next to it, the **sub-Gaussian
   form**, each labelled. At κ = 9, Σ_hom on Frodo with ρ = N gets −32.0 under Hoeffding and
   −53.4 sub-Gaussian. The recipe chooses κ through `LwePir::max_kappa`. The author decides
-  which bound the paper cites.
+  which bound the paper cites. (D117 retires the Hoeffding paper form for the ternary error: the paper form is now
+  the Bernstein tail, label `bernstein`.)
 
 ### Adapter family
 
@@ -450,7 +451,8 @@ documents reference it and do not redefine core types.
   `chalamet-layout-f`, `chalamet-f`, `ibff-hom-f`) get ≈ 2^-32 to 2^-34 under LanePIR's
   `bounds.rs` (Hoeffding) form at κ = 9, and about 2^-53 under the sub-Gaussian form. Paper
   note N2 covers all of them. The paper cites the Bernstein tail for them instead (D114). Documents say "LanePIR `bounds.rs` form", **not** "App. C"
-  (the paper's App. C is about the any-lane Ribbon).
+  (the paper's App. C is about the any-lane Ribbon). (D119 supersedes "only `lanepir-*` sets it" for the 13 recipes
+  of the AWS run, and D117 replaces the Hoeffding figures above by the Bernstein ones.)
 - **D70 — Benchmark fixes.**
   - **Expansion gate:** a new `e_mean` passes if it lies within
     [old e_min − 0.005, old e_max + 0.005].
@@ -859,6 +861,8 @@ n = 1275 (SimplePIR) and 1566 (FrodoPIR), δ ≤ 2^-40. The author's rulings fol
   κ = 10 every one fails, so κ stays 9. Reason: the Hoeffding form the framework prints gives only −30 to −34 for these rows
   (D69), below the 2^-40 target. No printed form or CSV column changes; the claim is the test
   `bernstein_tail_for_the_tall_rows_meets_2_pow_minus_40_at_kappa_9_only` in `crates/pir/lwe/tests/app_pq.rs`.
+  (D117 later made the Bernstein tail the printed paper form, so the "no printed form change" remark no longer
+  holds; the test now reads the crate's form on the default centered cells and the values are −246.2 to −242.6.)
 - **D115 (U, 2026-10-11) — The AWS run.** Two `r7a.xlarge` (AMD EPYC 9R14, Zen 4, 4 vCPU, 32 GiB), the machine of the CANS
   paper. Only the framework's own code runs: no authors' baselines and no drift step. The BFF variants run at d = 3 only (no
   recipe change; the driver picks the `d3` variants). `scripts/cloud/run-set.sh` runs 26 `answer` variants, then per size the
@@ -883,3 +887,33 @@ n = 1275 (SimplePIR) and 1566 (FrodoPIR), δ ≤ 2^-40. The author's rulings fol
   worth about half a bit of κ. The port-fidelity tests (the golden digests and LanePIR's bound values) pass
   `Centering::Canonical` explicitly. D105's security claim follows the default, so it now holds for centered
   FrodoPIR and a canonical FrodoPIR reports `None`.
+- **D117 (U, 2026-10-11) — The paper form for ternary error is the Bernstein tail.** The tail of CANS 2026 (App. "The
+  correctness budget"; IKPIR `pir_params.rs`): per column δ_cell ≤ 2·exp(−t²/(2V + (2/3)·M·t)), t = Δ/2 = 2^(31−κ),
+  M the cell bound (p canonical, p/2 centered), V = (2/3)·ρ·M². `crates/pir/lwe/src/bounds.rs` prints it, labelled
+  `bernstein`, as `Plan.bounds.paper` for a ternary error; Hoeffding is retired from the printed form. The sub-Gaussian
+  alt form, the Gaussian (SimplePIR) forms and the union structure (δ over w columns, δ_lin over ω, δ_hom on the stacked
+  rows, ×d and log-sum-exp in compose) are unchanged, and no CSV column or `Bounds` type changes: only the values
+  and the label. The CSV constant `delta_form = "lanepir_bounds_rs"` no longer named the form and becomes `"paper"`.
+  Reason: the author's D1 (the paper cites Bernstein, as CANS does). Under Hoeffding, LanePIR-F at κ = 10 would read
+  −35 and the −40 gate would refuse it. Supersedes the "paper form" sentence of D21 for ternary error and D114's
+  no-printed-form-change note. Port fidelity: LanePIR's own Hoeffding numbers (Appendix C −178.96 and −176.996, the
+  canonical tall table −34.0 and −32.0) stay pinned in the `bounds.rs` tests through a test-local reference helper.
+- **D118 (U, 2026-10-11) — Per-variant κ by the largest-p rule.** κ is the largest value with δ_PIR ≤ 2^-41 (the other
+  half of δ ≤ 2^-40 is the adapter term, also ≤ 2^-41), at f = 64, under D117 on centered cells (D116). Two independent
+  checks (first principles and a code audit) reproduced every value. The run's κ and log2 δ_PIR (256 B / 1024 B):
+  `risepir-f` κ = 10 (−124.6 / −122.7); `lanepir-f` κ = 10 (−60.6 / −58.6); `kpir-hash-f` κ = 11 at 256 B (−56.2) and
+  κ = 10 at 1024 B (−544.5; κ = 11 gives −20.4 and fails), set by a `[[variants.override]]` with
+  `when = { value_bytes = 1024 }` that sets `pir.kappa` next to `adapter.expr`; every other recipe stays at κ = 9, with
+  `chalamet-layout-f` and `ibff-hom-f` at −246.2 / −244.2, `kpir-kvs-f` at d = 3 −244.6 / −242.6, `ibff-f` at d = 3
+  −743.9 / −742.0 (each fails at κ = 10: −7.3 to −3.8 and −37.6 / −35.6), and all SimplePIR recipes (κ = 10 gives
+  −22.6 to 0.0 on them). `ibff-f` at d = 4 would admit κ = 10 (−56.1 / −54.2), but the run is d = 3 only, so one κ = 9 serves
+  the recipe. Paper note for
+  the author: the old Appendix C claim "κ = 10 fails at all four LanePIR configurations" no longer holds for the Frodo
+  shapes under centered cells (ρ = 255 000: −59.75 at ω = 940 and −57.78 at ω = 3672); the S shapes still fail at 10.
+  Supersedes the "κ is 9 everywhere" line of the AWS run (D111, D114, D116 keep their own κ-9 statements for the
+  recipes that stay at 9).
+- **D119 (U, 2026-10-11) — `delta_target = -40` on every recipe of the AWS run.** The 13 recipes `ibff-s`, `ibff-f`,
+  `ibff-hom-f`, `kpir-kvs-s`, `kpir-kvs-f`, `kpir-hash-s`, `kpir-hash-f`, `risepir-s`, `risepir-f`,
+  `chalamet-layout-f`, `kpir-index-s`, `lanepir-s` and `lanepir-f` set it. Supersedes D69's "only `lanepir-*` sets −40"
+  for them. Reason: the bench refuses any measured row that misses the paper's δ ≤ 2^-40. With D118's κ every variant
+  totals at most −51 (the weakest is `kpir-hash-f@256` at −55.6, from the adapter term −57.4).

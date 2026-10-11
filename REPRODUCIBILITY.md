@@ -18,9 +18,10 @@ the numbers do and do not claim, and which steps are the author's by hand.
 - **Claimed.** Sizes are analytic payload lengths (`payload_len`, decimal kB and
   MB), asserted equal to the bytes of the messages the bench built.
 - **Not claimed.** No client-side timing is reported. The tall rows with
-  `rho = N` report 2^-158.9 to 2^-168.9 as the failure bound, since FrodoPIR
-  stores centered cells (D116; canonical cells gave about 2^-32 to 2^-34, note
-  N2, which centering resolves); no `delta_target` gates them (D69). Rows
+  `rho = N` report 2^-242.6 to 2^-246.2 as the failure bound (Bernstein tail,
+  D117), since FrodoPIR stores centered cells (D116; canonical cells gave about
+  2^-32 to 2^-34 under LanePIR's Hoeffding tail, note N2, which centering and the
+  Bernstein tail resolve); `delta_target = -40` gates them (D119). Rows
   produced by the CLI, by `--dev`, by a debug build, by the `fast` profile, by
   MockPir (`insecure = 1`), or with any override (`--seed`, `--samples`,
   `--warmup-secs`, `--measurement-secs`, `--selfcheck-keys`, `--allow-debug`,
@@ -272,11 +273,12 @@ Filled by the run. Known before it:
 - **Closed-lane fill (D80).** LanePIR measures 98.7-99.3 percent at beta = 128
   (about 99.2 percent at paper scale); the paper's "over 99 percent" is the
   author's to reword.
-- **Failure bound (D69, N2).** Only the `lanepir` recipes carry a target (2^-40);
-  other rows report `log2_delta_pi` with the form named (`lanepir_bounds_rs` or
-  `subgaussian`), never "App. C". N2 is resolved by centering (D116): with
-  FrodoPIR's centered cells the tall rows print 2^-158.9 to 2^-168.9 under the
-  paper form at `kappa = 9`.
+- **Failure bound (D69, N2, D119).** The 13 recipes of the AWS run carry a target
+  (2^-40); rows report `log2_delta_pi` with the form named (`paper`, the Bernstein
+  tail for a ternary error, D117, or `subgaussian`), never "App. C". N2 is
+  resolved by centering (D116) and the Bernstein tail (D117): with FrodoPIR's
+  centered cells the tall rows print 2^-242.6 to 2^-246.2 under the paper form at
+  `kappa = 9`.
 - **Lane bump (note N12).** With `rho=target_load(..)` (`lanepir-f`), when no rho in the
   search range fits the target lanes, the server reseeds and finally fails; it never opens one
   more lane (design `TargetLoadNoBump`, as LanePIR). The paper point does not reach this (the
@@ -310,7 +312,7 @@ make a drift go away.
 ## 11. AWS run (CSF 2027, 2026-10)
 
 The paper benchmark of CSF 2027 runs on AWS with a fixed set of schemes, instead of the two GCP VMs of sections 2 and 3.
-The author's decisions are D110 to D115 (`docs/decisions.md`, Part 7).
+The author's decisions are D110 to D119 (`docs/decisions.md`, Part 7).
 
 - **Machines.** Two `r7a.xlarge` instances (AMD EPYC 9R14, Zen 4, 4 vCPU, 32 GiB) in `us-east-1`, Ubuntu 24.04, the machine
   of the CANS paper. Created by hand; `scripts/cloud/provision.sh` accepts this CPU without a warning. Rust 1.85.0,
@@ -325,10 +327,17 @@ The author's decisions are D110 to D115 (`docs/decisions.md`, Part 7).
 - **d = 3 only.** The BFF variants run at `d = 3` (no recipe change; the driver selects the `d3` variants).
 - **Configurations decided for this run.** RisePIR uses `(arity, bucket) = (2, 4)` (D110); KPIR-index uses `kappa = 9` at
   both sizes (D111); KPIR^hash uses Hao et al.'s `sqrt(m w)` bins, `mean_load` 65 at 256 B and 33 at 1024 B (D112);
-  `chalamet-layout-f` and `ibff-hom-f` also run at 1024 B (D113). `kappa` is 9 everywhere. For the tall FrodoPIR rows with
-  `rho = N` (`chalamet-layout-f`, `ibff-hom-f`, `kpir-kvs-f`) the paper cites the Bernstein tail, `log2 delta` between -51.6
-  and -58.3 at `kappa = 9` (D114, `crates/pir/lwe/tests/app_pq.rs`); the CSV columns still carry the Hoeffding and
-  sub-Gaussian forms.
+  `chalamet-layout-f` and `ibff-hom-f` also run at 1024 B (D113).
+- **`kappa` per variant (D118).** The largest `kappa` with `delta_PIR <= 2^-41` (the adapter term is the other half of
+  `delta <= 2^-40`): 10 for `risepir-f` and `lanepir-f` at both sizes; 11 at 256 B and 10 at 1024 B for `kpir-hash-f`
+  (an override of `pir.kappa`); 9 for every other recipe (all SimplePIR recipes, `ibff-f`, `ibff-hom-f`,
+  `chalamet-layout-f`, `kpir-kvs-f`). Since `w = ceil((64 + 8 l) / kappa)`, `w` is 212 (256 B) and 826 (1024 B) at
+  `kappa = 10` and 192 (256 B) at `kappa = 11`.
+- **Failure-bound gate (D119).** All 13 recipes set `delta_target = -40`, so the bench refuses any measured row whose total
+  bound is above it. With the `kappa` above every variant of the run totals at most -51 (`params` shows the PIR term;
+  the weakest total is `kpir-hash-f@256`, -55.6). For the tall FrodoPIR rows with `rho = N` (`chalamet-layout-f`,
+  `ibff-hom-f`, `kpir-kvs-f`) the paper form is the Bernstein tail (D114, D117), `log2 delta` between -242.6 and -246.2 at
+  `kappa = 9` (`crates/pir/lwe/tests/app_pq.rs`); the CSV column `delta_form` is `paper`.
 - **Bookkeeping.** `run-set.sh` writes `machine.md`, `toolchain.txt`, `run_id`, `run-set.log`, `run-set.done` and
   `run-set.failed` into the results directory. A failed variant does not stop the set; re-run it with `--resume`. Answer rows
   carry `table = t2` and setup rows `table = setup`, because the report selects by exactly those tags (a row tagged

@@ -73,9 +73,12 @@ patterns of this file and asserts that the ID set equals the code's.
 - **Steps.** `params`, `table2`, `table3`, `expansion`, `appb`, `setup` are
   `scripts/reproduce-paper.sh` steps; `baselines`, `report` and `drift` consume
   them.
-- **Correctness target (D69).** Only `lanepir-*` sets `delta_target = -40`;
-  other rows report `log2_delta_pi` and name the `delta_form`. The text says
-  "LanePIR `bounds.rs` form", never "App. C".
+- **Correctness target (D69, D119).** The 13 recipes of the AWS run set
+  `delta_target = -40`, so the bench refuses any row above it; every row reports
+  `log2_delta_pi` and names the `delta_form` (`paper`, the Bernstein tail for a
+  ternary error, D117). The text never calls the form "App. C". `kappa` is per
+  variant (D118): 10 for `risepir-f` and `lanepir-f`, 11 at 256 B and 10 at
+  1024 B for `kpir-hash-f`, 9 elsewhere.
 - **Pins (D74, D81 (4)).** The `S-RHO-*` and `S-L-*` values, and every other
   value a recipe pins in `[expect."<variant>"]` (`rho`, `omega`, `lanes`, `w`,
   `cells_total` or `n_cells`, `expansion`), are compared with the rows:
