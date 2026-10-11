@@ -47,7 +47,7 @@ struct LeakyLwe;
 impl LweScheme for LeakyLwe {
     const NAME: &'static str = "frodo";
     const DEFAULT_LWE_DIM: u32 = 64;
-    const DEFAULT_CENTERING: Centering = Centering::Canonical;
+    const DEFAULT_CENTERING: Centering = Frodo::DEFAULT_CENTERING;
     const ERROR: ErrorDist = ErrorDist::Ternary;
     fn sample_secret<R: rand_core::CryptoRng + ?Sized>(_: &mut R, out: &mut [u32]) {
         out.fill(0);
@@ -68,7 +68,7 @@ struct SpyFrodo;
 impl LweScheme for SpyFrodo {
     const NAME: &'static str = "frodo";
     const DEFAULT_LWE_DIM: u32 = 64;
-    const DEFAULT_CENTERING: Centering = Centering::Canonical;
+    const DEFAULT_CENTERING: Centering = Frodo::DEFAULT_CENTERING;
     const ERROR: ErrorDist = ErrorDist::Ternary;
     fn sample_secret<R: rand_core::CryptoRng + ?Sized>(rng: &mut R, out: &mut [u32]) {
         Frodo::sample_secret(rng, out);
@@ -326,9 +326,13 @@ fn smoke_client_checks_public_params() {
     let mut small_n = good[..COUNT_AT + 4 + 4 * omega].to_vec();
     small_n[N_AT..N_AT + 4].copy_from_slice(&1u32.to_le_bytes());
     small_n[COUNT_AT..COUNT_AT + 4].copy_from_slice(&u32::try_from(omega).unwrap().to_le_bytes());
-    // The other centering, everything else untouched.
+    // The other centering, everything else untouched: Frodo's default is centered (byte 1, D116), so the
+    // tampered `Public` claims canonical cells (byte 0).
+    assert_eq!(pir.config().centering, Centering::Centered);
+    assert_eq!(good[CENTERING_AT], 1);
     let mut other = good.clone();
     other[CENTERING_AT] ^= 1;
+    assert_eq!(other[CENTERING_AT], 0);
 
     for (name, bytes) in [("lwe_dim", small_n), ("centering", other)] {
         let bad = LwePublic::from_bytes(&bytes).expect("tampered bytes still decode");

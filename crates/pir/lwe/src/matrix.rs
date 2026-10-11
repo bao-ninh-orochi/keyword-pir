@@ -4,6 +4,9 @@
 // core's and is checked with `check_limit`. The env-var wrappers `expand_public_matrix_parallel`
 // and `compute_hint_parallel` are deleted (`*_with_threads` stay and take the count from the
 // caller). Two tests added: `lift_equals_from_zp` and `lift_rejects_kappa_mismatch_and_over_limit`.
+// FrodoPIR's default is centered (D116; LanePIR: canonical): `canonical_database_keeps_cells_unchanged_for_frodo`
+// becomes `canonical_database_keeps_cells_unchanged` with an explicit `Centering::Canonical`, and
+// `centered_database_stores_negatives_for_frodo` is added; the `Database` doc says both flavors center.
 
 // PORTED-FROM: IKPIR crates/ikpir-common/src/backend/frodo/backend.rs @ fcfb2b5 (Apache-2.0)
 // Changed: only `compute_hint`/`compute_hint_parallel` are ported (the FrodoPIR and SimplePIR
@@ -165,8 +168,8 @@ pub fn expand_public_matrix_parallel_with_threads(
 
 /// The LA-PIR database `D ∈ Z_p^{ρ×ω}`, row-major, stored as `u32`
 /// "lifted" cells: canonical `[0, p)` or centered `[−p/2, p/2)` per
-/// [`Centering`] (Appendix C: SimplePIR's cells are centered, FrodoPIR's
-/// are canonical).
+/// [`Centering`] (both flavors default to centered, D116; Appendix C kept
+/// FrodoPIR's canonical).
 #[derive(Debug)]
 pub struct Database {
     shape: Shape,
@@ -519,9 +522,11 @@ pub fn compute_hint_parallel_with_threads(
 #[cfg(test)]
 mod tests {
     //! `compute_hint_matches_oracle` checks the hint matvec at several
-    //! tile boundaries and `centered_database_stores_negatives_for_simple`
-    //! pins the Appendix C centering split; the rest cover `PublicMatrix`/
-    //! `Database`/`Hint`'s own validated constructors.
+    //! tile boundaries, `centered_database_stores_negatives_for_simple`
+    //! and `centered_database_stores_negatives_for_frodo` pin that both
+    //! flavors center (D116; Appendix C's split kept FrodoPIR canonical);
+    //! the rest cover `PublicMatrix`/`Database`/`Hint`'s own validated
+    //! constructors.
 
     use super::*;
     use crate::scheme::{Frodo, LweScheme, Simple};
@@ -584,8 +589,8 @@ mod tests {
 
     /// Simple centers: a canonical cell `≥ p/2` is stored as a negative
     /// two's-complement `u32` and reads back correctly (reachability:
-    /// such a cell actually exists in the fixture). Frodo stores cells
-    /// unchanged.
+    /// such a cell actually exists in the fixture). `Canonical` stores
+    /// cells unchanged.
     #[test]
     fn centered_database_stores_negatives_for_simple() {
         let lwe =
@@ -612,12 +617,30 @@ mod tests {
         assert_eq!(db.into_zp(), cells);
     }
 
-    /// Frodo (Canonical) never negates: every stored cell equals its
-    /// input.
+    /// Frodo centers too (D116): its default stores exactly the cells
+    /// Simple's does, `p/2 ↦ −p/2` and `p − 1 ↦ −1`, and reads them back.
     #[test]
-    fn canonical_database_keeps_cells_unchanged_for_frodo() {
+    fn centered_database_stores_negatives_for_frodo() {
         let lwe =
             LweParams::from_bits(Frodo::DEFAULT_LWE_DIM, 9, Frodo::DEFAULT_CENTERING).unwrap();
+        let simple =
+            LweParams::from_bits(Simple::DEFAULT_LWE_DIM, 9, Simple::DEFAULT_CENTERING).unwrap();
+        let shape = Shape::new(2, 3).unwrap();
+        let p = lwe.plaintext_modulus();
+        let cells = vec![0u32, p / 2, p - 1, 100, 200, 300];
+        let db = Database::from_zp(shape, lwe, cells.clone(), &Limits::DEFAULT).unwrap();
+        let db_simple = Database::from_zp(shape, simple, cells.clone(), &Limits::DEFAULT).unwrap();
+        assert_eq!(db.lifted_cells(), db_simple.lifted_cells());
+        let signed: Vec<i32> = db.lifted_cells().iter().map(|&c| c as i32).collect();
+        assert_eq!(signed, vec![0, -256, -1, 100, 200, -212]);
+        assert_eq!(db.into_zp(), cells);
+    }
+
+    /// `Canonical` (LanePIR's FrodoPIR representation) never negates:
+    /// every stored cell equals its input.
+    #[test]
+    fn canonical_database_keeps_cells_unchanged() {
+        let lwe = LweParams::from_bits(Frodo::DEFAULT_LWE_DIM, 9, Centering::Canonical).unwrap();
         let shape = Shape::new(2, 3).unwrap();
         let p = lwe.plaintext_modulus();
         let cells = vec![0u32, p / 2, p - 1, 100, 200, 300];
