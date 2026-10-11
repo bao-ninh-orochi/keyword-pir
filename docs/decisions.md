@@ -828,3 +828,21 @@ first; false positives were passed, the rest fixed.
   sentence is the author's to reword (paper note N12, REPRODUCIBILITY §8). R5a: CLI expression ids
   stay a hand-listed table, a documented step of CONTRIBUTING. R6: the plain Ribbon plan reports the
   model expansion; no paper number reads it.
+- **D116 (U, 2026-10-11) — FrodoPIR stores centered cells.** `Frodo::DEFAULT_CENTERING` is `Centered`:
+  FrodoPIR stores its database cells in [−p/2, p/2), the representation of SimplePIR's App. C.1 (entries in
+  {−⌊p/2⌋, …, ⌈p/2⌉−1} "so that they have maximal norm ⌊p/2⌋"), which `Simple` already uses; LanePIR and IKPIR
+  stored FrodoPIR's cells canonical in [0, p). Reason: decoding is unchanged, because q = 2^32 and p = 2^κ give
+  Δ·p = q, so Δ·(v − p) ≡ Δ·v (mod q), `ans − s·H = e·D + Δ·x·D (mod q)` holds for either representative and
+  `round_q_to_p` returns v mod p. Security, sizes and server time are unchanged: the query s·A + e + Δ·x does not
+  involve the database, the LWE instance (n = 1566, ternary, q = 2^32, ρ samples) is the same, the hint A·D is a
+  public bijection of the database, and the kernel multiplies full `u32` cells, as it already does for SimplePIR.
+  The only effect is on the bound: ‖col‖² ≤ ρ(p/2)² instead of ρp², so the tail exponent is multiplied by 4
+  (Hoeffding Δ²/(2ρp²) instead of Δ²/(8ρp²), sub-Gaussian 3Δ²/(4ρp²) instead of 3Δ²/(16ρp²)). FrodoPIR's
+  Theorem 2 (q ≥ 8p²√m) and ChalametPIR's Lemma 2.2 (ternary case) assume entries up to p; centered, the FrodoPIR
+  condition becomes q ≥ 4p²√m. At κ = 9 the tall ρ = N rows (`chalamet-f`, `chalamet-layout-f`, `ibff-hom-f`,
+  `kpir-kvs-f`; union over the w columns of a read times the reads) move from about −30 to −34 to between −158.9
+  and −168.9 under LanePIR's `bounds.rs` (Hoeffding) form, so N2 (D21, D69) is resolved by centering. At κ = 10
+  the centered tall rows fail (Hoeffding 0, sub-Gaussian −5.2), so κ stays 9 and no recipe changes: centering is
+  worth about half a bit of κ. The port-fidelity tests (the golden digests and LanePIR's bound values) pass
+  `Centering::Canonical` explicitly. D105's security claim follows the default, so it now holds for centered
+  FrodoPIR and a canonical FrodoPIR reports `None`.

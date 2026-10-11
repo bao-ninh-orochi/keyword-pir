@@ -29,15 +29,18 @@ has `Alignment::Any`; a packed shape (`lanes > 1`, SimplePIR-like) is `SameSlot`
 1. `sum_j ans_j = sum_j (qu_j . D_j)` with `qu_j = s_j^T A_j + e_j^T + Delta u_{r_j}`, so
    `ans - sum_j s_j^T H_j = sum_j Delta c_j + sum_j e_j^T D_j` per column.
 2. The `e_j^T D_j` are independent across `j` (independent `A_j`, fresh `s_j`, `e_j`), so the sum is a
-   sum over `N = sum_j rho_j` independent ternary terms bounded by `p`.
-3. Hoeffding gives the per-column tail `2 exp(-Delta^2 / (8 N p^2))`, unioned over the `w` columns
-   (`log2_correctness_sum`); the labelled sub-Gaussian form `3 Delta^2 / (16 N p^2)` is reported next to it
+   sum over `N = sum_j rho_j` independent ternary terms bounded by `p/2` (FrodoPIR stores centered cells,
+   D116; `p` for canonical cells).
+3. Hoeffding gives the per-column tail `2 exp(-Delta^2 / (2 N p^2))` (`Delta^2 / (8 N p^2)` for canonical
+   cells), unioned over the `w` columns (`log2_correctness_sum`); the labelled sub-Gaussian form
+   `3 Delta^2 / (4 N p^2)` (canonical `3 Delta^2 / (16 N p^2)`) is reported next to it
    (`log2_correctness_sum_alt`, D21).
 4. Rounding recovers `sum_j c_j mod p` whenever the noise stays inside `(-Delta/2, Delta/2)`.
 
-**Note N2 (D69).** On the tall shape at kappa = 9 (N = 1.13e6, w = 918) the Hoeffding bound is `2^-32`, not
-`2^-40`; the sub-Gaussian form is `2^-53.4`. At kappa = 8, w = 1032 the merged Hoeffding bound is `2^-674.4`.
-`delta_target` is therefore per recipe.
+**Note N2 (D69), resolved by centering (D116).** With canonical cells the Hoeffding bound on the tall shape at
+kappa = 9 (N = 1.13e6, w = 918) is `2^-32`, not `2^-40`, and the sub-Gaussian form is `2^-53.4`. FrodoPIR's
+centered cells multiply the exponent by 4: `2^-160.5` (sub-Gaussian `2^-246.2`). At kappa = 8, w = 1032 the merged
+Hoeffding bound is `2^-2730.7` (`2^-674.4` canonical). `delta_target` stays per recipe.
 
 ## Enforced by
 
@@ -48,7 +51,7 @@ instance), `LwePir::log2_correctness_sum`, `LwePir::plan_sum`, `bounds::log2_mer
 
 - `prop_frodo_hom.rs::agg_and_recover_star_formula` (aggregate = wrapping sum; recovered = sum of cells)
 - `prop_frodo_hom.rs::instances_are_independent_and_secrets_fresh`
-- `prop_frodo_hom.rs::delta_hom_is_on_the_stacked_rows_and_the_2_pow_minus_32_note`
+- `prop_frodo_hom.rs::delta_hom_is_on_the_stacked_rows_and_centering_resolves_note_n2`
 - `prop_frodo_hom.rs::alignment_condition`
 - `prop_frodo_hom.rs::empirical_failure_rate_never_refutes_the_bound` (Clopper-Pearson, alpha = 1e-6; zero
   failures where the bound is at most `2^-30`)

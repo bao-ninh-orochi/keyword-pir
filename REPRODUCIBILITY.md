@@ -18,8 +18,9 @@ the numbers do and do not claim, and which steps are the author's by hand.
 - **Claimed.** Sizes are analytic payload lengths (`payload_len`, decimal kB and
   MB), asserted equal to the bytes of the messages the bench built.
 - **Not claimed.** No client-side timing is reported. The tall rows with
-  `rho = N` report about 2^-32 to 2^-34 as the failure bound (about 2^-53 in the
-  sub-Gaussian form); the paper chooses which form it cites (note N2). Rows
+  `rho = N` report 2^-158.9 to 2^-168.9 as the failure bound, since FrodoPIR
+  stores centered cells (D116; canonical cells gave about 2^-32 to 2^-34, note
+  N2, which centering resolves); no `delta_target` gates them (D69). Rows
   produced by the CLI, by `--dev`, by a debug build, by the `fast` profile, by
   MockPir (`insecure = 1`), or with any override (`--seed`, `--samples`,
   `--warmup-secs`, `--measurement-secs`, `--selfcheck-keys`, `--allow-debug`,
@@ -273,7 +274,9 @@ Filled by the run. Known before it:
   author's to reword.
 - **Failure bound (D69, N2).** Only the `lanepir` recipes carry a target (2^-40);
   other rows report `log2_delta_pi` with the form named (`lanepir_bounds_rs` or
-  `subgaussian`), never "App. C".
+  `subgaussian`), never "App. C". N2 is resolved by centering (D116): with
+  FrodoPIR's centered cells the tall rows print 2^-158.9 to 2^-168.9 under the
+  paper form at `kappa = 9`.
 - **Lane bump (note N12).** With `rho=target_load(..)` (`lanepir-f`), when no rho in the
   search range fits the target lanes, the server reseeds and finally fails; it never opens one
   more lane (design `TargetLoadNoBump`, as LanePIR). The paper point does not reach this (the
