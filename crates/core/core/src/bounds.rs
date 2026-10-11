@@ -7,7 +7,7 @@ use crate::prob::Log2Prob;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum BoundLabel {
-    /// The form LanePIR's `bounds.rs` proves: Hoeffding for the ternary error, Gaussian tail for SimplePIR.
+    /// The paper's form: the Bernstein tail for the ternary error (D117), the Gaussian tail for SimplePIR.
     Paper,
     /// The sub-Gaussian form (D21, D69); not proven in the paper.
     SubGaussian,

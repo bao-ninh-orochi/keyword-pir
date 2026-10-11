@@ -23,7 +23,7 @@ canonical sub-Gaussian ternary tail follow interleaved-bff-pir `crates/ibff-frod
 | `src/params.rs` | `src/params.rs` | `Limits` moves to core (`check_limit` helper); `Seed`, `LweParams`, `Shape` crate-private |
 | `src/matrix.rs` | `src/matrix.rs` | `Database::lift(CellMatrix, ..)` (one fused u16 to u32 pass); `from_zp` test-only; env-var wrappers deleted |
 | `src/engine.rs` | `src/pir.rs` | crate-private; `Zeroizing` secrets with redacted `Debug`; `sample_secret` + `public_half` split; `recover_sum`; `answer_fast` (feature `fast-kernel`) |
-| `src/bounds.rs` | `src/bounds.rs` | `Log2Prob` boundary, `u64` rows, labelled sub-Gaussian forms, merged bounds, `bound_forms`, `max_kappa`; `log2_add` dropped |
+| `src/bounds.rs` | `src/bounds.rs` | `Log2Prob` boundary, `u64` rows, labelled sub-Gaussian forms, merged bounds, `bound_forms`, `max_kappa`; `log2_add` dropped; the ternary paper form is the Bernstein tail (D117, LanePIR: Hoeffding), the Hoeffding values are a test-local reference |
 | `src/size.rs` | `src/size.rs` | `public_bytes`, `client_resident_bytes` added |
 | `src/error.rs` | `src/error.rs` | crate-private; `From<LweError> for Error` |
 | `src/engine_tests/{lemma_1,validation,parallel_equivalence}.rs` | `tests/*.rs` | moved into the crate (the engine is crate-private); imports retargeted |

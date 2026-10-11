@@ -62,7 +62,7 @@ def answer_row(variant, table, run, **kw):
         "cells_total": 1130496, "dev": 0, "contract": 1, "non_contract": "", "seed": f"label:keyword-pir/{recipe}",
         "pool": 64, "selfcheck_present": 16, "selfcheck_absent": 16, "sample_size": 100, "warmup_s": 3,
         "measurement_s": 5, "samples_total": 110, "answer_runs": 1, "log2_delta_pi": -45.2,
-        "delta_form": "lanepir_bounds_rs", "log2_delta_r": -60.1, "log2_xi_r": -57.5, "delta_target": "",
+        "delta_form": "paper", "log2_delta_r": -60.1, "log2_xi_r": -57.5, "delta_target": "",
         "basis": "pinned", "db_digest": "sha256:aa", "hint_digest": "sha256:bb", "map_bytes": 0, "public_bytes": 52,
     })
     ms = kw.pop("time_ms")

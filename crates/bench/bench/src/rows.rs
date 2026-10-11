@@ -100,7 +100,7 @@ pub fn bound_columns(b: &Bounds) -> BoundColumns {
     let pir_term = b.delta.terms.iter().find(|t| t.name != "delta_R");
     BoundColumns {
         log2_delta_pi: pir_term.map_or(f64::NEG_INFINITY, |t| t.value.log2()),
-        delta_form: "lanepir_bounds_rs",
+        delta_form: "paper",
         log2_delta_r: term(&b.delta.terms, "delta_R").unwrap_or(f64::NEG_INFINITY),
         log2_xi_r: term(&b.xi.terms, "xi_R").unwrap_or(f64::NEG_INFINITY),
         log2_delta_pi_alt: pir_term.and_then(|t| {

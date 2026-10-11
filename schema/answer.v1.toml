@@ -426,7 +426,7 @@ doc = "log2 of the adapter failure bound"
 name = "delta_form"
 group = "cost"
 type = "str"
-doc = "lanepir_bounds_rs or subgaussian (D69)"
+doc = "paper or subgaussian (D69, D117)"
 
 [[column]]
 name = "log2_delta_r"

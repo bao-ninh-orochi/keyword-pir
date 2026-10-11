@@ -58,7 +58,7 @@ pub struct Work {
 }
 
 /// `delta_Pi` over the `w` columns of one record (Def. 1) and `delta_lin` over all `omega` columns (Def. 7); equal
-/// for non-linear PIRs. `label` names the form (`hoeffding`, `gaussian`, `subgaussian`).
+/// for non-linear PIRs. `label` names the form (`bernstein`, `gaussian`, `subgaussian`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BoundForm {
     /// Which closed form this is.
@@ -69,7 +69,7 @@ pub struct BoundForm {
     pub delta_lin: Log2Prob,
 }
 
-/// The bounds of one PIR: `paper` is the form LanePIR's `bounds.rs` proves; `alt` is the labelled sub-Gaussian form
+/// The bounds of one PIR: `paper` is the paper's form (Bernstein for the ternary error, D117; Gaussian tail for SimplePIR); `alt` is the labelled sub-Gaussian form
 /// reported next to it (D21).
 #[derive(Clone, Debug, PartialEq)]
 pub struct PirBounds {
