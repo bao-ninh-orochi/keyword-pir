@@ -21,12 +21,11 @@ conformance tiers run only when the profile is set. The manual `heavy` job of `.
 (`workflow_dispatch` only) runs two commands:
 
 ```
-KWPIR_TESTKIT_PROFILE=heavy cargo test --release --workspace -- --skip refuse_debug_build_refuses_by_default
+KWPIR_TESTKIT_PROFILE=heavy cargo test --release --workspace
 KWPIR_TESTKIT_PROFILE=heavy cargo test --release --workspace -- --ignored --test-threads=1
 ```
 
-The first runs every test (minus the bench guard unit test that asserts a debug build, which cannot hold under
-`--release`), including the conformance tiers at Heavy sizes; the second runs the `#[ignore]`
+The first runs every test, including the conformance tiers at Heavy sizes; the second runs the `#[ignore]`
 probes one at a time. `KWPIR_TESTKIT_PROFILE=small cargo test --release --workspace` is the local check
 of the Small tier.
 
