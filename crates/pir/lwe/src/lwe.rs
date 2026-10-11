@@ -767,7 +767,7 @@ impl<S: LweScheme> IndexPir for LwePir<S> {
             // LanePIR's docs/parameters.md records the estimate for the default parameters only.
             security: (self.cfg.lwe_dim == S::DEFAULT_LWE_DIM
                 && self.cfg.centering == S::DEFAULT_CENTERING)
-                .then(|| SecurityClaim {
+                .then_some(SecurityClaim {
                     bits: 128.0,
                     assumption: "LWE (classical core-SVP, LanePIR docs/parameters.md)",
                 }),
