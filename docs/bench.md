@@ -20,7 +20,8 @@ recipe the timed closure is `d` partial answers plus the aggregation (D70); the 
 it with the calibrated harness (`agg_*` columns). The Sigma_part time of the same shape is the row of the matching
 `ibff-*` recipe.
 
-The binary `keyword-pir-bench` has the subcommands below. Exit codes: 0 ok, 1 error, 2 usage, 3 pin drift.
+The binary `keyword-pir-bench` is on no `PATH`: run every subcommand below as
+`cargo run --release --locked -p keyword-pir-bench -- <subcommand> <flags>`. Exit codes: 0 ok, 1 error, 2 usage, 3 pin drift.
 
 | Subcommand | Output |
 |---|---|
@@ -30,7 +31,7 @@ The binary `keyword-pir-bench` has the subcommands below. Exit codes: 0 ok, 1 er
 | `expand` | `expansion.csv`: smallest rho placing every key, lanes {1,2,4,8,16,33,66,128}, any-lane and hash-lane, `single` only at L = 1 (D70); `--dev`: m = 16384, lanes 1,4,16, seeds 1..2 |
 | `appb` | `appb.csv`: keys whose BFF probes share a lane of a row-major layout (`--lanes 69 --seeds 1..3`); `--dev`: m = 20000, lanes 7 |
 | `setup` | as the `setup` bench target |
-| `report` | the report generator: `tables.tex`, `summary.md`, `est-map.md`, `setup.tex`, the figure data and the drift table from the CSVs; `--verify` exits 4 on a contract violation, a missing row, pin drift or a failed gate, 6 on the expansion gate alone |
+| `report` | the report generator: `tables.tex`, `summary.md`, `est-map.md`, `setup.tex`, the figure data and the drift table from the CSVs; `--verify` exits 4 on a contract violation, a missing row, pin drift or a failed gate, 6 on the expansion gate alone. Inputs come from the directory of the table that owns them: `answer.csv`, and `expansion.csv`, `appb.csv`, `params.csv`, from `--table2-from`; `answer.csv`, `setup.csv` and `baselines/` from `--table3-from`; `results-dir` only when the table directory is not given (`summary.md` lists the directory of each input). `--session` compares the session of two run ids, the part before the first `+` |
 | `drift` | drift of the native Table III rows against the authors' code; exit 5 on FAIL |
 
 Scale flags (all subcommands that run a recipe): `--dev` is `m = 8192` with 32-byte values; `--m` and `--value-bytes`
@@ -97,18 +98,28 @@ with the adapter alone (fit, place, solve, peel; no PIR setup, `BenchKeyword::pr
 `answer` re-derives from the built instance. A paper-scale recipe without pins refuses to run unless
 `--allow-unpinned`. Recipes in the repository keep every block empty until the author's first run.
 
+## The expansion gate baseline (D70)
+
+`docs/data/e2_expansion.paper.csv` is the figure data the paper has today, copied byte for byte on 2026-10-11
+from `paper/main/figures/data/e2_expansion.csv` (identical to `crates/bench/bench/tests/fixtures/golden/e2_expansion.csv`;
+sha256 `514019a6a64b87e8d3359a0e3201c25f5218a7e8467bf4915f1d618d34347d56`). `reproduce-paper.sh` passes it as
+`--figure-baseline` when the expansion step is selected (not under `--dev`), and the final report command does too, so
+a new `e_mean` outside `[e_min - 0.005, e_max + 0.005]` of the old line exits 6.
+
 ## What the author runs (nothing here runs during development)
 
 ```
+# shorthand for the binary (it is on no PATH)
+BB="cargo run --release --locked -p keyword-pir-bench --"
 # once, on the laptop: write the pins into recipes/*.toml, review, commit, tag
-keyword-pir-bench pins
+$BB pins
 # a variant
 cargo bench -p keyword-pir-bench --bench answer -- --recipe lanepir-s@256
 cargo bench -p keyword-pir-bench --bench setup  -- --recipe lanepir-f@256 --trials 3
 cargo bench -p keyword-pir-bench --bench kernel_parity -- --recipe lanepir-f@256
-keyword-pir-bench expand && keyword-pir-bench appb
+$BB expand && $BB appb
 # smoke / rehearsal (minutes; MockPir needs --features mock)
-keyword-pir-bench pins --dev && keyword-pir-bench params --dev
+$BB pins --dev && $BB params --dev
 ```
 
 `scripts/reproduce-paper.sh` drives these steps; see `REPRODUCIBILITY.md`. The manual gates (kernel parity within 3

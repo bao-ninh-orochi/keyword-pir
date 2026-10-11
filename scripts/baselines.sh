@@ -15,7 +15,7 @@
 #
 # Usage:
 #   scripts/baselines.sh [--only ikpir|kpir-index|chalamet] [--dir DIR]
-#                        [--dev] [--dry-run] [--force]
+#                        [--dev] [--dry-run] [--force] [--fetch-only]
 #
 #   --only NAME   Run just one baseline (default: all three).
 #   --dir DIR     Where results and the provenance CSV land (default:
@@ -26,6 +26,12 @@
 #   --dry-run     Print what would be cloned, built and run, and do nothing
 #                 else: no clone, no build, no directory is created. Safe on
 #                 a machine without access to the private ChalametPIR repo.
+#   --fetch-only  Clone (or update) each selected baseline and check it out at its
+#                 pinned commit, then stop: no build, no run, no provenance row
+#                 and no results directory. A checkout that already holds the
+#                 pinned commit is not fetched again, so a later run needs no
+#                 network credential. reproduce-paper.sh runs this once before
+#                 its first step, while the SSH agent is still forwarded.
 #   --force       Run ChalametPIR at value_bits=8192 (1 kB) even when this
 #                 machine reports under 24 GB of RAM (it peaks at about 11-13
 #                 GB). Ignored under --dev.
@@ -39,7 +45,9 @@
 #   KPIR-index    its own scripts/headtohead.sh 1000000 (value_bytes 256, 1024).
 #   ChalametPIR   server_answer only (the Answer column), through its own
 #                 env-var knobs. The repository is private: it needs the
-#                 forwarded SSH agent (ssh -A) or your own gh login.
+#                 forwarded SSH agent (ssh -A; the default URL is the ssh
+#                 one) or, with an https KWPIR_CHALAMET_REPO_URL, your own
+#                 gh login.
 #
 # Output, under --dir (the layout `keyword-pir-bench report` and `drift` read):
 #   ikpir/ikpir-server/ikpir_headtohead_server_answer.csv
@@ -70,6 +78,7 @@ DIR_ARG=""
 DEV=0
 FORCE=0
 DRY_RUN=0
+FETCH_ONLY=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --only) ONLY="${2:-}"; shift 2 ;;
@@ -77,6 +86,7 @@ while [ $# -gt 0 ]; do
     --dev) DEV=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     --force) FORCE=1; shift ;;
+    --fetch-only) FETCH_ONLY=1; shift ;;
     *) die "unknown flag: $1 (see --help)" ;;
   esac
 done
@@ -93,7 +103,7 @@ esac
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$ROOT"
 
-check_toolchain
+[ "$FETCH_ONLY" -eq 1 ] || check_toolchain
 
 # Not under this checkout: a baseline cloned inside this tree makes cargo walk
 # upward to this repo's own workspace Cargo.toml and refuse to build any
@@ -105,7 +115,11 @@ case "$CHECKOUT_BASE" in
   "$ROOT"/*) die "KWPIR_BASELINES_DIR ($CHECKOUT_BASE) is inside this checkout; cargo would find $ROOT/Cargo.toml. Use a directory outside it." ;;
 esac
 
-if [ "$DRY_RUN" -eq 1 ]; then
+if [ "$FETCH_ONLY" -eq 1 ]; then
+  # Nothing is built or run: no provenance, no results directory.
+  DIR=""
+  [ "$DRY_RUN" -eq 1 ] || mkdir -p "$CHECKOUT_BASE"
+elif [ "$DRY_RUN" -eq 1 ]; then
   : "${KWPIR_RUN_ID:=$(default_run_id)}"
   : "${KWPIR_MACHINE:=$(machine_tag)}"
   export KWPIR_RUN_ID KWPIR_MACHINE
@@ -132,7 +146,7 @@ _init_provenance_csv() {
     printf '%s\n' "$PROVENANCE_HEADER" >"$PROVENANCE_CSV"
   fi
 }
-[ "$DRY_RUN" -eq 1 ] || _init_provenance_csv
+[ "$DRY_RUN" -eq 1 ] || [ "$FETCH_ONLY" -eq 1 ] || _init_provenance_csv
 
 TOOLCHAIN=$(rustc_version)
 
@@ -172,9 +186,12 @@ _plan() { log "dry-run: $*"; }
 _baseline_checkout() {
   local name="$1" url="$2" commit="$3"
   local dir="$CHECKOUT_BASE/$name"
-  if [ -d "$dir/.git" ]; then
+  if [ -d "$dir/.git" ] && git -C "$dir" cat-file -e "$commit^{commit}" 2>/dev/null; then
+    # Already here: no network, hence no credential, is needed.
+    log "$name: $commit is already in $dir; no fetch needed"
+  elif [ -d "$dir/.git" ]; then
     log "$name: fetching into the existing checkout at $dir"
-    ( cd "$dir" && git fetch --quiet origin ) || die "$name: git fetch failed in $dir"
+    ( cd "$dir" && git fetch --quiet origin ) || die "$name: git fetch failed in $dir (a private repo needs ssh -A or gh auth login)"
   else
     log "$name: cloning $url"
     rm -rf "$dir"
@@ -407,6 +424,21 @@ run_chalamet() {
 # ---------------------------------------------------------------------------
 # Dispatch
 # ---------------------------------------------------------------------------
+
+if [ "$FETCH_ONLY" -eq 1 ]; then
+  if [ "$DRY_RUN" -eq 1 ]; then
+    should_run ikpir && _plan "fetch-only: ikpir $KWPIR_IKPIR_REPO_URL @ $KWPIR_IKPIR_COMMIT into $CHECKOUT_BASE/ikpir"
+    should_run kpir-index && _plan "fetch-only: kpir-index $KWPIR_KPIR_INDEX_REPO_URL @ $KWPIR_KPIR_INDEX_COMMIT into $CHECKOUT_BASE/kpir-index"
+    should_run chalamet && _plan "fetch-only: chalamet $KWPIR_CHALAMET_REPO_URL @ $KWPIR_CHALAMET_COMMIT into $CHECKOUT_BASE/chalamet"
+    ok "baselines.sh --fetch-only dry-run complete (nothing was cloned)"
+    exit 0
+  fi
+  should_run ikpir && _baseline_checkout ikpir "$KWPIR_IKPIR_REPO_URL" "$KWPIR_IKPIR_COMMIT" >/dev/null
+  should_run kpir-index && _baseline_checkout kpir-index "$KWPIR_KPIR_INDEX_REPO_URL" "$KWPIR_KPIR_INDEX_COMMIT" >/dev/null
+  should_run chalamet && _baseline_checkout chalamet "$KWPIR_CHALAMET_REPO_URL" "$KWPIR_CHALAMET_COMMIT" >/dev/null
+  ok "baselines.sh --fetch-only complete: the selected baselines are at their pinned commits under $CHECKOUT_BASE"
+  exit 0
+fi
 
 if [ "$DRY_RUN" -eq 1 ]; then
   log "dry-run: nothing is cloned, built or written; results would land in $DIR"

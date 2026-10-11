@@ -19,3 +19,6 @@
 
 # Reference papers
 *.pdf
+
+# Report output written when a bench or test runs from a package directory.
+crates/**/results/

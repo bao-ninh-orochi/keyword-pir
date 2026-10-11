@@ -1,6 +1,6 @@
 # Drift: native Table III rows against the authors' code
 
-Tolerances: analytic bytes 0.1 percent (Chalamet bincode adds 8 B per `Vec`), expansion 0.5 percent, time within 5 percent (WARN above 5, FAIL above 10). Time rows show native / external; the others show (native - external) / external.
+Tolerances: analytic bytes 0.1 percent (Chalamet bincode adds 8 B per `Vec`; IKPIR adds a 12 B header per query and answer), expansion 0.5 percent, time within 5 percent (WARN above 5, FAIL above 10). Time rows show native / external; the others show (native - external) / external.
 
 | ID | Native | External | Measure | Status | Note |
 |---|---:|---:|---:|---|---|

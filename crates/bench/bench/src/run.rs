@@ -450,7 +450,6 @@ pub fn expand_cmd(
             what: "expansion-figure is not an expand sweep".into(),
         });
     };
-    let scaled = common.scale().is_scaled();
     let m = common
         .m
         .unwrap_or(if common.dev { 16_384 } else { recipe.store.m });
@@ -480,11 +479,7 @@ pub fn expand_cmd(
         jobs,
     };
     let meta = RunMeta::from_env();
-    let table = if scaled || m != recipe.store.m {
-        "dev".to_string()
-    } else {
-        "exp".to_string()
-    };
+    let table = study_table(common.dev, m, recipe.store.m).to_string();
     let list = expand::jobs_for(&run.lanes, &run.seeds, &run.variants);
     println!(
         "expand: m = {m}, beta = {beta}, eta = {}, {} jobs on {} workers",
@@ -502,6 +497,12 @@ pub fn expand_cmd(
         sink.append(r)?;
     }
     Ok(rows)
+}
+
+/// The `table` tag of a sweep row (`expand`, `appb`): `dev` iff `--dev` or the key count differs from the
+/// recipe's, else `exp`. Passing `--m` equal to the recipe's `store.m` (as the paper step does) stays `exp`.
+fn study_table(dev: bool, m: u64, recipe_m: u64) -> &'static str {
+    if dev || m != recipe_m { "dev" } else { "exp" }
 }
 
 /// The `appb` subcommand.
@@ -547,11 +548,7 @@ pub fn appb_cmd(
             .unwrap_or(3),
     };
     let meta = RunMeta::from_env();
-    let table = if common.dev || m != recipe.store.m {
-        "dev"
-    } else {
-        "exp"
-    };
+    let table = study_table(common.dev, m, recipe.store.m);
     let rows = appb::run(m, arity, &lanes, &seeds, &meta, &recipe, table)?;
     let mut sink = PlainSink::open(&common.results(), Kind::Appb)?;
     for r in &rows {
@@ -596,4 +593,16 @@ pub fn kernel_parity(a: &ParityArgs) -> Result<(), BenchError> {
 #[must_use]
 pub fn csv_path(dir: &Path, kind: Kind) -> std::path::PathBuf {
     dir.join(format!("{}.csv", kind.name()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::study_table;
+
+    #[test]
+    fn a_sweep_at_the_recipe_key_count_is_exp_even_when_m_is_passed() {
+        assert_eq!(study_table(false, 1_000_000, 1_000_000), "exp");
+        assert_eq!(study_table(false, 16_384, 1_000_000), "dev");
+        assert_eq!(study_table(true, 1_000_000, 1_000_000), "dev");
+    }
 }

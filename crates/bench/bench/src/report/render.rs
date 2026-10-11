@@ -202,6 +202,13 @@ fn sources(p: &Parts<'_>, out: &mut String) {
     );
     let _ = writeln!(
         out,
+        "- `params.csv`: `{}`; `expansion.csv`, `appb.csv`: `{}`; `setup.csv`, `baselines/`: `{}`",
+        p.opts.params_dir().display(),
+        p.opts.expansion_dir().display(),
+        p.opts.setup_dir().display()
+    );
+    let _ = writeln!(
+        out,
         "- baselines: {:?}, session check: {}",
         p.opts.baselines, p.opts.session
     );

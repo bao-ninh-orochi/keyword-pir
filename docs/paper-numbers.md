@@ -93,12 +93,13 @@ patterns of this file and asserts that the ID set equals the code's.
 `--baselines native|external|both` (default `both`). The real pairs are `KPI-S`
 (`kpir-index-s`), `RISE-S` and `RISE-F` (`risepir-*`) and `CHAL-F`
 (`chalamet-f`; the Table II layout row has no external twin). Native and
-external runs of a pair share a VM session (`--session` checks the `run_id`),
-so the "sessions differ" allowance does not apply.
+external runs of a pair share a VM session (`--session` compares the session of
+the two `run_id`s, the part before the first `+`: a resumed run appends
+`+r<UTC>`), so the "sessions differ" allowance does not apply.
 
 | Quantity | Tolerance | On violation |
 |---|---|---|
-| analytic query, answer, hint bytes (payload) | 0.1 percent; explained: Chalamet's bincode adds 8 B per `Vec` (up to 16 prefixes) | FAIL (modelling bug) |
+| analytic query, answer, hint bytes (payload) | 0.1 percent; explained: Chalamet's bincode adds 8 B per `Vec` (up to 16 prefixes), and IKPIR's query and answer carry a 12 B header (8 B epoch + 4 B length), EXPLAINED when the payload agrees to 0.1 percent without it | FAIL (modelling bug) |
 | expansion e | 0.5 percent | FAIL |
 | answer time, both sizes (D70) | within 5 percent | WARN above 5, FAIL above 10 |
 | kernel parity at equal width | 3 percent | manual author step (`REPRODUCIBILITY.md`) |

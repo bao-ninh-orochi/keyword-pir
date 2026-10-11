@@ -13,16 +13,19 @@
 #   <instance>         The VM name, for example kwpir-a.
 #   [zone]             Default us-central1-c.
 #   --project P        Default risepir-poc.
-#   --remote-dir DIR   Default ~/keyword-pir/results/ (the VM's results tree).
-#   --local-dir DIR    Default results/<instance>/ (under the repository).
+#   --remote-dir DIR   Default ~/keyword-pir/results (the VM's results tree).
+#   --local-dir DIR    Default results/<instance> (under the repository). It must
+#                      not exist yet, or be empty: the remote directory itself is
+#                      copied to it (its parent is created), so the run lands in
+#                      results/<instance>/run-A, not results/<instance>/results/run-A.
 #
-# The report command of REPRODUCIBILITY.md reads results/run-A and
-# results/run-B: either run reproduce-paper.sh with --results-dir results/run-A
-# on the VM, or point --table2-from / --table3-from at the run directory inside
-# results/<instance>/.
+# The final report of REPRODUCIBILITY.md reads
+# --table2-from results/kwpir-a/run-A --table3-from results/kwpir-b/run-B
+# (the VMs ran reproduce-paper.sh with --results-dir results/run-A and run-B).
 #
 # Example:
 #   scripts/cloud/fetch-results.sh kwpir-a us-central1-c
+#   scripts/cloud/fetch-results.sh kwpir-b us-central1-c
 #   scripts/cloud/fetch-results.sh kwpir-b us-central1-c --local-dir results/vm-b
 
 # Adapted from LanePIR scripts/aws/fetch-results.sh @ 13b6a5a (Apache-2.0).
@@ -45,7 +48,7 @@ fi
 
 PROJECT="risepir-poc"
 # shellcheck disable=SC2088  # a remote-side path: the tilde is for the VM's shell
-REMOTE_DIR="~/keyword-pir/results/"
+REMOTE_DIR="~/keyword-pir/results"
 LOCAL_DIR=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -55,14 +58,22 @@ while [ $# -gt 0 ]; do
     *) die "unknown flag: $1 (see --help)" ;;
   esac
 done
-[ -n "$LOCAL_DIR" ] || LOCAL_DIR="results/$INSTANCE/"
+[ -n "$LOCAL_DIR" ] || LOCAL_DIR="results/$INSTANCE"
+LOCAL_DIR="${LOCAL_DIR%/}"
+REMOTE_DIR="${REMOTE_DIR%/}"
 
 case "$INSTANCE$PROJECT" in
   *c3d*) die "refusing: '$INSTANCE' / '$PROJECT' names risepir-c3d, which this repository never touches" ;;
 esac
 command -v gcloud >/dev/null 2>&1 || die "gcloud is not on PATH (this script runs on the author's laptop)"
 
-mkdir -p "$LOCAL_DIR"
+# scp -r into a directory that does not exist yet makes that directory a copy of
+# the remote one; into an existing directory it would nest one level deeper.
+if [ -d "$LOCAL_DIR" ] && [ -n "$(ls -A "$LOCAL_DIR" 2>/dev/null)" ]; then
+  die "$LOCAL_DIR already exists and is not empty -- pass --local-dir with a new path, or move or remove it"
+fi
+[ -d "$LOCAL_DIR" ] && rmdir "$LOCAL_DIR"
+mkdir -p "$(dirname "$LOCAL_DIR")"
 log "gcloud compute scp --recurse $INSTANCE:$REMOTE_DIR -> $LOCAL_DIR (project $PROJECT, zone $ZONE)"
 gcloud compute scp --recurse --project "$PROJECT" --zone "$ZONE" \
   "$INSTANCE:$REMOTE_DIR" "$LOCAL_DIR"

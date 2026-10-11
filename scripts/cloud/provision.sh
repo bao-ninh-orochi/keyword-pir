@@ -26,14 +26,17 @@
 #
 #   --repo URL   Repository to clone
 #                (default: git@github.com:bao-ninh-orochi/keyword-pir.git).
-#   --ref REF    Branch, tag or commit to check out (default: main; the paper
-#                runs use the tag paper-run-1).
+#   --ref REF    Branch, tag or commit to check out. Default: none. An existing
+#                checkout keeps its HEAD (only the tags are fetched, so a VM
+#                that was put on paper-run-1 stays there); a fresh clone stays
+#                on the default branch. The paper runs use the tag paper-run-1.
 #   --dir DIR    Where to clone it (default: $HOME/keyword-pir).
 #   --verify     Install and clone nothing: check that the machine is ready
 #                (rustc 1.85.0 default, the packages present, the upgrade
 #                timers disabled, CPU and RAM as in the paper) and print
 #                scripts/machine-info.sh if the checkout exists. Exit 1 if a
-#                required item is missing.
+#                required item is missing. Warns (never fails) when the
+#                checkout's HEAD is not exactly at a tag.
 #
 # Steps: (1) report cloud and machine type from DMI and warn, never refuse, if
 # the CPU is not an AMD EPYC 7B12 or RAM is under 30 GiB; (2) install
@@ -45,8 +48,9 @@
 # build --release --locked (default features: no mock, no fast-kernel);
 # (7) print machine-info.sh --markdown.
 #
-# On a bare image run it twice, in this order: `provision.sh`, then
-# `provision.sh --verify`.
+# On a bare image run it in this order: `provision.sh --ref paper-run-1`, then
+# `source ~/.cargo/env` (the rustup installer only edits the shell profile, so
+# this session has no cargo on its PATH yet), then `provision.sh --verify`.
 
 # Adapted from LanePIR scripts/aws/provision-r7a.sh @ 13b6a5a (Apache-2.0).
 
@@ -61,7 +65,7 @@ usage() { awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' 
 if [[ "${1:-}" == -h || "${1:-}" == --help ]]; then usage; exit 0; fi
 
 REPO="git@github.com:bao-ninh-orochi/keyword-pir.git"
-REF="main"
+REF=""
 DIR="$HOME/keyword-pir"
 VERIFY=0
 while [ $# -gt 0 ]; do
@@ -143,6 +147,9 @@ verify() {
   fi
   if [ -d "$DIR/.git" ]; then
     ok "checkout: $DIR at $(git -C "$DIR" rev-parse --short=12 HEAD) ($(git -C "$DIR" describe --tags --always 2>/dev/null || echo untagged))"
+    if ! git -C "$DIR" describe --exact-match --tags HEAD >/dev/null 2>&1; then
+      warn "checkout HEAD is not exactly at a tag; the paper runs use the tag paper-run-1 (git checkout paper-run-1, or provision.sh --ref paper-run-1)"
+    fi
     if [ -f "$DIR/scripts/machine-info.sh" ]; then
       ( cd "$DIR" && bash scripts/machine-info.sh --markdown )
     fi
@@ -201,19 +208,28 @@ rustup default 1.85.0
 # 5. Clone and check out
 # ---------------------------------------------------------------------------
 
-log "repository: $REPO @ $REF -> $DIR"
+log "repository: $REPO @ ${REF:-<keep HEAD / default branch>} -> $DIR"
 log "(private repo: connect with a forwarded SSH agent for the git@ URL, or run"
 log " 'gh auth login' on this VM and pass an https:// --repo; this script never"
 log " stores a credential of its own)"
 if [ -d "$DIR/.git" ]; then
-  warn "$DIR is already a git checkout; fetching and checking out $REF instead of re-cloning"
-  ( cd "$DIR" && git fetch --quiet --tags origin && git checkout --quiet "$REF" ) \
-    || die "git fetch/checkout $REF failed in $DIR -- check your SSH agent forward or gh auth login"
+  if [ -n "$REF" ]; then
+    warn "$DIR is already a git checkout; fetching and checking out $REF instead of re-cloning"
+    ( cd "$DIR" && git fetch --quiet --tags origin && git checkout --quiet "$REF" ) \
+      || die "git fetch/checkout $REF failed in $DIR -- check your SSH agent forward or gh auth login"
+  else
+    warn "$DIR is already a git checkout; keeping its HEAD (fetching tags only)"
+    ( cd "$DIR" && git fetch --quiet --tags origin ) \
+      || die "git fetch --tags failed in $DIR -- check your SSH agent forward or gh auth login"
+  fi
 else
   git clone "$REPO" "$DIR" \
     || die "git clone $REPO failed -- check your SSH agent forward or gh auth login"
-  ( cd "$DIR" && git checkout --quiet "$REF" ) || die "git checkout $REF failed in $DIR"
+  if [ -n "$REF" ]; then
+    ( cd "$DIR" && git checkout --quiet "$REF" ) || die "git checkout $REF failed in $DIR"
+  fi
 fi
+log "checkout: $(git -C "$DIR" describe --tags --always 2>/dev/null || echo untagged) ($(git -C "$DIR" rev-parse --short=12 HEAD))"
 
 # ---------------------------------------------------------------------------
 # 6. Build, then print the machine report
@@ -229,4 +245,4 @@ else
 fi
 
 ok "provisioning complete: $DIR"
-log "next: scripts/cloud/provision.sh --verify, then tmux new -s kw 'scripts/reproduce-paper.sh ...' (REPRODUCIBILITY.md)"
+log "next: source ~/.cargo/env, then scripts/cloud/provision.sh --verify, then tmux new -s kw 'scripts/reproduce-paper.sh ...; exec bash' (REPRODUCIBILITY.md)"
