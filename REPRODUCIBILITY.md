@@ -313,10 +313,15 @@ binary is on no `PATH`: every `keyword-pir-bench` command is
 `cargo run --release --locked -p keyword-pir-bench --`.
 
 ```console
-# 0. laptop: pins first, review and commit them, then cut the tag
+# 0. laptop: pins first on a branch, review them, merge them through a PR (CI green,
+#    squash-merge), then tag the merge commit on main
+$ git switch -c chore/paper-pins origin/main
 $ scripts/reproduce-paper.sh --only pins
 $ git add recipes && git commit -S -m "chore(recipes): pin the paper-scale fits"
-$ git tag -s paper-run-1 && git push origin main paper-run-1
+$ git push -u origin chore/paper-pins && gh pr create --fill
+$ gh pr merge --squash --delete-branch     # once CI is green
+$ git switch main && git pull --ff-only
+$ git tag -s paper-run-1 && git push origin paper-run-1
 
 # 1. laptop: two VMs (project risepir-poc; never touch risepir-c3d)
 $ gcloud compute instances create kwpir-a --project risepir-poc --zone us-central1-c \
