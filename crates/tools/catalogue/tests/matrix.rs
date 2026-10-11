@@ -293,3 +293,84 @@ fn every_leaf_under_every_compiler_agrees_with_the_matrix() {
     eprintln!("{n} leaf x compiler cells agree");
     assert!(n > 200, "only {n} cells");
 }
+
+/// The ids written in a row, outermost first.
+fn row_ids(row: &str) -> Vec<String> {
+    let e = keyword_pir_recipe::expr::parse(row).unwrap();
+    let mut ids = Vec::new();
+    let mut node = Some(&e);
+    while let Some(n) = node {
+        ids.push(n.id().to_string());
+        node = n.inner();
+    }
+    ids
+}
+
+/// Catalogue ids that no row or column of `matrix.rs` needs, each with its reason. Anything else that the
+/// registry knows must appear in `ROWS` (adapters, compilers) or `PIRS` (PIRs). Entries of maturity
+/// `InsecureTest` (the mock PIR and the toy adapters of the `mock` feature) are never rows or columns.
+const NO_ROW: &[(&str, &str)] = &[
+    (
+        "index",
+        "plan-only baseline of the relative columns, not an adapter that builds",
+    ),
+    (
+        "firstfit",
+        "a lane compiler whose cells equal anylane's; no row yet",
+    ),
+    (
+        "single",
+        "a lane compiler whose cells equal anylane's; no row yet",
+    ),
+];
+const NO_COLUMN: &[(&str, &str)] = &[
+    ("model-sqrt", "plan-only cost model, no Setup"),
+    ("model-linear", "plan-only cost model, no Setup"),
+];
+
+/// Adding an adapter, a compiler or a PIR to the registry without adding its row or column to
+/// `crates/tools/catalogue/src/matrix.rs` leaves it out of `docs/compat-matrix.md` (the generator iterates `ROWS`
+/// and `PIRS`). This guard fails with the missing ids instead.
+#[test]
+fn every_catalogue_entry_has_a_matrix_row_or_column() {
+    let r = keyword_pir_catalogue::builtin();
+    let in_rows: std::collections::BTreeSet<String> =
+        ROWS.iter().flat_map(|row| row_ids(row)).collect();
+    // an adapter that is another's lane twin is written with the twin's expression id
+    let twins: std::collections::BTreeSet<&str> =
+        r.adapters().iter().filter_map(|e| e.lane_twin).collect();
+    let mut missing = Vec::new();
+    let real = |m: &keyword_pir_registry::EntryMeta| m.maturity != Maturity::InsecureTest;
+    for id in r
+        .adapters()
+        .iter()
+        .map(|e| e.meta)
+        .chain(r.compilers().iter().map(|e| e.meta))
+        .filter(real)
+        .map(|m| m.id)
+    {
+        let excused = NO_ROW.iter().any(|(x, _)| *x == id) || twins.contains(id);
+        if !in_rows.contains(id) && !excused {
+            missing.push(format!("adapter or compiler `{id}` (add a row to ROWS)"));
+        }
+    }
+    for id in r.pirs().iter().map(|e| e.meta).filter(real).map(|m| m.id) {
+        let excused = NO_COLUMN.iter().any(|(x, _)| *x == id);
+        if !PIRS.contains(&id) && !excused {
+            missing.push(format!("PIR `{id}` (add it to PIRS)"));
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "crates/tools/catalogue/src/matrix.rs does not cover the registry (or list the id in the commented exclusions \
+         of this test): {}",
+        missing.join("; ")
+    );
+    // an exclusion must name a real entry, so the lists cannot go stale
+    for (id, _) in NO_ROW.iter().chain(NO_COLUMN) {
+        let known = r.adapters().iter().any(|e| e.meta.id == *id)
+            || r.compilers().iter().any(|e| e.meta.id == *id)
+            || r.pirs().iter().any(|e| e.meta.id == *id);
+        assert!(known, "stale exclusion `{id}`");
+    }
+}

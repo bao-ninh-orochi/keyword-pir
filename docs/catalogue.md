@@ -187,7 +187,7 @@ Unit window (tau = 1). Not mergeable (the coefficients depend on the key, D26). 
 
 | parameter | type | default | range | meaning |
 |---|---|---|---|---|
-| beta | int | 128 | 1..=4096 | band width; the built values are 32, 64, 128 and 256 |
+| beta | int | 128 | 32..=256 | band width: one of 32, 64, 128 and 256 (32 only under a lane compiler; the range shown is the smallest and the largest) |
 | f | int | 64 | 1..=64 | fingerprint bits |
 
 ### `ribbon-lane`
@@ -206,7 +206,7 @@ Written `ribbon{..}` in expressions; the registry resolves it to this entry dire
 
 | parameter | type | default | range | meaning |
 |---|---|---|---|---|
-| beta | int | 128 | 1..=4096 | band width; the built values are 32, 64, 128 and 256 |
+| beta | int | 128 | 32..=256 | band width: one of 32, 64, 128 and 256 (32 only under a lane compiler; the range shown is the smallest and the largest) |
 | f | int | 64 | 1..=64 | fingerprint bits |
 
 ### `scf`
@@ -221,7 +221,7 @@ d-ary segmented cuckoo filter (RisePIR's layout): natively d-partite, pick decod
 - probes: arity
 - tau: -
 
-The sizing rule has no default (D45). pow2_load(0.96) gives e = 1.0486 at m = 10^6.
+The sizing rule has no default (D45). pow2_load(0.96) gives e = 1.0486 at m = 10^6. With grow=true a failed build doubles the segment (e doubles, at most 3 times); the plan and the typical e show the base sizing.
 
 | parameter | type | default | range | meaning |
 |---|---|---|---|---|
@@ -229,6 +229,7 @@ The sizing rule has no default (D45). pow2_load(0.96) gives e = 1.0486 at m = 10
 | bucket | int | 1 | 1..=4 | slots per bucket |
 | sizing | string | required | - | segment sizing: pow2_load(load) or from_num_items (required: e = 2.10 never appears silently, D45) |
 | f | int | 64 | 1..=64 | fingerprint bits |
+| grow | bool | false | - | opt-in grow_on_fail: after 16 failed reseeds double the segment (e doubles; the plan keeps the base sizing), at most 3 times |
 
 ## Compilers
 

@@ -77,9 +77,9 @@ const RIBBON_PARAMS: &[ParamSpec] = &[
     int(
         "beta",
         128,
-        1,
-        4096,
-        "band width; the built values are 32, 64, 128 and 256",
+        32,
+        256,
+        "band width: one of 32, 64, 128 and 256 (32 only under a lane compiler; the range shown is the smallest and the largest)",
     ),
     F,
 ];
@@ -107,6 +107,13 @@ const MPHF_PARAMS: &[ParamSpec] = &[
 // `scf` and `hashbins` have a required parameter (D45, D49: there is no default for the sizing rule or the mean
 // load). The generated test `build_matches_declared` builds the declaration's instance from the parameter
 // defaults, so the declaration carries a default (the paper point) and `register` swaps in the required specs.
+const SCF_GROW: ParamSpec = ParamSpec {
+    name: "grow",
+    ty: ParamTy::Bool,
+    default: ParamDefault::Bool(false),
+    range: None,
+    doc: "opt-in grow_on_fail: after 16 failed reseeds double the segment (e doubles; the plan keeps the base sizing), at most 3 times",
+};
 const SCF_DECL: &[ParamSpec] = &[
     int("arity", 4, 2, 8, "candidate buckets per key (segments)"),
     int("bucket", 1, 1, 4, "slots per bucket"),
@@ -118,6 +125,7 @@ const SCF_DECL: &[ParamSpec] = &[
         doc: "segment sizing: pow2_load(load) or from_num_items",
     },
     F,
+    SCF_GROW,
 ];
 const SCF_PARAMS: &[ParamSpec] = &[
     SCF_DECL[0],
@@ -130,6 +138,7 @@ const SCF_PARAMS: &[ParamSpec] = &[
         doc: "segment sizing: pow2_load(load) or from_num_items (required: e = 2.10 never appears silently, D45)",
     },
     F,
+    SCF_GROW,
 ];
 const BINS_DECL: &[ParamSpec] = &[
     ParamSpec {
@@ -251,7 +260,7 @@ declare_adapter! {
     module: scf_decl, ty: Scf, shape: Probe,
     id: "scf", name: "Segmented cuckoo filter", maturity: Maturity::Reference, cites: NOCITE,
     summary: "d-ary segmented cuckoo filter (RisePIR's layout): natively d-partite, pick decode",
-    notes: "The sizing rule has no default (D45). pow2_load(0.96) gives e = 1.0486 at m = 10^6.",
+    notes: "The sizing rule has no default (D45). pow2_load(0.96) gives e = 1.0486 at m = 10^6. With grow=true a failed build doubles the segment (e doubles, at most 3 times); the plan and the typical e show the base sizing.",
     crate_name: "keyword-pir-scf",
     caps: [Partite, PickDecode], flags: AdapterCaps::NONE, lane_twin: None,
     decode: DecodeKind::Pick,
@@ -261,7 +270,8 @@ declare_adapter! {
     params: SCF_DECL,
     build: |p| {
         let rule = segment_rule(p.str("sizing").ok_or_else(|| Error::invalid("scf needs `sizing`"))?)?;
-        let a = Scf::new(uint(p, "arity")?, uint(p, "bucket")?, uint(p, "f")?, rule)?;
+        let grow = matches!(p.get("grow"), Some(keyword_pir_registry::ParamValue::Bool(true)));
+        let a = Scf::new(uint(p, "arity")?, uint(p, "bucket")?, uint(p, "f")?, rule)?.with_grow(grow);
         Ok(DynAdapterAny::Probe(erase_adapter(a).partite().pick_decode().finish()))
     },
     ctor: Scf::new(4, 1, 16, keyword_pir_scf::SegmentRule::Pow2AtMostLoad(0.9)).unwrap(),

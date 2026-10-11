@@ -189,7 +189,15 @@ fn invalid_input_is_an_error_not_a_panic() {
     };
     assert!(keyword_pir_catalogue::to_registry_expr(&with_hole).is_err());
     // an unsupported band width
-    let (_, e) = parse_resolved("ribbon{beta=100}", Flavor::Simple).unwrap();
+    // (the grammar refuses it first, and names the allowed values)
+    let refused = parse_resolved("ribbon{beta=100}", Flavor::Simple).unwrap_err();
+    assert!(
+        refused.to_string().contains("32, 64, 128, 256"),
+        "{refused}"
+    );
+    // the registry refuses it too when it is handed the expression directly
+    let params = ParamMap::new().with("beta", 100i64).with("f", 64i64);
+    let e = keyword_pir_registry::AdapterExpr::leaf("ribbon", params);
     let err = assemble_adapter(&reg, &e).unwrap_err();
     assert!(
         err.code.is_none() && err.to_string().contains("beta"),

@@ -745,6 +745,8 @@ pub enum IdKind {
 pub enum ParamTy {
     /// An integer in `lo..=hi`.
     Int(i64, i64),
+    /// An integer from a fixed set (sorted), such as the Ribbon band widths the build supports.
+    OneOf(&'static [i64]),
     /// A positive int or float.
     Number,
     /// One of the listed identifiers (empty list: any identifier).
@@ -753,6 +755,8 @@ pub enum ParamTy {
     Rho,
     /// A segment-sizing value.
     Sizing,
+    /// `true` or `false`.
+    Bool,
 }
 
 /// What happens when a parameter is not written.
@@ -768,8 +772,23 @@ pub enum ParamDefault {
     Ident(&'static str),
     /// `auto`: resolved per PIR flavor ([`Flavor`]); `auto` may also be written.
     Auto,
-    /// `wholerows`: 1 for `shape=kpir`, 0 for `shape=tight` (D46).
+    /// `wholerows`: 1 for `shape=kpir`, 0 for `shape=tight` (D46). Writing `-1` (the registry's
+    /// sentinel for this) means the same and resolves to that value.
     SlackFromShape,
+    /// The parameter stays absent; writing the given integer (the registry's "off" value) is the
+    /// same as omitting it, so `resolve` drops it (`firstfit{cap=0}` is `firstfit`).
+    OptionalOff(i64),
+}
+
+impl ParamTy {
+    /// The smallest and largest integer this type accepts; `None` for a non-integer type.
+    pub fn int_range(&self) -> Option<(i64, i64)> {
+        match *self {
+            ParamTy::Int(lo, hi) => Some((lo, hi)),
+            ParamTy::OneOf(set) => Some((*set.first()?, *set.last()?)),
+            _ => None,
+        }
+    }
 }
 
 /// One parameter of a known id.
@@ -800,6 +819,10 @@ const fn p(name: &'static str, ty: ParamTy, default: ParamDefault) -> ParamDef {
 
 const F: ParamDef = p("f", ParamTy::Int(1, 64), ParamDefault::Int(64));
 
+/// The Ribbon band widths the build supports (`ribbon_build`). The toy lane structure ignores `beta` and keeps
+/// the wide range.
+const BETAS: &[i64] = &[32, 64, 128, 256];
+
 static IDS: &[IdDef] = &[
     IdDef {
         id: "bff",
@@ -809,22 +832,25 @@ static IDS: &[IdDef] = &[
     IdDef {
         id: "ribbon",
         kind: IdKind::LeafAdapter,
-        params: &[p("beta", ParamTy::Int(1, 4096), ParamDefault::Int(128)), F],
+        params: &[p("beta", ParamTy::OneOf(BETAS), ParamDefault::Int(128)), F],
     },
     IdDef {
         id: "scf",
         kind: IdKind::LeafAdapter,
         params: &[
             p("arity", ParamTy::Int(2, 8), ParamDefault::Int(4)),
-            p("bucket", ParamTy::Int(1, 64), ParamDefault::Int(1)),
+            p("bucket", ParamTy::Int(1, 4), ParamDefault::Int(1)),
             p("sizing", ParamTy::Sizing, ParamDefault::Required),
             F,
+            // opt-in `grow_on_fail`: absent means off, and `grow=false` is dropped by `resolve`,
+            // so the canonical form (and hash) of every recipe without growth is unchanged
+            p("grow", ParamTy::Bool, ParamDefault::Optional),
         ],
     },
     IdDef {
         id: "pla",
         kind: IdKind::LeafAdapter,
-        params: &[p("eps", ParamTy::Int(1, 1024), ParamDefault::Int(4)), F],
+        params: &[p("eps", ParamTy::Int(0, 4096), ParamDefault::Int(4)), F],
     },
     IdDef {
         id: "hashbins",
@@ -835,7 +861,11 @@ static IDS: &[IdDef] = &[
         id: "mphf",
         kind: IdKind::LeafAdapter,
         params: &[
-            p("algo", ParamTy::Ident(&[]), ParamDefault::Ident("phast")),
+            p(
+                "algo",
+                ParamTy::Ident(&["phast", "fmph"]),
+                ParamDefault::Ident("phast"),
+            ),
             F,
         ],
     },
@@ -873,7 +903,7 @@ static IDS: &[IdDef] = &[
                 ParamTy::Ident(&["kpir", "tight"]),
                 ParamDefault::Required,
             ),
-            p("slack", ParamTy::Int(0, 64), ParamDefault::SlackFromShape),
+            p("slack", ParamTy::Int(-1, 64), ParamDefault::SlackFromShape),
         ],
     },
     IdDef {
@@ -893,7 +923,11 @@ static IDS: &[IdDef] = &[
     IdDef {
         id: "firstfit",
         kind: IdKind::Compiler,
-        params: &[p("cap", ParamTy::Int(1, 1 << 20), ParamDefault::Optional)],
+        params: &[p(
+            "cap",
+            ParamTy::Int(0, 1 << 20),
+            ParamDefault::OptionalOff(0),
+        )],
     },
     IdDef {
         id: "single",
@@ -984,6 +1018,29 @@ fn misplaced_message(id: &IdDef, param: &str) -> String {
     )
 }
 
+/// The compilers that place lane structures; only under one of them is the id of a leaf read as its lane twin.
+const LANE_COMPILERS: &[&str] = &["anylane", "hashlane", "firstfit", "single"];
+
+/// A value that is valid for the leaf only below some compilers. The plain Ribbon has no default load for a band
+/// of 32 (D80 (3)); its lane structure has none to choose.
+fn check_context(id: &str, parent: Option<&str>, pm: &Param) -> Result<(), ExprError> {
+    if id == "ribbon"
+        && pm.name == "beta"
+        && pm.value.as_int() == Some(32)
+        && !parent.is_some_and(|p| LANE_COMPILERS.contains(&p))
+    {
+        return Err(ExprError::new(
+            format!(
+                "`beta=32` of `ribbon` needs a lane compiler above it ({}); the plain Ribbon has no \
+                 default load for a band of 32, so use 64, 128 or 256",
+                LANE_COMPILERS.join(", ")
+            ),
+            pm.span,
+        ));
+    }
+    Ok(())
+}
+
 fn check_param(id: &IdDef, def: &ParamDef, pm: &Param) -> Result<(), ExprError> {
     let err = |m: String| Err(ExprError::new(m, pm.span));
     let name = def.name;
@@ -1005,6 +1062,17 @@ fn check_param(id: &IdDef, def: &ParamDef, pm: &Param) -> Result<(), ExprError> 
                 id.id
             )),
         },
+        ParamTy::OneOf(set) => match pm.value.as_int() {
+            Some(i) if set.contains(&i) => Ok(()),
+            _ => {
+                let list: Vec<String> = set.iter().map(i64::to_string).collect();
+                err(format!(
+                    "`{name}` of `{}` must be one of {}",
+                    id.id,
+                    list.join(", ")
+                ))
+            }
+        },
         ParamTy::Number => match pm.value.as_f64() {
             Some(x) if x > 0.0 && x.is_finite() => Ok(()),
             _ => err(format!("`{name}` of `{}` must be a positive number", id.id)),
@@ -1023,6 +1091,10 @@ fn check_param(id: &IdDef, def: &ParamDef, pm: &Param) -> Result<(), ExprError> 
         },
         ParamTy::Rho => RhoPolicy::from_value(&pm.value).map(|_| ()).or_else(err),
         ParamTy::Sizing => SegmentRule::from_value(&pm.value).map(|_| ()).or_else(err),
+        ParamTy::Bool => match pm.value {
+            Value::Bool(_) => Ok(()),
+            _ => err(format!("`{name}` of `{}` must be `true` or `false`", id.id)),
+        },
     }
 }
 
@@ -1111,8 +1183,10 @@ impl AdapterExpr {
     /// # Errors
     /// The first [`ExprError`] found, outermost node first.
     pub fn validate(&self) -> Result<(), ExprError> {
+        let mut above: Option<&str> = None;
         for n in self.nodes() {
             let id = n.id();
+            let parent = above.replace(id);
             let Some(def) = lookup(id) else {
                 return Err(ExprError::new(
                     format!("unknown adapter or compiler id `{id}`"),
@@ -1136,7 +1210,10 @@ impl AdapterExpr {
             }
             for pm in n.params() {
                 match def.params.iter().find(|q| q.name == pm.name) {
-                    Some(pd) => check_param(def, pd, pm)?,
+                    Some(pd) => {
+                        check_param(def, pd, pm)?;
+                        check_context(id, parent, pm)?;
+                    }
                     None => return Err(ExprError::new(misplaced_message(def, &pm.name), pm.span)),
                 }
             }
@@ -1173,6 +1250,14 @@ impl AdapterExpr {
         let mut params = Vec::new();
         for pd in def.params {
             let given = self.params().iter().find(|q| q.name == pd.name);
+            // a sentinel that means "as if omitted" (the registry's spelling of the default)
+            let given = given.filter(|q| {
+                !matches!(
+                    (pd.default, &q.value),
+                    (ParamDefault::SlackFromShape, Value::Int(-1))
+                        | (ParamDefault::OptionalOff(0), Value::Int(0))
+                )
+            });
             let (value, span) = match given {
                 Some(q) => (Some(q.value.clone()), q.span),
                 None => (None, self.span()),
@@ -1190,6 +1275,11 @@ impl AdapterExpr {
                     }
                 }
                 (None, _) => None,
+            };
+            // an optional flag at its default is not part of the canonical form
+            let value = match (pd.ty, pd.default, value) {
+                (ParamTy::Bool, ParamDefault::Optional, Some(Value::Bool(false))) => None,
+                (_, _, v) => v,
             };
             if let Some(value) = value {
                 params.push(Param {
@@ -1243,6 +1333,58 @@ mod tests {
             assert_eq!(e.to_string(), s, "canonical print of {s}");
             assert_eq!(ok(&e.to_string()), e);
         }
+    }
+
+    #[test]
+    fn scf_grow_is_opt_in_and_off_is_canonical_absence() {
+        let on = ok("scf{sizing=from_num_items,grow=true}");
+        assert_eq!(
+            on.resolve(Flavor::Simple).unwrap().to_string(),
+            "scf{arity=4,bucket=1,sizing=from_num_items,f=64,grow=true}"
+        );
+        let plain = "scf{arity=4,bucket=1,sizing=from_num_items,f=64}";
+        for src in [
+            "scf{sizing=from_num_items}",
+            "scf{sizing=from_num_items,grow=false}",
+        ] {
+            assert_eq!(ok(src).resolve(Flavor::Simple).unwrap().to_string(), plain);
+        }
+        assert!(ok("scf{sizing=from_num_items,grow=1}").validate().is_err());
+    }
+
+    #[test]
+    fn ranges_follow_what_the_build_accepts() {
+        let err = |src: &str| ok(src).validate().unwrap_err().message;
+        let m = err("ribbon{beta=100}");
+        assert!(m.contains("one of 32, 64, 128, 256"), "{m}");
+        assert!(ok("ribbon{beta=256}").validate().is_ok());
+        assert!(ok("anylane(ribbon{beta=32})").validate().is_ok());
+        assert!(ok("hashlane{lanes=4}(ribbon{beta=32})").validate().is_ok());
+        assert!(err("ribbon{beta=32}").contains("lane compiler"));
+        assert!(err("interleave(ribbon{beta=32})").contains("lane compiler"));
+        assert!(err("scf{sizing=from_num_items,bucket=5}").contains("1..=4"));
+        assert!(ok("pla{eps=0}").validate().is_ok());
+        assert!(ok("pla{eps=4096}").validate().is_ok());
+        assert!(ok("pla{eps=4097}").validate().is_err());
+        assert!(err("mphf{algo=chd}").contains("phast, fmph"));
+    }
+
+    #[test]
+    fn registry_sentinels_resolve_to_the_omitted_form() {
+        let r = |src: &str| ok(src).resolve(Flavor::Simple).unwrap().to_string();
+        assert_eq!(
+            r("wholerows{shape=kpir,slack=-1}(pla)"),
+            r("wholerows{shape=kpir}(pla)")
+        );
+        assert_eq!(
+            r("wholerows{shape=tight,slack=-1}(pla)"),
+            r("wholerows{shape=tight}(pla)")
+        );
+        assert_eq!(r("firstfit{cap=0}(ribbon)"), r("firstfit(ribbon)"));
+        assert_eq!(
+            r("firstfit{cap=8}(ribbon)"),
+            "firstfit{cap=8}(ribbon{beta=128,f=64})"
+        );
     }
 
     #[test]

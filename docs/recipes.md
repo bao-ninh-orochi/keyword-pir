@@ -104,17 +104,20 @@ resolved per PIR flavor: `simple` gives `rho=fit_square(0.99), l0=0`; `frodo` gi
 | id | kind | parameters (default) |
 |---|---|---|
 | `bff` | leaf | `arity` 3 or 4 (3), `f` (64) |
-| `ribbon` | leaf | `beta` (128), `f` |
-| `scf` | leaf | `arity` (4), `bucket` (1), `sizing` (required, D45), `f` |
-| `pla` | leaf | `eps` (4), `f` |
+| `ribbon` | leaf | `beta` 32, 64, 128 or 256 (128; 32 only under a lane compiler), `f` |
+| `scf` | leaf | `arity` 2 to 8 (4), `bucket` 1 to 4 (1), `sizing` (required, D45), `f`, `grow` (off; printed only when `true`) |
+| `pla` | leaf | `eps` 0 to 4096 (4), `f` |
 | `hashbins` | leaf | `mean_load` (required), `f` |
-| `mphf` | leaf | `algo` (phast), `f` |
+| `mphf` | leaf | `algo` phast or fmph (phast), `f` |
 | `toy-bff`, `toy-ribbon-lane` | leaf, mock recipes | as `bff`, `ribbon` |
 | `interleave`, `stack`, `onelane`, `single` | compiler | none |
-| `wholerows` | compiler | `shape` kpir or tight (required), `slack` (1 for kpir, 0 for tight, D46) |
+| `wholerows` | compiler | `shape` kpir or tight (required), `slack` -1 to 64 (1 for kpir, 0 for tight, D46; -1 means the same as omitted) |
 | `anylane` | compiler | `eta` (4), `l0` (auto), `rho` (auto) |
 | `hashlane` | compiler | `lanes` (required) |
-| `firstfit` | compiler | `cap` (optional) |
+| `firstfit` | compiler | `cap` 0 to 2^20 (none; 0 means the same as omitted) |
+
+The grammar and the registry state one range per parameter (`crates/tools/catalogue/tests/ranges.rs`
+checks that they agree), and `why-not` refuses what the build refuses.
 
 Function values (D66): `fit_square(fill)`, `target_load(load, step, max_retries)`,
 `explicit(rho)` for `rho`; `pow2_load(load)` and `from_num_items` for `sizing`.
