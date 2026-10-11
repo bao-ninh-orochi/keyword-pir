@@ -166,11 +166,11 @@ pub fn render(c: &Catalog, format: Format) -> Result<String, BenchError> {
 mod tests {
     use super::*;
 
-    /// The counts of 09 section 11: 21 Table II, 12 Table III and 4 setup variants.
+    /// The counts of 09 section 11 (Table II grown by D113): 23 Table II, 12 Table III and 4 setup variants.
     #[test]
     fn the_lists_have_the_counts_of_the_paper_run() {
         let l = lists(&Catalog::load(None).unwrap()).unwrap();
-        assert_eq!(l.t2.len(), 21, "{:?}", l.t2);
+        assert_eq!(l.t2.len(), 23, "{:?}", l.t2);
         assert_eq!(l.t3.len(), 12, "{:?}", l.t3);
         assert_eq!(l.setup.len(), 4);
         assert!(l.t2.contains(&"lanepir-s@1024".to_string()));

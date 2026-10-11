@@ -5,7 +5,7 @@ use keyword_pir_recipe::recipe::{Sweep, parse_master_seed};
 use keyword_pir_recipe::{Construction, DeltaTarget, PirKind, Recipe, VariantId};
 use std::collections::BTreeSet;
 
-/// 41 keyword variants of the paper zoo (S9 (d)), the dev and tiny smoke recipes, the sweeps.
+/// 43 keyword variants of the paper zoo (S9 (d)), the dev and tiny smoke recipes, the sweeps.
 fn expected_variants() -> Vec<&'static str> {
     vec![
         // Table II / P-STEPS: 2 x 2 x {s, f}
@@ -25,10 +25,12 @@ fn expected_variants() -> Vec<&'static str> {
         "ibff-f@256,d4",
         "ibff-f@1024,d3",
         "ibff-f@1024,d4",
-        // D70: ibff-hom-f@1024 and chalamet-layout-f@1024 are not generated
+        // D113: ibff-hom-f and chalamet-layout-f gain @1024 for the AWS run
         "ibff-hom-f@256,d3",
+        "ibff-hom-f@1024,d3",
         "ibff-hom-s@256,d3",
         "chalamet-layout-f@256",
+        "chalamet-layout-f@1024",
         "chalamet-f@256",
         "chalamet-f@1024",
         "kpir-index-s@256",
@@ -98,7 +100,7 @@ fn variant_id_set_equals_the_expected_list() {
         .iter()
         .filter(|v| !v.starts_with("dev-") && !v.starts_with("tiny-") && v.contains('@'))
         .count();
-    assert_eq!(n_zoo, 41);
+    assert_eq!(n_zoo, 43);
 }
 
 #[test]
@@ -175,11 +177,12 @@ fn every_pins_table_is_empty() {
 }
 
 #[test]
-fn override_gives_kpir_index_s_1024_kappa_8() {
+fn kpir_index_s_has_kappa_9_at_both_sizes() {
+    // D111: the CANS-era override to kappa = 8 at 1 kB is gone.
     let r = recipe("kpir-index-s");
     let at = |s: &str| r.resolve(r.find_variant(s).unwrap()).unwrap();
     assert_eq!(at("kpir-index-s@256").pir.unwrap().kappa, 9);
-    assert_eq!(at("kpir-index-s@1024").pir.unwrap().kappa, 8);
+    assert_eq!(at("kpir-index-s@1024").pir.unwrap().kappa, 9);
     assert_eq!(
         at("kpir-index-s@256").canonical_expr().unwrap(),
         "wholerows{shape=kpir,slack=1}(pla{eps=4,f=64})"
@@ -209,13 +212,26 @@ fn canonical_expressions_and_auto_per_flavor() {
     );
     assert_eq!(
         expr("risepir-f"),
-        "scf{arity=4,bucket=1,sizing=pow2_load(0.96),f=64}"
+        "scf{arity=2,bucket=4,sizing=pow2_load(0.96),f=64}"
     );
     assert_eq!(
         expr("hashlane-ribbon-s"),
         "hashlane{lanes=66}(ribbon{beta=128,f=64})"
     );
-    assert_eq!(expr("kpir-hash-s"), "hashbins{mean_load=256,f=64}");
+    assert_eq!(expr("kpir-hash-s"), "hashbins{mean_load=65,f=64}");
+    // D112: Hao's sqrt(m w) bins give mean_load 65 at 256 B and 33 at 1 kB
+    for b in ["kpir-hash-s", "kpir-hash-f"] {
+        let r = recipe(b);
+        let at = |s: &str| r.resolve(r.find_variant(s).unwrap()).unwrap();
+        assert_eq!(
+            at(&format!("{b}@256")).canonical_expr().unwrap(),
+            "hashbins{mean_load=65,f=64}"
+        );
+        assert_eq!(
+            at(&format!("{b}@1024")).canonical_expr().unwrap(),
+            "hashbins{mean_load=33,f=64}"
+        );
+    }
     assert_eq!(expr("liang-mphf-f"), "mphf{algo=phast,f=64}");
     // arity substituted per variant
     let r = recipe("ibff-f");

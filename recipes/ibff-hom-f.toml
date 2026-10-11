@@ -1,6 +1,6 @@
 # Sigma_hom with d hints on FrodoPIR (additive PIR; interleave(bff) is Partite + Mergeable).
-# Paper: Table II row 'Sigma_hom, d hints': 1.13 M cells, query 4 522 kB, answer 0.94 kB, hint 4.42 MB, time 71.1 ms (dagger: time of the Sigma_part row; the framework measures it directly, D70/N10).
-# IDs: T2-F-HOM-*, T2-F-HOM-AGG, T2-F-HOM-VS-PART. Only @256,d3 (D70: no @1024; arity axis declared as [3] so the id is ibff-hom-f@256,d3 as in 09).
+# Paper: Table II row 'Sigma_hom, d hints'. The numbers come from the AWS run (D115); the framework measures the time directly (D70/N10).
+# IDs: T2-F-HOM-*, T2-F-HOM-AGG, T2-F-HOM-VS-PART. Both sizes run (D113); arity axis declared as [3] so the ids are ibff-hom-f@256,d3 and ibff-hom-f@1024,d3.
 schema = "keyword-pir/recipe/v1"
 [recipe]
 id = "ibff-hom-f"
@@ -20,7 +20,7 @@ expr = "interleave(bff{arity=${arity},f=64})"
 m = 1_000_000
 workload = "synthetic"
 [variants]
-value_bytes = [256]
+value_bytes = [256, 1024]
 arity = [3]
 [seeds]
 master = "label:keyword-pir/ibff-hom-f"
@@ -33,3 +33,4 @@ delta_target = "none"
 # Pins stay EMPTY until the author's first run (`keyword-pir-bench pins --write`, D74).
 # Candidate pin keys: n_cells, rho, d.
 [expect."256,d3"]
+[expect."1024,d3"]

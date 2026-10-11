@@ -131,6 +131,13 @@ def t2_rows():
     rows.append(hom)
     rows.append(answer_row("chalamet-layout-f@256", "t2", run, time_ms=74.1, query_bytes=4521984, answer_bytes=940,
                            hint_bytes=1470000, num_queries=1, num_answers=1, cells_total=N, cells_touched=N, n=1566))
+    # D113: the AWS run adds the 1 kB rows of the two tall single-hint recipes (synthetic, 4x the 256 B sizes).
+    rows.append(answer_row("ibff-hom-f@1024,d3", "t2", run, time_ms=284.4, query_bytes=4521984, answer_bytes=3760,
+                           hint_bytes=17680000, num_queries=3, num_answers=1, cells_total=N, cells_touched=N, d=3,
+                           n=1566, agg_mean_ns=10000, agg_min_ns=9200, agg_max_ns=11600, agg_stddev_ns=400,
+                           agg_samples=1000))
+    rows.append(answer_row("chalamet-layout-f@1024", "t2", run, time_ms=296.4, query_bytes=4521984, answer_bytes=3760,
+                           hint_bytes=5880000, num_queries=1, num_answers=1, cells_total=N, cells_touched=N, n=1566))
     rows.append(answer_row("lanepir-s@256", "t2", run, time_ms=44.4, query_bytes=61100, answer_bytes=62000,
                            hint_bytes=79100000, num_queries=1, num_answers=1, cells_touched=LS["cells_total"], **LS))
     rows.append(answer_row("lanepir-f@256", "t2", run, time_ms=65.3, query_bytes=1010104, answer_bytes=3760,

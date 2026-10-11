@@ -4,7 +4,7 @@ The d-ary segmented cuckoo filter adapter `Scf` (RisePIR's layout). It is native
 d-partite (`Partite`) and decodes by picking (`PickDecode`).
 
 ```text
-scf{arity=4,bucket=1,sizing=pow2_load(0.96),f=64}
+scf{arity=2,bucket=4,sizing=pow2_load(0.96),f=64}
 ```
 
 - **Layout.** `arity` segments of `segment` buckets; a bucket is `bucket` slots of
@@ -12,8 +12,8 @@ scf{arity=4,bucket=1,sizing=pow2_load(0.96),f=64}
   segment `j`, the `d = arity` probes are the key's candidate buckets. An empty slot
   is all zero, so fingerprints are in `[1, 2^f - 1]`.
 - **Sizing has no default** (D66): `SegmentRule::Pow2AtMostLoad(l)` is the smallest
-  power-of-two segment with load at most `l` (4 x 2^18 slots, expansion 1.0486 at
-  m = 10^6, arity 4, bucket 1, l = 0.96); `FromNumItems` is RisePIR's conservative rule
+  power-of-two segment with load at most `l` (2 x 2^17 buckets of 4 slots = 2^20 slots,
+  expansion 1.0486 at m = 10^6, arity 2, bucket 4, l = 0.96, the CANS configuration, D110); `FromNumItems` is RisePIR's conservative rule
   (expansion 2.10 at the same point).
 - **Hashing.** Seeded SHAKE128 (`scf/positions`, `scf/fingerprint`) plus RisePIR's
   partial-key XOR chain, so any candidate and the fingerprint give all others.

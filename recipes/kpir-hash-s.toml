@@ -1,6 +1,6 @@
 # Hao et al. hash-to-bins keyword PIR: one probe, bins padded to the maximum load.
 # Paper: Table I row 'hash to bins' (1 query on N cells, e 1.142-1.873, one hash). Not in Tables II/III.
-# PLACEHOLDER: mean_load = 256 is a guess; calibrating to Hao's 1.142-1.873 needs the author's table (D49, open). The 'tables' field cannot name Table I (see s9-recipes-zoo.md).
+# mean_load follows Hao et al. (D112, resolves D49): sqrt(m*w) bins, i.e. mean_load = sqrt(m/w) = 65 at 256 B (w = 235) and 33 at 1024 B (w = 918). The 'tables' field cannot name Table I (see s9-recipes-zoo.md).
 schema = "keyword-pir/recipe/v1"
 [recipe]
 id = "kpir-hash-s"
@@ -15,12 +15,15 @@ kappa = 9
 n = 1275
 shape = "auto"
 [adapter]
-expr = "hashbins{mean_load=256,f=64}"
+expr = "hashbins{mean_load=65,f=64}"
 [store]
 m = 1_000_000
 workload = "synthetic"
 [variants]
 value_bytes = [256, 1024]
+[[variants.override]]
+when = { value_bytes = 1024 }
+set = { "adapter.expr" = "hashbins{mean_load=33,f=64}" }
 [seeds]
 master = "label:keyword-pir/kpir-hash-s"
 [profile]

@@ -137,7 +137,7 @@ impl std::str::FromStr for BaselineMode {
     }
 }
 
-/// The variants each table needs (design 09 section 11: 21, 12 and 4).
+/// The variants each table needs (design 09 section 11 with D113: 23, 12 and 4).
 ///
 /// The default is the paper's list. It mirrors what `keyword-pir-bench list`
 /// prints for the recipes tagged for each table; PR 9b adds a test that compares
@@ -171,7 +171,9 @@ impl Default for Expected {
         }
         for v in [
             "ibff-hom-f@256,d3",
+            "ibff-hom-f@1024,d3",
             "chalamet-layout-f@256",
+            "chalamet-layout-f@1024",
             "lanepir-s@256",
             "lanepir-f@256",
             "lanepir-s@1024",

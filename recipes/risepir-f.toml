@@ -1,6 +1,6 @@
-# d-ary segmented cuckoo filter, arity 4, bucket 1, explicit sizing pow2_load(0.96) (4 x 2^18 slots, e = 1.0486; from_num_items would give 2.10), D45.
-# Paper: Table III 'RisePIR-F': query 4 194 kB, answer 3.77 kB, hint 5.91 MB, e 1.049, 62.3 / 247.5 ms (256 B / 1 kB). IDs: T3-RISE-F-*.
-# Drift pair RISE-F (the authors' code is the external twin). Arity fixed at 4: no arity axis.
+# d-ary segmented cuckoo filter, arity 2, bucket 4 (CANS 2026 configuration, D110), explicit sizing pow2_load(0.96) (2 segments x 2^17 buckets x 4 slots = 2^20 slots, e = 1.0486 at m = 10^6; from_num_items would give 2.10), D45.
+# Paper: Table III 'RisePIR-F'. The numbers come from the AWS run (D115), not from earlier measurements. IDs: T3-RISE-F-*.
+# Drift pair RISE-F (the authors' code is the external twin; the AWS run has no drift step). Arity and bucket fixed: no arity axis.
 schema = "keyword-pir/recipe/v1"
 [recipe]
 id = "risepir-f"
@@ -15,7 +15,7 @@ kappa = 9
 n = 1566
 shape = "auto"
 [adapter]
-expr = "scf{arity=4,bucket=1,sizing=pow2_load(0.96),f=64}"
+expr = "scf{arity=2,bucket=4,sizing=pow2_load(0.96),f=64}"
 [store]
 m = 1_000_000
 workload = "synthetic"

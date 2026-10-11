@@ -118,9 +118,9 @@ fn ibff_hom_s_fails_with_the_alignment_text() {
     assert!(err.to_string().starts_with(MISALIGNED_TEXT), "{err}");
 }
 
-/// A second arity and the 1 kB variant with its kappa override (D46) also work.
+/// A second arity and the 1 kB variant of KPIR-index (kappa 9 at both sizes since D111) also work.
 #[test]
-fn arity_four_and_the_kappa_8_override() {
+fn arity_four_and_kpir_index_at_1kb() {
     use keyword_pir_recipe::Recipe;
     let text = keyword_pir_zoo::embedded_text("kpir-kvs-f").unwrap();
     let recipe = Recipe::parse_named("kpir-kvs-f", text).unwrap();
@@ -143,7 +143,7 @@ fn arity_four_and_the_kappa_8_override() {
     let recipe = Recipe::parse_named("kpir-index-s", text).unwrap();
     let v = recipe.find_variant("kpir-index-s@1024").unwrap();
     let r = recipe.resolve(v).unwrap();
-    assert_eq!(r.pir.as_ref().unwrap().kappa, 8);
+    assert_eq!(r.pir.as_ref().unwrap().kappa, 9);
     let mut r = r.with_store_m(600).unwrap();
     r.store.value_bytes = Some(64);
     let o = dispatch(

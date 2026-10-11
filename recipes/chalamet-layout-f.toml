@@ -1,6 +1,6 @@
 # Linear reduction, one lane, BFF probes summed (OneLane); FrodoPIR run once on stacked partitions; fingerprint f=64 (D48).
-# Paper: Table II row 'Chalamet layout, one hint': 1.13 M cells, query 4 522 kB, answer 0.94 kB, hint 1.47 MB, time 74.1 ms. IDs: T2-F-CHL-*.
-# Only @256 (D70: no @1024). No arity axis, so the id is chalamet-layout-f@256.
+# Paper: Table II row 'Chalamet layout, one hint'. The numbers come from the AWS run (D115). IDs: T2-F-CHL-*.
+# Both sizes run (D113). No arity axis, so the ids are chalamet-layout-f@256 and chalamet-layout-f@1024.
 schema = "keyword-pir/recipe/v1"
 [recipe]
 id = "chalamet-layout-f"
@@ -20,7 +20,7 @@ expr = "onelane(bff{arity=3,f=64})"
 m = 1_000_000
 workload = "synthetic"
 [variants]
-value_bytes = [256]
+value_bytes = [256, 1024]
 [seeds]
 master = "label:keyword-pir/chalamet-layout-f"
 [profile]
@@ -32,3 +32,4 @@ delta_target = "none"
 # Pins stay EMPTY until the author's first run (`keyword-pir-bench pins --write`, D74).
 # Candidate pin keys: n_cells, rho.
 [expect."256"]
+[expect."1024"]

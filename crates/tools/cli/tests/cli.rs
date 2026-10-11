@@ -152,7 +152,7 @@ fn the_matrix_prints_the_codes_of_the_design() {
     assert!(row("wholerows{shape=kpir}(pla{eps=4})").contains("ok (kpir-index-s)"));
     let v = json(&["matrix", "--format", "json"]);
     assert_eq!(v["m"], 1_000_000);
-    assert_eq!(v["cells"].as_array().unwrap().len(), 21 * 8);
+    assert_eq!(v["cells"].as_array().unwrap().len(), 22 * 8);
     let md = ok(&[
         "matrix",
         "--pir",
@@ -505,7 +505,7 @@ fn trace_shows_how_a_key_travels() {
     ]);
     assert!(
         t.contains("probe 0")
-            && t.contains("probe 3")
+            && t.contains("probe 1")
             && t.contains("part:")
             && t.contains("position:"),
         "{t}"

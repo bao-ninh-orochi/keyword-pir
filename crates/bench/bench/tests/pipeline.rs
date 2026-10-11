@@ -223,8 +223,8 @@ fn params_plans_without_running_setup() {
     assert_eq!(col(&h, &rows[0], "sigma"), "6.4");
     assert_eq!(
         col(&h, &rows[1], "kappa"),
-        "8",
-        "the D46 override of kpir-index-s at 1 kB"
+        "9",
+        "kpir-index-s keeps kappa = 9 at 1 kB (D111)"
     );
     assert_eq!(col(&h, &rows[0], "pin_status"), "unpinned");
     let _ = Kind::Appb;

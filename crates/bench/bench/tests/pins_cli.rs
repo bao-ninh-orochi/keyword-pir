@@ -35,7 +35,7 @@ fn pins_args<'a>(dir: &'a Path, extra: &[&'a str]) -> Vec<&'a str> {
         "--recipe",
         "kpir-kvs-f@256,d3",
         "--recipe",
-        "chalamet-layout-f",
+        "chalamet-layout-f@256",
     ];
     v.extend_from_slice(extra);
     v
@@ -107,7 +107,7 @@ fn list_sh_is_evaluable_bash_with_the_counts_of_the_paper_run() {
     assert!(b.status.success(), "{}", String::from_utf8_lossy(&b.stderr));
     assert_eq!(
         String::from_utf8(b.stdout).unwrap(),
-        "21 12 4 chalamet-layout-f@256"
+        "23 12 4 chalamet-layout-f@256"
     );
 }
 

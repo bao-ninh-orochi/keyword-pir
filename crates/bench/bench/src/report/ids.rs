@@ -165,7 +165,7 @@ pub const SPECS: &[Spec] = &[
     sp(S, "S-N-TALL", &["1566"], "1765-1766, 1821, 1918", "`lanepir-f@256`", "`params`: `n`", Analytic),
     sp(S, "S-Q", &["2^32"], "1757, 2273", "all", "`params`: fixed constant of `LwePir`", Analytic),
     sp(S, "S-P", &["2^9"], "1757", "`lanepir-s@256`", "`params`: `p` (= 2^kappa)", Analytic),
-    sp(S, "S-P-KPI-1K", &["2^8"], "1757-1758, 1934", "`kpir-index-s@1024`", "`params`: `p` (kappa = 8, D46)", Analytic),
+    sp(S, "S-P-KPI-1K", &["2^8"], "1757-1758, 1934", "`kpir-index-s@1024`", "`params`: `p` (kappa = 9 since D111; the paper text still says 2^8)", Analytic),
     sp(S, "S-KAPPA", &["9 (8 for KPIR-index at 1 kB)"], "1757-1758", "`lanepir-s@256`, `kpir-index-s@1024`", "`params`: `kappa`", Analytic),
     sp(S, "S-SIGMA", &["6.4"], "1760", "`lanepir-s@256`", "`params`: `sigma` (blank on Frodo rows)", Analytic),
     sp(S, "S-BETA", &["128"], "1771, 1989", "`lanepir-s@256`", "`params`: `beta`", Analytic),
