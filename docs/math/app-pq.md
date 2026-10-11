@@ -38,6 +38,10 @@ geometry as a closure and judges `delta_lin` over `omega = L w`; recipes choose 
 - `app_pq.rs::lwe_dimension_out_of_range_is_a_configuration_error`
 - `app_pq.rs::max_kappa_is_nine_at_the_paper_geometry` (S-256 and F-256 geometries, and through the plan)
 - `app_pq.rs::max_kappa_skips_invalid_geometries_and_reports_none`
+- `app_pq.rs::bernstein_tail_for_the_tall_rows_meets_2_pow_minus_40_at_kappa_9_only` (D114: the tall `rho = N` rows,
+  `delta <= 2 exp(-t^2 / (2V + (2/3) p t))`, `V = (2/3) rho p^2`, `t = Delta/2`, unioned over the `w` columns and the
+  reads: log2 between -51.6 and -55.1 at kappa 9, above 1 at kappa 10; the Hoeffding form the framework prints for the
+  same rows stays above -40)
 
 ## Known gaps
 
