@@ -271,6 +271,9 @@ impl Adapter for Bff {
 
     fn decode(&self, pp: &BffPublic, key: &[u8], cells: &[&[u16]]) -> Option<Vec<u8>> {
         self.geometry_of(pp)?;
+        if pp.codec.fingerprint_bits() != self.fingerprint_bits {
+            return None;
+        }
         if cells.len() != self.arity as usize {
             return None;
         }
@@ -359,7 +362,9 @@ impl SumDecode for Bff {
     }
 
     fn check(&self, pp: &BffPublic, key: &[u8], merged: &[u16]) -> Option<Vec<u8>> {
-        if merged.len() != pp.codec.width() as usize {
+        if pp.codec.fingerprint_bits() != self.fingerprint_bits
+            || merged.len() != pp.codec.width() as usize
+        {
             return None;
         }
         let want = pp.fingerprint(key);

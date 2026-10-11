@@ -346,3 +346,22 @@ fn ribbon_is_not_mergeable() {
         .count();
     assert!(ones > 40, "coefficients are key dependent, not all 1");
 }
+
+#[test]
+fn a_public_with_another_fingerprint_width_decodes_and_checks_to_none() {
+    let a = Ribbon::<u128>::new(F).unwrap();
+    let store = kv(100);
+    let enc = a
+        .encode(&store, &codec(F), &mut BuildCtx::new(Seed::from_u64(9)))
+        .unwrap();
+    let key = 7u64.to_le_bytes();
+    assert!(lookup(&a, &enc.public, &enc.db, &key).is_some());
+    // f = 31 keeps the cell width (96 bits over 9-bit cells), so only the f check can refuse it.
+    let other = codec(F - 1);
+    assert_eq!(other.width(), enc.public.codec.width());
+    let mut bad = enc.public.clone();
+    bad.codec = other;
+    assert_eq!(lookup(&a, &bad, &enc.db, &key), None);
+    let merged = vec![0u16; bad.codec.width() as usize];
+    assert_eq!(a.check(&bad, &key, &merged), None);
+}

@@ -401,7 +401,10 @@ impl<W: BandWord> Adapter for Ribbon<W> {
     }
 
     fn decode(&self, pp: &RibbonPublic, key: &[u8], cells: &[&[u16]]) -> Option<Vec<u8>> {
-        if pp.beta != W::BITS || cells.len() != W::BITS as usize {
+        if pp.beta != W::BITS
+            || pp.codec.fingerprint_bits() != self.fingerprint_bits
+            || cells.len() != W::BITS as usize
+        {
             return None;
         }
         sum_decode(self, pp, key, cells)
@@ -478,7 +481,10 @@ impl<W: BandWord> SumDecode for Ribbon<W> {
     }
 
     fn check(&self, pp: &RibbonPublic, key: &[u8], merged: &[u16]) -> Option<Vec<u8>> {
-        if pp.beta != W::BITS || merged.len() != pp.codec.width() as usize {
+        if pp.beta != W::BITS
+            || pp.codec.fingerprint_bits() != self.fingerprint_bits
+            || merged.len() != pp.codec.width() as usize
+        {
             return None;
         }
         let want = Self::fingerprint(pp, key);
