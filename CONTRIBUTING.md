@@ -133,11 +133,11 @@ It is not registered anywhere; yours will be.
    (`docs/recipes.md`) and list its file stem in the `embed!` macro of
    `crates/tools/zoo/src/recipes.rs`. A recipe tagged `paper` also needs a typed arm in the
    `typed_arms!` table of `crates/tools/zoo/src/arms.rs` and a PIR id in the recipe crate; other
-   recipes run through the erased path. Try it with a dev run, then regenerate the generated docs
+   recipes run through the erased path. For a new PIR, first add its id to `PIRS` in
+   `crates/tools/catalogue/src/matrix.rs`: the compatibility matrix iterates that list (and
+   `ROWS` for adapters), so a PIR left out of it is missing from `docs/compat-matrix.md`. Try it
+   with a dev run, then regenerate the generated docs
    (`docs/catalogue.md`, `docs/compat-matrix.md` and the zoo and CLI pages) and check them:
-   For a new PIR, first add its id to `PIRS` in `crates/tools/catalogue/src/matrix.rs`: the
-   compatibility matrix iterates that list (and `ROWS` for adapters), so a PIR left out of it is
-   missing from `docs/compat-matrix.md`.
    ```
    cargo run -p keyword-pir-cli -- run <variant> --m 2000
    cargo run -p keyword-pir-cli -- docs --write
