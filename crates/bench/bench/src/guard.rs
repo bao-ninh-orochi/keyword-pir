@@ -1,5 +1,5 @@
 // PORTED-FROM: LanePIR crates/lanepir-bench/src/guard.rs @ 13b6a5a4cc3f17970893baf998638be9bd0509ad (Apache-2.0)
-// Changed: the default memory ceiling is 90 percent of RAM (09 section 3; LanePIR used 85); `memory_estimate` (the four phases of ibff's analytic model) feeds `preflight_memory` from plan sizes; `lanepir` strings renamed; the default-refusal unit test exists in a debug and a release twin.
+// Changed: the default memory ceiling is 90 percent of RAM (09 section 3; LanePIR used 85); `memory_estimate` (the four phases of ibff's analytic model) feeds `preflight_memory` from plan sizes; `lanepir` strings renamed; the default-refusal unit test exists in a debug and a release twin; `assert_single_threaded` re-reads the thread count for a bounded grace period (`settle_thread_count`) before failing, because a joined thread can stay visible in `/proc` briefly after `join` returns.
 
 //! Pre-flight guards: [`crate::guard::refuse_debug_build`], [`crate::guard::assert_single_threaded`],
 //! [`crate::guard::preflight_memory`], [`crate::guard::physical_memory`] (`docs/paper-numbers.md`
@@ -79,32 +79,84 @@ fn parse_threads_count(status_text: &str) -> Option<u32> {
     })
 }
 
+/// Total time [`assert_single_threaded`] waits for a just-joined thread to
+/// disappear from `/proc` before it reports a persistent extra thread.
+#[cfg(any(target_os = "linux", test))]
+const THREAD_GRACE: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// Re-read a thread count until it is `1` or `grace` has elapsed.
+///
+/// `read` observes the current count; `sleep` waits the given delay. The
+/// delay starts at 1 ms, doubles after each read, and is capped at 32 ms,
+/// and the sum of the delays never exceeds `grace`. Returns the last
+/// observed count: `1` as soon as it is seen, otherwise the count still
+/// observed after the grace period. Pure over its closures, so the decision
+/// logic is testable on any host.
+///
+/// # Errors
+///
+/// Whatever `read` returns as an error, immediately.
+#[cfg(any(target_os = "linux", test))]
+fn settle_thread_count(
+    mut read: impl FnMut() -> Result<u32, BenchError>,
+    mut sleep: impl FnMut(std::time::Duration),
+    grace: std::time::Duration,
+) -> Result<u32, BenchError> {
+    let cap = std::time::Duration::from_millis(32);
+    let mut delay = std::time::Duration::from_millis(1);
+    let mut waited = std::time::Duration::ZERO;
+    loop {
+        let count = read()?;
+        if count <= 1 || waited >= grace {
+            return Ok(count);
+        }
+        let step = delay.min(grace - waited);
+        sleep(step);
+        waited += step;
+        delay = (delay * 2).min(cap);
+    }
+}
+
 /// Require exactly one OS thread in this process, read from
 /// `/proc/self/status`'s `Threads:` line, right before a timed region
 /// starts (`docs/paper-numbers.md` §2.7: a stray parallel path leaking
 /// into a timed region). On a non-Linux platform (there is no `/proc`)
 /// this cannot be checked and always succeeds as [`ThreadCheck::Unchecked`].
 ///
+/// A thread joined just before this call (the untimed setup runs the
+/// parallel twins in `std::thread::scope`) can stay visible in `/proc` for a
+/// moment after `join` returns: the kernel wakes the joiner through the
+/// `CLONE_CHILD_CLEARTID` futex before the task is fully released. A single
+/// read would therefore fail spuriously and abort a multi-hour run, so a
+/// count above 1 is re-read with a short, backing-off sleep for a grace
+/// period of 250 ms and is an error only if it persists to the end. This
+/// runs in the untimed region, so the waiting costs no measured time.
+///
 /// # Errors
 ///
 /// On Linux: [`BenchError::Io`] if `/proc/self/status` cannot be read;
 /// [`BenchError::Invariant`] if it has no `Threads:` line, or if the
-/// thread count is not exactly `1`.
+/// thread count is still not `1` after the grace period.
 ///
 /// # Panics
 ///
 /// None.
 #[cfg(target_os = "linux")]
 pub fn assert_single_threaded() -> Result<ThreadCheck, BenchError> {
-    let status = std::fs::read_to_string("/proc/self/status")
-        .map_err(|e| BenchError::io("read /proc/self/status", &e))?;
-    let threads = parse_threads_count(&status).ok_or_else(|| BenchError::Invariant {
-        what: "assert_single_threaded: no Threads: line in /proc/self/status".to_string(),
-    })?;
+    let read = || {
+        let status = std::fs::read_to_string("/proc/self/status")
+            .map_err(|e| BenchError::io("read /proc/self/status", &e))?;
+        parse_threads_count(&status).ok_or_else(|| BenchError::Invariant {
+            what: "assert_single_threaded: no Threads: line in /proc/self/status".to_string(),
+        })
+    };
+    let threads = settle_thread_count(read, std::thread::sleep, THREAD_GRACE)?;
     if threads != 1 {
         return Err(BenchError::Invariant {
             what: format!(
-                "assert_single_threaded: expected 1 thread in the timed region, found {threads}"
+                "assert_single_threaded: expected 1 thread in the timed region, found {threads} \
+                 (persisted for the {} ms grace period)",
+                THREAD_GRACE.as_millis()
             ),
         });
     }
@@ -275,6 +327,66 @@ pub fn preflight_memory(estimate_bytes: u64, max_mem_gb: f64) -> Result<(), Benc
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // -- settle_thread_count --
+
+    fn run_settle(counts: &[u32]) -> (Result<u32, BenchError>, usize, std::time::Duration) {
+        let mut i = 0;
+        let mut reads = 0;
+        let mut slept = std::time::Duration::ZERO;
+        let r = settle_thread_count(
+            || {
+                reads += 1;
+                let c = counts[i.min(counts.len() - 1)];
+                i += 1;
+                Ok(c)
+            },
+            |d| slept += d,
+            THREAD_GRACE,
+        );
+        (r, reads, slept)
+    }
+
+    #[test]
+    fn settle_one_passes_immediately() {
+        let (r, reads, slept) = run_settle(&[1]);
+        assert_eq!(r, Ok(1));
+        assert_eq!(reads, 1);
+        assert_eq!(slept, std::time::Duration::ZERO);
+    }
+
+    #[test]
+    fn settle_drop_within_grace_passes() {
+        let (r, reads, slept) = run_settle(&[2, 2, 2, 1]);
+        assert_eq!(r, Ok(1));
+        assert_eq!(reads, 4);
+        assert!(slept <= THREAD_GRACE);
+    }
+
+    #[test]
+    fn settle_persistent_two_fails_after_grace() {
+        let (r, reads, slept) = run_settle(&[2]);
+        assert_eq!(r, Ok(2));
+        assert!(reads > 2);
+        assert_eq!(slept, THREAD_GRACE);
+    }
+
+    #[test]
+    fn settle_read_error_propagates_immediately() {
+        let mut reads = 0;
+        let r = settle_thread_count(
+            || {
+                reads += 1;
+                Err(BenchError::Invariant {
+                    what: "x".to_string(),
+                })
+            },
+            |_| {},
+            THREAD_GRACE,
+        );
+        assert!(r.is_err());
+        assert_eq!(reads, 1);
+    }
 
     // -- refuse_debug_build --
     //
