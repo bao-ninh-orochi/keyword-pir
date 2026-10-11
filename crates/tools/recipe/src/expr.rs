@@ -753,6 +753,8 @@ pub enum ParamTy {
     Rho,
     /// A segment-sizing value.
     Sizing,
+    /// `true` or `false`.
+    Bool,
 }
 
 /// What happens when a parameter is not written.
@@ -819,6 +821,9 @@ static IDS: &[IdDef] = &[
             p("bucket", ParamTy::Int(1, 64), ParamDefault::Int(1)),
             p("sizing", ParamTy::Sizing, ParamDefault::Required),
             F,
+            // opt-in `grow_on_fail`: absent means off, and `grow=false` is dropped by `resolve`,
+            // so the canonical form (and hash) of every recipe without growth is unchanged
+            p("grow", ParamTy::Bool, ParamDefault::Optional),
         ],
     },
     IdDef {
@@ -1023,6 +1028,10 @@ fn check_param(id: &IdDef, def: &ParamDef, pm: &Param) -> Result<(), ExprError> 
         },
         ParamTy::Rho => RhoPolicy::from_value(&pm.value).map(|_| ()).or_else(err),
         ParamTy::Sizing => SegmentRule::from_value(&pm.value).map(|_| ()).or_else(err),
+        ParamTy::Bool => match pm.value {
+            Value::Bool(_) => Ok(()),
+            _ => err(format!("`{name}` of `{}` must be `true` or `false`", id.id)),
+        },
     }
 }
 
@@ -1191,6 +1200,11 @@ impl AdapterExpr {
                 }
                 (None, _) => None,
             };
+            // an optional flag at its default is not part of the canonical form
+            let value = match (pd.ty, pd.default, value) {
+                (ParamTy::Bool, ParamDefault::Optional, Some(Value::Bool(false))) => None,
+                (_, _, v) => v,
+            };
             if let Some(value) = value {
                 params.push(Param {
                     name: pd.name.to_string(),
@@ -1243,6 +1257,23 @@ mod tests {
             assert_eq!(e.to_string(), s, "canonical print of {s}");
             assert_eq!(ok(&e.to_string()), e);
         }
+    }
+
+    #[test]
+    fn scf_grow_is_opt_in_and_off_is_canonical_absence() {
+        let on = ok("scf{sizing=from_num_items,grow=true}");
+        assert_eq!(
+            on.resolve(Flavor::Simple).unwrap().to_string(),
+            "scf{arity=4,bucket=1,sizing=from_num_items,f=64,grow=true}"
+        );
+        let plain = "scf{arity=4,bucket=1,sizing=from_num_items,f=64}";
+        for src in [
+            "scf{sizing=from_num_items}",
+            "scf{sizing=from_num_items,grow=false}",
+        ] {
+            assert_eq!(ok(src).resolve(Flavor::Simple).unwrap().to_string(), plain);
+        }
+        assert!(ok("scf{sizing=from_num_items,grow=1}").validate().is_err());
     }
 
     #[test]

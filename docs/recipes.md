@@ -105,7 +105,7 @@ resolved per PIR flavor: `simple` gives `rho=fit_square(0.99), l0=0`; `frodo` gi
 |---|---|---|
 | `bff` | leaf | `arity` 3 or 4 (3), `f` (64) |
 | `ribbon` | leaf | `beta` (128), `f` |
-| `scf` | leaf | `arity` (4), `bucket` (1), `sizing` (required, D45), `f` |
+| `scf` | leaf | `arity` (4), `bucket` (1), `sizing` (required, D45), `f`, `grow` (off; printed only when `true`) |
 | `pla` | leaf | `eps` (4), `f` |
 | `hashbins` | leaf | `mean_load` (required), `f` |
 | `mphf` | leaf | `algo` (phast), `f` |

@@ -38,6 +38,10 @@ use table::Table;
 /// Reseeding attempts before `Error::Build` (design 05 section 3.4).
 pub const MAX_ATTEMPTS: u32 = 16;
 
+/// Doublings of the segment that the opt-in `grow_on_fail` ([`Scf::with_grow`]) may add
+/// after every reseed of a size has failed (design 05 section 3.4).
+pub const MAX_GROWTHS: u32 = 3;
+
 /// Largest supported bucket size (slots per bucket).
 pub const MAX_BUCKET: u32 = 4;
 
@@ -53,6 +57,7 @@ pub struct Scf {
     bucket: u32,
     f: u32,
     rule: SegmentRule,
+    grow: bool,
 }
 
 impl Scf {
@@ -77,7 +82,24 @@ impl Scf {
             bucket,
             f: fingerprint_bits,
             rule,
+            grow: false,
         })
+    }
+
+    /// Opt in to `grow_on_fail` (design 05 section 3.4). When all [`MAX_ATTEMPTS`] reseeds of
+    /// the sized table fail, the segment doubles and the reseeds run again, at most
+    /// [`MAX_GROWTHS`] times; then `Error::Build`. Growth doubles the expansion `e` and is
+    /// not part of [`Adapter::plan`], which reports the base sizing. The `Public` records the
+    /// grown segment, so decoding is unchanged.
+    #[must_use]
+    pub fn with_grow(mut self, grow: bool) -> Self {
+        self.grow = grow;
+        self
+    }
+
+    /// Is `grow_on_fail` enabled?
+    pub fn grow(&self) -> bool {
+        self.grow
     }
 
     /// Segments `d`.
@@ -212,8 +234,9 @@ impl Adapter for Scf {
             SegmentRule::Pow2AtMostLoad(l) => format!("pow2_load({l})"),
             SegmentRule::FromNumItems => "from_num_items".to_string(),
         };
+        let grow = if self.grow { ",grow=true" } else { "" };
         format!(
-            "scf{{arity={},bucket={},sizing={sizing},f={}}}",
+            "scf{{arity={},bucket={},sizing={sizing},f={}{grow}}}",
             self.arity, self.bucket, self.f
         )
     }
@@ -254,57 +277,69 @@ impl Adapter for Scf {
         }
         reject_duplicates(kv)?;
 
-        let seg = self.segment_for(m)?;
-        let seg32 = u32::try_from(seg).map_err(|_| Error::invariant("segment exceeds u32"))?;
+        let base = self.segment_for(m)?;
         let w = codec.width();
-        let slots = u64::from(self.arity) * seg * u64::from(self.bucket);
-        check_alloc(ctx.limits(), slots, w)?;
-
         let w_us = w as usize;
+        let arity = self.arity as usize;
         let mut rng: ChaCha20Rng = ctx.seed().derive(LABEL_KICK).expand();
-        let mut table = Table::new(self.arity as usize, self.bucket as usize, seg32, w_us);
         let mut total_kicks = 0u64;
-        for attempt in 0..MAX_ATTEMPTS {
-            let seed = ctx.seed().derive_indexed(LABEL_ATTEMPT, u64::from(attempt));
-            let hasher = KeyHasher::new(seed.as_bytes(), self.f, seg32);
-            if attempt > 0 {
-                table.reset();
-            }
-            let arity = self.arity as usize;
-            let placed = ctx.phase("place", || {
-                place_all(kv, codec, &hasher, arity, &mut table, &mut rng)
-            })?;
-            total_kicks += table.kicks;
-            if !placed {
-                continue;
-            }
-            let public = ScfPublic {
-                codec: *codec,
-                arity: self.arity,
-                bucket: self.bucket,
-                segment: seg,
-                seed: *seed.as_bytes(),
+        let mut attempt = 0u32;
+        let growths = if self.grow { MAX_GROWTHS } else { 0 };
+        for growth in 0..=growths {
+            let seg = match base.checked_shl(growth) {
+                Some(s) if s <= MAX_SEGMENT && (s >> growth) == base => s,
+                _ => break,
             };
-            let db = split_parts(
-                table.into_cells(),
-                self.arity,
-                seg,
-                self.cell_width(codec),
-                codec,
-            )?;
-            return Ok(Encoded {
-                db,
-                public,
-                private: (),
-                report: EncodeReport {
-                    attempts: attempt + 1,
-                    metrics: vec![
-                        ("load", m as f64 / slots as f64),
-                        ("kicks", total_kicks as f64),
-                        ("segment", seg as f64),
-                    ],
-                },
-            });
+            let seg32 = u32::try_from(seg).map_err(|_| Error::invariant("segment exceeds u32"))?;
+            let slots = u64::from(self.arity) * seg * u64::from(self.bucket);
+            check_alloc(ctx.limits(), slots, w)?;
+            let mut table = Table::new(arity, self.bucket as usize, seg32, w_us);
+            for a in 0..MAX_ATTEMPTS {
+                let seed = ctx.seed().derive_indexed(LABEL_ATTEMPT, u64::from(attempt));
+                attempt += 1;
+                let hasher = KeyHasher::new(seed.as_bytes(), self.f, seg32);
+                if a > 0 {
+                    table.reset();
+                }
+                let placed = ctx.phase("place", || {
+                    place_all(kv, codec, &hasher, arity, &mut table, &mut rng)
+                })?;
+                total_kicks += table.kicks;
+                if !placed {
+                    continue;
+                }
+                let public = ScfPublic {
+                    codec: *codec,
+                    arity: self.arity,
+                    bucket: self.bucket,
+                    segment: seg,
+                    seed: *seed.as_bytes(),
+                };
+                let db = split_parts(
+                    table.into_cells(),
+                    self.arity,
+                    seg,
+                    self.cell_width(codec),
+                    codec,
+                )?;
+                let mut metrics = vec![
+                    ("load", m as f64 / slots as f64),
+                    ("kicks", total_kicks as f64),
+                    ("segment", seg as f64),
+                ];
+                if self.grow {
+                    metrics.push(("growths", f64::from(growth)));
+                }
+                return Ok(Encoded {
+                    db,
+                    public,
+                    private: (),
+                    report: EncodeReport {
+                        attempts: attempt,
+                        metrics,
+                    },
+                });
+            }
         }
         Err(Error::Build {
             what: "scf insertion",

@@ -221,7 +221,7 @@ d-ary segmented cuckoo filter (RisePIR's layout): natively d-partite, pick decod
 - probes: arity
 - tau: -
 
-The sizing rule has no default (D45). pow2_load(0.96) gives e = 1.0486 at m = 10^6.
+The sizing rule has no default (D45). pow2_load(0.96) gives e = 1.0486 at m = 10^6. With grow=true a failed build doubles the segment (e doubles, at most 3 times); the plan and the typical e show the base sizing.
 
 | parameter | type | default | range | meaning |
 |---|---|---|---|---|
@@ -229,6 +229,7 @@ The sizing rule has no default (D45). pow2_load(0.96) gives e = 1.0486 at m = 10
 | bucket | int | 1 | 1..=4 | slots per bucket |
 | sizing | string | required | - | segment sizing: pow2_load(load) or from_num_items (required: e = 2.10 never appears silently, D45) |
 | f | int | 64 | 1..=64 | fingerprint bits |
+| grow | bool | false | - | opt-in grow_on_fail: after 16 failed reseeds double the segment (e doubles; the plan keeps the base sizing), at most 3 times |
 
 ## Compilers
 
