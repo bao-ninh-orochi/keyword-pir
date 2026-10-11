@@ -2,6 +2,7 @@
 # Paper: Table II row 'KPIR^KVS, Sigma_gen' (148.8 ms, 3.39 M cells, query 196.6 kB, answer 194.6 kB, hint 82.7 MB) at 256 B, d=3.
 # Also the 'eight settings' (value 256|1024 x d3|d4 x S|F) of P-STEPS GEN-OVER-PART / WITHIN5; 1 kB text: 583.4 ms (S).
 # IDs: T2-S-GEN-*. 8 variants per file; Table II VM A runs all 8 (09 sec 11).
+# kappa = 9 (D118): the largest kappa with delta_PIR <= 2^-41 for this recipe (kappa = 10 fails). delta_target = -40 (D119): the bench refuses any row above the paper's 2^-40.
 schema = "keyword-pir/recipe/v1"
 [recipe]
 id = "kpir-kvs-s"
@@ -30,7 +31,7 @@ name = "reference"
 [checks]
 present = 16
 absent = 16
-delta_target = "none"
+delta_target = -40
 # Pins written at paper scale by `keyword-pir-bench pins` for the AWS run (D74, D115); re-pin only deliberately.
 # Candidate pin keys: n_cells, rho, omega, lanes (square), expansion.
 [expect."256,d3"]

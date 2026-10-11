@@ -146,15 +146,16 @@ fn bare_base_id_means_the_default_variant() {
     );
 }
 
+/// `delta_target = -40` on exactly the 13 recipes of the AWS run (D119), none elsewhere; `kappa` is explicit.
 #[test]
-fn delta_target_only_on_lanepir_and_kappa_is_explicit() {
+fn delta_target_on_the_aws_recipes_and_kappa_is_explicit() {
     for r in all_recipes() {
+        let run = PINNED_RECIPES.contains(&r.base_id());
         for v in r.variants() {
             let x = r.resolve(v).unwrap();
-            let lane = r.base_id().starts_with("lanepir-");
-            assert_eq!(x.checks.delta_target == DeltaTarget::Log2(-40), lane, "{v}");
-            if lane {
-                assert!(x.tags.iter().any(|t| t == "paper"));
+            assert_eq!(x.checks.delta_target == DeltaTarget::Log2(-40), run, "{v}");
+            if run {
+                assert!(x.tags.iter().any(|t| t == "paper" || t == "f1"), "{v}");
             } else {
                 assert_eq!(x.checks.delta_target, DeltaTarget::None, "{v}");
             }
@@ -163,6 +164,33 @@ fn delta_target_only_on_lanepir_and_kappa_is_explicit() {
             }
         }
     }
+}
+
+/// D118: the per-variant `kappa` of the AWS run (the largest value with `delta_PIR <= 2^-41`): 10 for
+/// `risepir-f` and `lanepir-f`, 11 at 256 B and 10 at 1024 B for `kpir-hash-f` (two keys in one override),
+/// 9 for every other recipe of the run.
+#[test]
+fn the_aws_recipes_carry_their_per_variant_kappa() {
+    for r in all_recipes() {
+        if !PINNED_RECIPES.contains(&r.base_id()) {
+            continue;
+        }
+        for v in r.variants() {
+            let x = r.resolve(v).unwrap();
+            let want = match (r.base_id(), v.value_bytes) {
+                ("risepir-f" | "lanepir-f", _) | ("kpir-hash-f", Some(1024)) => 10,
+                ("kpir-hash-f", _) => 11,
+                _ => 9,
+            };
+            assert_eq!(x.pir.as_ref().map(|p| p.kappa), Some(want), "{v}");
+        }
+    }
+    let hash = recipe("kpir-hash-f");
+    let x = hash.resolve(&"kpir-hash-f@1024".parse().unwrap()).unwrap();
+    assert_eq!(
+        x.canonical_expr().as_deref(),
+        Some("hashbins{mean_load=33,f=64}")
+    );
 }
 
 /// The pin keys the bench writes (`PIN_KEYS` of `keyword-pir-bench`).
@@ -276,7 +304,7 @@ fn resolved_fields() {
     let x = recipe("lanepir-f").resolve_default().unwrap();
     assert_eq!(x.construction, Some(Construction::Linear));
     let p = x.pir.unwrap();
-    assert_eq!((p.kind, p.kappa, p.n), (PirKind::Frodo, 9, Some(1566)));
+    assert_eq!((p.kind, p.kappa, p.n), (PirKind::Frodo, 10, Some(1566)));
     assert_eq!((x.store.m, x.store.value_bytes), (1_000_000, Some(256)));
     assert_eq!((x.checks.present, x.checks.absent), (16, 16));
     let h = recipe("ibff-hom-s").resolve_default().unwrap();

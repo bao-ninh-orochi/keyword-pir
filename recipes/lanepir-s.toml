@@ -1,6 +1,7 @@
 # LanePIR on the square shape: any-lane Ribbon, eta=4, L0=0, rho by the square fit (fit_square(0.99)); L=66 lanes at 256 B, 33 at 1 kB.
 # Paper: Table II 'LanePIR-S, Sigma_lane' (1.01 M cells, query 61.1 kB, answer 62.0 kB, hint 79.1 MB, 44.4 ms); Table III 'LanePIR-S' (e 1.009, 42.9 / 165.0 ms).
 # IDs: T2-S-LANE-*, T3-LANE-S-*, setup S-{256,1K}-*. W=235 (256 B), 918 (1 kB). Table II VM A runs @256 and @1024; Table III and setup run all.
+# kappa = 9 (D118): the largest kappa with delta_PIR <= 2^-41 for this recipe (kappa = 10 fails). delta_target = -40 (D119): the bench refuses any row above the paper's 2^-40.
 schema = "keyword-pir/recipe/v1"
 [recipe]
 id = "lanepir-s"

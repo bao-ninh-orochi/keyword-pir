@@ -1,6 +1,7 @@
 # Linear reduction, one lane, BFF probes summed (OneLane); FrodoPIR run once on stacked partitions; fingerprint f=64 (D48).
 # Paper: Table II row 'Chalamet layout, one hint'. The numbers come from the AWS run (D115). IDs: T2-F-CHL-*.
 # Both sizes run (D113). No arity axis, so the ids are chalamet-layout-f@256 and chalamet-layout-f@1024.
+# kappa = 9 (D118): the largest kappa with delta_PIR <= 2^-41 for this recipe (kappa = 10 fails). delta_target = -40 (D119): the bench refuses any row above the paper's 2^-40.
 schema = "keyword-pir/recipe/v1"
 [recipe]
 id = "chalamet-layout-f"
@@ -28,7 +29,7 @@ name = "reference"
 [checks]
 present = 16
 absent = 16
-delta_target = "none"
+delta_target = -40
 # Pins written at paper scale by `keyword-pir-bench pins` for the AWS run (D74, D115); re-pin only deliberately.
 # Candidate pin keys: n_cells, rho.
 [expect."256"]

@@ -1,6 +1,7 @@
 # Sigma_hom with d hints on FrodoPIR (additive PIR; interleave(bff) is Partite + Mergeable).
 # Paper: Table II row 'Sigma_hom, d hints'. The numbers come from the AWS run (D115); the framework measures the time directly (D70/N10).
 # IDs: T2-F-HOM-*, T2-F-HOM-AGG, T2-F-HOM-VS-PART. Both sizes run (D113); arity axis declared as [3] so the ids are ibff-hom-f@256,d3 and ibff-hom-f@1024,d3.
+# kappa = 9 (D118): the largest kappa with delta_PIR <= 2^-41 for this recipe (kappa = 10 fails). delta_target = -40 (D119): the bench refuses any row above the paper's 2^-40.
 schema = "keyword-pir/recipe/v1"
 [recipe]
 id = "ibff-hom-f"
@@ -29,7 +30,7 @@ name = "reference"
 [checks]
 present = 16
 absent = 16
-delta_target = "none"
+delta_target = -40
 # Pins written at paper scale by `keyword-pir-bench pins` for the AWS run (D74, D115); re-pin only deliberately.
 # Candidate pin keys: n_cells, rho, d.
 [expect."256,d3"]
