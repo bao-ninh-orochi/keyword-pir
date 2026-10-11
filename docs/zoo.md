@@ -7,17 +7,17 @@ The named recipes of `recipes/` with the adapter expression of their default var
 | id | construction | pir | adapter (default variant) | variants | paper | note |
 |---|---|---|---|---|---|---|
 | `chalamet-f` | linear | frodo | `onelane(bff{arity=3,f=32})` | chalamet-f@256 chalamet-f@1024 | Table III, ChalametPIR |  |
-| `chalamet-layout-f` | linear | frodo | `onelane(bff{arity=3,f=64})` | chalamet-layout-f@256 | Table II, ChalametPIR layout |  |
+| `chalamet-layout-f` | linear | frodo | `onelane(bff{arity=3,f=64})` | chalamet-layout-f@256 chalamet-layout-f@1024 | Table II, ChalametPIR layout |  |
 | `dev-f` | linear | frodo | `anylane{eta=4,l0=4,rho=target_load(0.99,0.0025,8)}(ribbon{beta=128,f=64})` | dev-f@32 | CI smoke (09 sec 4) |  |
 | `dev-s` | linear | simple | `anylane{eta=4,l0=0,rho=fit_square(0.99)}(ribbon{beta=128,f=64})` | dev-s@32 | CI smoke (09 sec 4) |  |
 | `hashlane-ribbon-f` | linear | frodo | `hashlane{lanes=4}(ribbon{beta=128,f=64})` | hashlane-ribbon-f@256 | Fig. expansion (hashed lane), App. B |  |
 | `hashlane-ribbon-s` | linear | simple | `hashlane{lanes=66}(ribbon{beta=128,f=64})` | hashlane-ribbon-s@256 | Fig. expansion (hashed lane), App. B |  |
 | `ibff-f` | partite | frodo | `interleave(bff{arity=3,f=64})` | ibff-f@256,d3 ibff-f@256,d4 ibff-f@1024,d3 ibff-f@1024,d4 | Table II, Sigma_part |  |
-| `ibff-hom-f` | homomorphic | frodo | `interleave(bff{arity=3,f=64})` | ibff-hom-f@256,d3 | Table II, Sigma_hom (d hints) |  |
+| `ibff-hom-f` | homomorphic | frodo | `interleave(bff{arity=3,f=64})` | ibff-hom-f@256,d3 ibff-hom-f@1024,d3 | Table II, Sigma_hom (d hints) |  |
 | `ibff-hom-s` | homomorphic | simple | `interleave(bff{arity=3,f=64})` | ibff-hom-s@256,d3 | not a paper row (alignment why-not, E-ALIGN; 02 sec 6.4) | expected failure E-ALIGN |
 | `ibff-s` | partite | simple | `interleave(bff{arity=3,f=64})` | ibff-s@256,d3 ibff-s@256,d4 ibff-s@1024,d3 ibff-s@1024,d4 | Table II, Sigma_part |  |
-| `kpir-hash-f` | generic | frodo | `hashbins{mean_load=256,f=64}` | kpir-hash-f@256 kpir-hash-f@1024 | Table I (cost table); F1 |  |
-| `kpir-hash-s` | generic | simple | `hashbins{mean_load=256,f=64}` | kpir-hash-s@256 kpir-hash-s@1024 | Table I (cost table); F1 |  |
+| `kpir-hash-f` | generic | frodo | `hashbins{mean_load=65,f=64}` | kpir-hash-f@256 kpir-hash-f@1024 | Table I (cost table); F1 |  |
+| `kpir-hash-s` | generic | simple | `hashbins{mean_load=65,f=64}` | kpir-hash-s@256 kpir-hash-s@1024 | Table I (cost table); F1 |  |
 | `kpir-index-s` | linear | simple | `wholerows{shape=kpir,slack=1}(pla{eps=4,f=64})` | kpir-index-s@256 kpir-index-s@1024 | Table III, KPIR-index |  |
 | `kpir-kvs-f` | generic | frodo | `bff{arity=3,f=64}` | kpir-kvs-f@256,d3 kpir-kvs-f@256,d4 kpir-kvs-f@1024,d3 kpir-kvs-f@1024,d4 | Table II, Sigma_gen |  |
 | `kpir-kvs-s` | generic | simple | `bff{arity=3,f=64}` | kpir-kvs-s@256,d3 kpir-kvs-s@256,d4 kpir-kvs-s@1024,d3 kpir-kvs-s@1024,d4 | Table II, Sigma_gen |  |
@@ -25,8 +25,8 @@ The named recipes of `recipes/` with the adapter expression of their default var
 | `lanepir-s` | linear | simple | `anylane{eta=4,l0=0,rho=fit_square(0.99)}(ribbon{beta=128,f=64})` | lanepir-s@256 lanepir-s@1024 | Tables II, III; Sec. VI-D setup |  |
 | `liang-mphf-f` | generic | frodo | `mphf{algo=phast,f=64}` | liang-mphf-f@256 liang-mphf-f@1024 | Table I (cost table); F1 |  |
 | `liang-mphf-s` | generic | simple | `mphf{algo=phast,f=64}` | liang-mphf-s@256 liang-mphf-s@1024 | Table I (cost table); F1 |  |
-| `risepir-f` | partite | frodo | `scf{arity=4,bucket=1,sizing=pow2_load(0.96),f=64}` | risepir-f@256 risepir-f@1024 | Table III, RisePIR |  |
-| `risepir-s` | partite | simple | `scf{arity=4,bucket=1,sizing=pow2_load(0.96),f=64}` | risepir-s@256 risepir-s@1024 | Table III, RisePIR |  |
+| `risepir-f` | partite | frodo | `scf{arity=2,bucket=4,sizing=pow2_load(0.96),f=64}` | risepir-f@256 risepir-f@1024 | Table III, RisePIR |  |
+| `risepir-s` | partite | simple | `scf{arity=2,bucket=4,sizing=pow2_load(0.96),f=64}` | risepir-s@256 risepir-s@1024 | Table III, RisePIR |  |
 
 ## Sweeps
 

@@ -42,25 +42,33 @@ Work per run of Answer on a database of `rho * omega` cells: `rho * omega` multi
 
 ## Correctness bounds (both forms are reported)
 
-`Plan.bounds.paper` is the form `lanepir-lwe` proves, labelled `hoeffding` (ternary)
-or `gaussian`. `Plan.bounds.alt` is the labelled `subgaussian` form for a ternary error,
+`Plan.bounds.paper` is the Bernstein tail of the CANS 2026 paper for a ternary error (D117),
+labelled `bernstein`, or the Gaussian tail of SimplePIR App. C, labelled `gaussian`.
+LanePIR's own `bounds.rs` printed the weaker Hoeffding tail for the ternary error; this
+crate does not. `Plan.bounds.alt` is the labelled `subgaussian` form for a ternary error,
 which the paper does not prove (paper note N2); it is `None` for the Gaussian flavor.
-Per-column exponent `E`, with `Delta = 2^(32-kappa)`; the tail is `log2(2 e^-E)`:
+Per-column tail `2 e^-E`, with `Delta = 2^(32-kappa)`, `t = Delta/2`, `M` the cell bound
+(`p` canonical, `p/2` centered) and `V = (2/3) rho M^2`:
 
 | error x centering | paper form `E` | sub-Gaussian form `E` |
 |---|---|---|
-| ternary, canonical | `Delta^2 / (8 rho p^2)` | `3 Delta^2 / (16 rho p^2)` |
-| ternary, centered | `Delta^2 / (2 rho p^2)` | `3 Delta^2 / (4 rho p^2)` |
+| ternary, canonical | `t^2 / (2V + (2/3) M t)`, `M = p` | `3 Delta^2 / (16 rho p^2)` |
+| ternary, centered | `t^2 / (2V + (2/3) M t)`, `M = p/2` | `3 Delta^2 / (4 rho p^2)` |
 | Gaussian, centered | `Delta^2 / (2 sigma^2 p^2 rho)` | none |
 | Gaussian, canonical | `Delta^2 / (8 sigma^2 p^2 rho)` | none |
 
 `delta` unions the tail over the `w` columns of one record, `delta_lin` over all `omega`
 columns. `log2_correctness_sum` (delta_hom) uses the stacked rows `sum_j rho_j`. Values
 checked in the tests for FrodoPIR's centered cells (N = 1.13e6 stacked rows, kappa = 9):
-`-162.5` / `-248.2` at w = 235, `-160.5` / `-246.2` at w = 918 (Hoeffding / sub-Gaussian);
-Sigma_hom at kappa = 8, w = 1032: `-2730.7`; LanePIR-F: delta_lin `-746.512`, delta
-`-748.512`. With canonical cells (LanePIR's, `with_centering(Centering::Canonical)`):
-`-34.0` / `-55.4`, `-32.0` / `-53.4`, `-674.4`, and `-176.996` / `-178.996`.
+`-246.3` / `-248.2` at w = 235, `-244.4` / `-246.2` at w = 918 (Bernstein / sub-Gaussian);
+Sigma_hom at kappa = 8, w = 1032: `-3985.7`; LanePIR-F: delta_lin `-1090.74`, delta
+`-1092.74`. With canonical cells (LanePIR's, `with_centering(Centering::Canonical)`):
+`-55.2` / `-55.4`, `-53.2` / `-53.4`, `-1002.4`, and `-267.41` / `-269.41`. LanePIR's
+Hoeffding values for those canonical cells (`-34.0`, `-32.0`, `-176.996` /
+`-178.996`) are pinned as a test-local reference in `src/bounds.rs`. At LanePIR's paper
+geometry (rho = 255 000) the centered Bernstein form reaches `-59.7` (omega = 940) and
+`-57.8` (omega = 3672) at kappa = 10, so the Frodo shapes pass the `2^-41` target there and
+fail at kappa = 11; the SimplePIR shapes fail at kappa = 10.
 
 ## Setup
 

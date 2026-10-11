@@ -500,7 +500,7 @@ const COST: &[Def] = &[
     ("work_factor", Float, "cells_touched / cells_total"),
     ("expansion", Float, "expansion e = N / m"),
     ("log2_delta_pi", Float, "log2 of the adapter failure bound"),
-    ("delta_form", Str, "lanepir_bounds_rs or subgaussian (D69)"),
+    ("delta_form", Str, "paper or subgaussian (D69, D117)"),
     ("log2_delta_r", Float, "log2 of the reduction failure bound"),
     ("log2_xi_r", Float, "log2 of the false-positive bound"),
     (

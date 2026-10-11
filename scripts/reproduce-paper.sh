@@ -54,7 +54,7 @@
 #   machine     seconds                    toolchain  checks, release build
 #   pins        write missing pins, verify the rest (exit 3 on drift);
 #               the author's first run of the paper recipes takes about 1 h
-#   params      seconds                    table2     21 variants, 6-9 min each
+#   params      seconds                    table2     23 variants, 6-9 min each
 #   table3      12 variants, about 1.5 h   expansion  30-45 min
 #   appb        minutes                    setup      60-90 min, runs alone
 #   baselines   60-120 min, runs alone     report     seconds
@@ -256,7 +256,7 @@ _step_eta() {
     toolchain) echo "a few minutes (release build)" ;;
     pins) echo "about 1 h on the author's first run, minutes when verifying" ;;
     params) echo "seconds" ;;
-    table2) echo "6-9 min per variant, 21 variants" ;;
+    table2) echo "6-9 min per variant, 23 variants" ;;
     table3) echo "about 1.5 h, 12 variants" ;;
     expansion) echo "30-45 min" ;;
     appb) echo "minutes" ;;
@@ -273,7 +273,7 @@ _step_eta() {
 # ---------------------------------------------------------------------------
 
 if [ "$DRY_RUN" -eq 1 ]; then
-  KWPIR_T2_VARIANTS=("<21 variants from keyword-pir-bench list --format sh>")
+  KWPIR_T2_VARIANTS=("<23 variants from keyword-pir-bench list --format sh>")
   KWPIR_T3_VARIANTS=("<12 variants>")
   KWPIR_SETUP_VARIANTS=("<4 variants>")
   KWPIR_DEV_VARIANTS=("<dev-s dev-f tiny-* variants>")

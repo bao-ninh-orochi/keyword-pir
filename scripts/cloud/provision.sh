@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
-# provision.sh -- one-shot provisioning for an already-running Google Compute
-# Engine VM: system packages, the pinned Rust toolchain, a clone of this
-# repository and a release build. It never creates, stops, resizes or deletes
-# an instance (no gcloud call of any kind) and stores no credential: it uses
-# only what the operator's forwarded SSH agent or own `gh auth login` already
-# authorizes.
+# provision.sh -- one-shot provisioning for an already-running Ubuntu 24.04
+# x86_64 VM (Google Compute Engine or AWS EC2): system packages, the pinned
+# Rust toolchain, a clone of this repository and a release build. It never
+# creates, stops, resizes or deletes an instance (no cloud CLI call of any
+# kind) and stores no credential: it uses only what the operator's forwarded
+# SSH agent or own `gh auth login` already authorizes.
 #
-# WARNING: never touch the project VM `risepir-c3d`. The paper VMs are
+# The AWS run (REPRODUCIBILITY.md, D115) uses two r7a.xlarge instances (AMD EPYC
+# 9R14, 4 vCPU, 32 GiB) in us-east-1, created by the author by hand.
+#
+# WARNING: never touch the project VM `risepir-c3d`. The GCP paper VMs are
 # `kwpir-a` and `kwpir-b` in project `risepir-poc`, created by the author by
 # hand (the line below is documentation, nothing here runs it):
 #
@@ -39,7 +42,8 @@
 #                checkout's HEAD is not exactly at a tag.
 #
 # Steps: (1) report cloud and machine type from DMI and warn, never refuse, if
-# the CPU is not an AMD EPYC 7B12 or RAM is under 30 GiB; (2) install
+# the CPU is neither an AMD EPYC 7B12 (GCP n2d-standard-8) nor an AMD EPYC 9R14
+# (AWS r7a.xlarge) or RAM is under 30 GiB; (2) install
 # build-essential pkg-config git time tmux rsync jq ca-certificates ("time"
 # supplies /usr/bin/time, which Ubuntu does not ship); (3) disable
 # unattended-upgrades and the apt timers so a background package operation
@@ -91,18 +95,21 @@ check_machine() {
   vendor=$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null || echo unknown)
   product=$(cat /sys/class/dmi/id/product_name 2>/dev/null || echo unknown)
   log "cloud: vendor='$vendor' product='$product'"
-  [ "$product" = "Google Compute Engine" ] || warn "DMI product is '$product', expected 'Google Compute Engine'"
+  case "$product" in
+    "Google Compute Engine" | r7a.*) : ;;
+    *) warn "DMI product is '$product', expected 'Google Compute Engine' (GCP) or an r7a instance type (AWS)" ;;
+  esac
 
   cpu=$(awk -F': ' '/^model name/{print $2; exit}' /proc/cpuinfo 2>/dev/null || true)
   log "cpu: ${cpu:-unknown}"
   case "${cpu:-}" in
-    *"EPYC 7B12"*) : ;;
-    *) warn "CPU reports '${cpu:-unknown}', the paper machine is an AMD EPYC 7B12 (n2d-standard-8)" ;;
+    *"EPYC 7B12"* | *"EPYC 9R14"*) : ;;
+    *) warn "CPU reports '${cpu:-unknown}', the paper machines are an AMD EPYC 7B12 (GCP n2d-standard-8) or 9R14 (AWS r7a.xlarge)" ;;
   esac
 
   mem_kib=$(awk '/MemTotal/{print $2; found=1} END{if (!found) print 0}' /proc/meminfo 2>/dev/null)
   mem_gib=$((mem_kib / 1048576))
-  [ "$mem_gib" -ge 30 ] || warn "physical RAM reports about ${mem_gib} GiB, the paper machine has 31 GiB"
+  [ "$mem_gib" -ge 30 ] || warn "physical RAM reports about ${mem_gib} GiB, the paper machines have 31 to 32 GiB"
 
   if [ -r /etc/os-release ]; then
     # shellcheck disable=SC1091  # present on the Ubuntu VM this runs on
@@ -245,4 +252,4 @@ else
 fi
 
 ok "provisioning complete: $DIR"
-log "next: source ~/.cargo/env, then scripts/cloud/provision.sh --verify, then tmux new -s kw 'scripts/reproduce-paper.sh ...; exec bash' (REPRODUCIBILITY.md)"
+log "next: source ~/.cargo/env, then scripts/cloud/provision.sh --verify, then tmux new -s kw 'scripts/reproduce-paper.sh ...; exec bash' or, for the AWS run, 'scripts/cloud/run-set.sh ...; exec bash' (REPRODUCIBILITY.md)"

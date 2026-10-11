@@ -156,7 +156,7 @@ const BINS_PARAMS: &[ParamSpec] = &[
         ty: ParamTy::Float,
         default: ParamDefault::Required,
         range: None,
-        doc: "target keys per bin (required: calibrating it to Hao et al. is open, D49)",
+        doc: "target keys per bin (required, D49; the paper recipes use Hao et al.'s sqrt(m/w), D112)",
     },
     F,
 ];
@@ -304,7 +304,7 @@ declare_adapter! {
     module: hashbins_decl, ty: HashBins, shape: Probe,
     id: "hashbins", name: "Hash to bins", maturity: Maturity::Reference, cites: NOCITE,
     summary: "hash-to-bins (Hao et al.'s KPIR^hash): one probe, every bin padded to the largest load",
-    notes: "d = 1, so generic, partite and homomorphic coincide. mean_load has no default (D49).",
+    notes: "d = 1, so generic, partite and homomorphic coincide. mean_load has no default (D49); the paper recipes follow Hao et al. (D112).",
     crate_name: "keyword-pir-bins",
     caps: [Partite, Windowed, UnitWindowed, PickDecode, SumDecode, Mergeable], flags: AdapterCaps::NONE,
     lane_twin: None,

@@ -7,6 +7,8 @@ use std::process::{Command, Output};
 
 use keyword_pir_bench::catalog::{Catalog, Scale};
 use keyword_pir_bench::pins::{PinFacts, PinMode, PinStatus, PinStore};
+use keyword_pir_recipe::PinTable;
+use keyword_pir_recipe::pins::write_pins;
 
 fn bench(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_keyword-pir-bench"))
@@ -35,7 +37,7 @@ fn pins_args<'a>(dir: &'a Path, extra: &[&'a str]) -> Vec<&'a str> {
         "--recipe",
         "kpir-kvs-f@256,d3",
         "--recipe",
-        "chalamet-layout-f",
+        "chalamet-layout-f@256",
     ];
     v.extend_from_slice(extra);
     v
@@ -107,7 +109,7 @@ fn list_sh_is_evaluable_bash_with_the_counts_of_the_paper_run() {
     assert!(b.status.success(), "{}", String::from_utf8_lossy(&b.stderr));
     assert_eq!(
         String::from_utf8(b.stdout).unwrap(),
-        "21 12 4 chalamet-layout-f@256"
+        "23 12 4 chalamet-layout-f@256"
     );
 }
 
@@ -141,8 +143,14 @@ fn paper_scale_pins_patch_the_recipe_text_and_keep_its_comments() {
     let dir = tempfile::tempdir().unwrap();
     let recipes = dir.path().join("recipes");
     std::fs::create_dir_all(&recipes).unwrap();
-    let original = keyword_pir_zoo::embedded_text("lanepir-s").unwrap();
-    std::fs::write(recipes.join("lanepir-s.toml"), original).unwrap();
+    // The embedded recipe carries its written pins (D115): start from the file with them cleared.
+    let mut original = keyword_pir_zoo::embedded_text("lanepir-s")
+        .unwrap()
+        .to_string();
+    for key in ["256", "1024"] {
+        original = write_pins(&original, key, &PinTable::new()).unwrap();
+    }
+    std::fs::write(recipes.join("lanepir-s.toml"), &original).unwrap();
     let catalog = Catalog::load(Some(&recipes)).unwrap();
     let v = catalog.find("lanepir-s@256").unwrap();
     let r = Scale::default().apply(&v.resolved).unwrap();

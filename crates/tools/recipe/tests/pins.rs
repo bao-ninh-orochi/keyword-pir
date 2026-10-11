@@ -118,7 +118,15 @@ fn crlf_files_keep_their_line_endings() {
 
 #[test]
 fn every_recipe_file_round_trips_through_the_writer() {
-    for (stem, text) in recipe_texts() {
+    for (stem, committed) in recipe_texts() {
+        // Some recipes carry written pins (D115): start from the file with every block cleared, which
+        // is the layout the writer must round-trip.
+        let mut text = committed.clone();
+        for v in Recipe::parse_named(&stem, &committed).unwrap().variants() {
+            if let Some(key) = v.pin_key() {
+                text = write_pins(&text, &key, &PinTable::new()).unwrap();
+            }
+        }
         let r = Recipe::parse_named(&stem, &text).unwrap();
         for v in r.variants() {
             let Some(key) = v.pin_key() else { continue };

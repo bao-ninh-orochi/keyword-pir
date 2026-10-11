@@ -31,16 +31,18 @@ has `Alignment::Any`; a packed shape (`lanes > 1`, SimplePIR-like) is `SameSlot`
 2. The `e_j^T D_j` are independent across `j` (independent `A_j`, fresh `s_j`, `e_j`), so the sum is a
    sum over `N = sum_j rho_j` independent ternary terms bounded by `p/2` (FrodoPIR stores centered cells,
    D116; `p` for canonical cells).
-3. Hoeffding gives the per-column tail `2 exp(-Delta^2 / (2 N p^2))` (`Delta^2 / (8 N p^2)` for canonical
-   cells), unioned over the `w` columns (`log2_correctness_sum`); the labelled sub-Gaussian form
+3. Bernstein (D117) gives the per-column tail `2 exp(-t^2 / (2V + (2/3) M t))` with `t = Delta/2`, `M = p/2`
+   and `V = (2/3) N M^2` (`M = p` for canonical cells), unioned over the `w` columns
+   (`log2_correctness_sum`); the labelled sub-Gaussian form
    `3 Delta^2 / (4 N p^2)` (canonical `3 Delta^2 / (16 N p^2)`) is reported next to it
    (`log2_correctness_sum_alt`, D21).
 4. Rounding recovers `sum_j c_j mod p` whenever the noise stays inside `(-Delta/2, Delta/2)`.
 
-**Note N2 (D69), resolved by centering (D116).** With canonical cells the Hoeffding bound on the tall shape at
-kappa = 9 (N = 1.13e6, w = 918) is `2^-32`, not `2^-40`, and the sub-Gaussian form is `2^-53.4`. FrodoPIR's
-centered cells multiply the exponent by 4: `2^-160.5` (sub-Gaussian `2^-246.2`). At kappa = 8, w = 1032 the merged
-Hoeffding bound is `2^-2730.7` (`2^-674.4` canonical). `delta_target` stays per recipe.
+**Note N2 (D69), resolved by centering (D116) and the Bernstein tail (D117).** LanePIR's Hoeffding bound on the tall
+shape at kappa = 9 (N = 1.13e6, w = 918, canonical cells) was `2^-32`, not `2^-40`. The paper form is now the
+Bernstein tail: `2^-53.2` for canonical cells (sub-Gaussian `2^-53.4`), and `2^-244.4` for FrodoPIR's centered cells
+(sub-Gaussian `2^-246.2`). At kappa = 8, w = 1032 the merged bound is `2^-3985.7` (`2^-1002.4` canonical).
+`delta_target` is -40 on the recipes of the AWS run (D119).
 
 ## Enforced by
 

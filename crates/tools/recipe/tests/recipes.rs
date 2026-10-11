@@ -5,7 +5,7 @@ use keyword_pir_recipe::recipe::{Sweep, parse_master_seed};
 use keyword_pir_recipe::{Construction, DeltaTarget, PirKind, Recipe, VariantId};
 use std::collections::BTreeSet;
 
-/// 41 keyword variants of the paper zoo (S9 (d)), the dev and tiny smoke recipes, the sweeps.
+/// 43 keyword variants of the paper zoo (S9 (d)), the dev and tiny smoke recipes, the sweeps.
 fn expected_variants() -> Vec<&'static str> {
     vec![
         // Table II / P-STEPS: 2 x 2 x {s, f}
@@ -25,10 +25,12 @@ fn expected_variants() -> Vec<&'static str> {
         "ibff-f@256,d4",
         "ibff-f@1024,d3",
         "ibff-f@1024,d4",
-        // D70: ibff-hom-f@1024 and chalamet-layout-f@1024 are not generated
+        // D113: ibff-hom-f and chalamet-layout-f gain @1024 for the AWS run
         "ibff-hom-f@256,d3",
+        "ibff-hom-f@1024,d3",
         "ibff-hom-s@256,d3",
         "chalamet-layout-f@256",
+        "chalamet-layout-f@1024",
         "chalamet-f@256",
         "chalamet-f@1024",
         "kpir-index-s@256",
@@ -98,7 +100,7 @@ fn variant_id_set_equals_the_expected_list() {
         .iter()
         .filter(|v| !v.starts_with("dev-") && !v.starts_with("tiny-") && v.contains('@'))
         .count();
-    assert_eq!(n_zoo, 41);
+    assert_eq!(n_zoo, 43);
 }
 
 #[test]
@@ -144,15 +146,16 @@ fn bare_base_id_means_the_default_variant() {
     );
 }
 
+/// `delta_target = -40` on exactly the 13 recipes of the AWS run (D119), none elsewhere; `kappa` is explicit.
 #[test]
-fn delta_target_only_on_lanepir_and_kappa_is_explicit() {
+fn delta_target_on_the_aws_recipes_and_kappa_is_explicit() {
     for r in all_recipes() {
+        let run = PINNED_RECIPES.contains(&r.base_id());
         for v in r.variants() {
             let x = r.resolve(v).unwrap();
-            let lane = r.base_id().starts_with("lanepir-");
-            assert_eq!(x.checks.delta_target == DeltaTarget::Log2(-40), lane, "{v}");
-            if lane {
-                assert!(x.tags.iter().any(|t| t == "paper"));
+            assert_eq!(x.checks.delta_target == DeltaTarget::Log2(-40), run, "{v}");
+            if run {
+                assert!(x.tags.iter().any(|t| t == "paper" || t == "f1"), "{v}");
             } else {
                 assert_eq!(x.checks.delta_target, DeltaTarget::None, "{v}");
             }
@@ -163,23 +166,81 @@ fn delta_target_only_on_lanepir_and_kappa_is_explicit() {
     }
 }
 
+/// D118: the per-variant `kappa` of the AWS run (the largest value with `delta_PIR <= 2^-41`): 10 for
+/// `risepir-f` and `lanepir-f`, 11 at 256 B and 10 at 1024 B for `kpir-hash-f` (two keys in one override),
+/// 9 for every other recipe of the run.
 #[test]
-fn every_pins_table_is_empty() {
+fn the_aws_recipes_carry_their_per_variant_kappa() {
     for r in all_recipes() {
+        if !PINNED_RECIPES.contains(&r.base_id()) {
+            continue;
+        }
         for v in r.variants() {
-            if let Some(p) = r.pins(v) {
-                assert!(p.is_empty(), "{v}");
+            let x = r.resolve(v).unwrap();
+            let want = match (r.base_id(), v.value_bytes) {
+                ("risepir-f" | "lanepir-f", _) | ("kpir-hash-f", Some(1024)) => 10,
+                ("kpir-hash-f", _) => 11,
+                _ => 9,
+            };
+            assert_eq!(x.pir.as_ref().map(|p| p.kappa), Some(want), "{v}");
+        }
+    }
+    let hash = recipe("kpir-hash-f");
+    let x = hash.resolve(&"kpir-hash-f@1024".parse().unwrap()).unwrap();
+    assert_eq!(
+        x.canonical_expr().as_deref(),
+        Some("hashbins{mean_load=33,f=64}")
+    );
+}
+
+/// The pin keys the bench writes (`PIN_KEYS` of `keyword-pir-bench`).
+const PIN_KEYS: [&str; 5] = ["n_cells", "rho", "lanes", "map_bytes", "expansion"];
+
+/// The recipes whose paper-scale pins were written for the AWS run (D115).
+const PINNED_RECIPES: [&str; 13] = [
+    "ibff-s",
+    "ibff-f",
+    "ibff-hom-f",
+    "kpir-kvs-s",
+    "kpir-kvs-f",
+    "kpir-hash-s",
+    "kpir-hash-f",
+    "risepir-s",
+    "risepir-f",
+    "chalamet-layout-f",
+    "kpir-index-s",
+    "lanepir-s",
+    "lanepir-f",
+];
+
+#[test]
+fn every_pins_table_holds_only_pin_keys_and_the_aws_recipes_are_pinned() {
+    for r in all_recipes() {
+        let pinned = PINNED_RECIPES.contains(&r.base_id());
+        for v in r.variants() {
+            let p = r.pins(v);
+            if let Some(p) = p {
+                assert!(
+                    p.keys().all(|k| PIN_KEYS.contains(&k.as_str())),
+                    "{v}: unknown pin key in {:?}",
+                    p.keys().collect::<Vec<_>>()
+                );
+            }
+            if pinned {
+                let p = p.unwrap_or_else(|| panic!("{v}: no [expect] block"));
+                assert!(p.contains_key("n_cells"), "{v} is not pinned");
             }
         }
     }
 }
 
 #[test]
-fn override_gives_kpir_index_s_1024_kappa_8() {
+fn kpir_index_s_has_kappa_9_at_both_sizes() {
+    // D111: the CANS-era override to kappa = 8 at 1 kB is gone.
     let r = recipe("kpir-index-s");
     let at = |s: &str| r.resolve(r.find_variant(s).unwrap()).unwrap();
     assert_eq!(at("kpir-index-s@256").pir.unwrap().kappa, 9);
-    assert_eq!(at("kpir-index-s@1024").pir.unwrap().kappa, 8);
+    assert_eq!(at("kpir-index-s@1024").pir.unwrap().kappa, 9);
     assert_eq!(
         at("kpir-index-s@256").canonical_expr().unwrap(),
         "wholerows{shape=kpir,slack=1}(pla{eps=4,f=64})"
@@ -209,13 +270,26 @@ fn canonical_expressions_and_auto_per_flavor() {
     );
     assert_eq!(
         expr("risepir-f"),
-        "scf{arity=4,bucket=1,sizing=pow2_load(0.96),f=64}"
+        "scf{arity=2,bucket=4,sizing=pow2_load(0.96),f=64}"
     );
     assert_eq!(
         expr("hashlane-ribbon-s"),
         "hashlane{lanes=66}(ribbon{beta=128,f=64})"
     );
-    assert_eq!(expr("kpir-hash-s"), "hashbins{mean_load=256,f=64}");
+    assert_eq!(expr("kpir-hash-s"), "hashbins{mean_load=65,f=64}");
+    // D112: Hao's sqrt(m w) bins give mean_load 65 at 256 B and 33 at 1 kB
+    for b in ["kpir-hash-s", "kpir-hash-f"] {
+        let r = recipe(b);
+        let at = |s: &str| r.resolve(r.find_variant(s).unwrap()).unwrap();
+        assert_eq!(
+            at(&format!("{b}@256")).canonical_expr().unwrap(),
+            "hashbins{mean_load=65,f=64}"
+        );
+        assert_eq!(
+            at(&format!("{b}@1024")).canonical_expr().unwrap(),
+            "hashbins{mean_load=33,f=64}"
+        );
+    }
     assert_eq!(expr("liang-mphf-f"), "mphf{algo=phast,f=64}");
     // arity substituted per variant
     let r = recipe("ibff-f");
@@ -230,7 +304,7 @@ fn resolved_fields() {
     let x = recipe("lanepir-f").resolve_default().unwrap();
     assert_eq!(x.construction, Some(Construction::Linear));
     let p = x.pir.unwrap();
-    assert_eq!((p.kind, p.kappa, p.n), (PirKind::Frodo, 9, Some(1566)));
+    assert_eq!((p.kind, p.kappa, p.n), (PirKind::Frodo, 10, Some(1566)));
     assert_eq!((x.store.m, x.store.value_bytes), (1_000_000, Some(256)));
     assert_eq!((x.checks.present, x.checks.absent), (16, 16));
     let h = recipe("ibff-hom-s").resolve_default().unwrap();

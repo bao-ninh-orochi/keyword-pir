@@ -742,22 +742,22 @@ fn paper_delta(pir: &impl IndexPir, cells: u64, w: u32, kappa: u32) -> (f64, f64
 
 #[test]
 fn tall_table_through_plan() {
-    // N = 1.13e6 rows at kappa = 9: the default (centered cells, D116) and LanePIR's canonical cells.
+    // N = 1.13e6 rows at kappa = 9: the default (centered cells, D116) and canonical cells, both Bernstein (D117).
     let pir = FrodoPir::new(space(9)).unwrap();
     let canonical = pir.clone().with_centering(crate::Centering::Canonical);
     let n = 1_130_000;
-    for (w, hoeffding, sub, canonical_hoeffding, canonical_sub) in [
-        (235, -162.5, -248.2, -34.0, -55.4),
-        (232, -162.5, -248.2, -34.0, -55.4),
-        (918, -160.5, -246.2, -32.0, -53.4),
-        (914, -160.5, -246.2, -32.0, -53.4),
+    for (w, bernstein, sub, canonical_bernstein, canonical_sub) in [
+        (235, -246.31, -248.16, -55.15, -55.38),
+        (232, -246.33, -248.18, -55.17, -55.40),
+        (918, -244.35, -246.20, -53.19, -53.42),
+        (914, -244.35, -246.20, -53.19, -53.42),
     ] {
         let (h, s) = paper_delta(&pir, n, w, 9);
-        assert!((h - hoeffding).abs() < 0.05, "w={w}: {h}");
+        assert!((h - bernstein).abs() < 0.05, "w={w}: {h}");
         assert!((s - sub).abs() < 0.05, "w={w}: {s}");
         let (h, s) = paper_delta(&canonical, n, w, 9);
         assert!(
-            (h - canonical_hoeffding).abs() < 0.05,
+            (h - canonical_bernstein).abs() < 0.05,
             "canonical w={w}: {h}"
         );
         assert!((s - canonical_sub).abs() < 0.05, "canonical w={w}: {s}");
@@ -769,14 +769,14 @@ fn tall_table_through_plan() {
             space: space(9),
         })
         .unwrap();
-    assert_eq!(plan.bounds.paper.label, "hoeffding");
+    assert_eq!(plan.bounds.paper.label, "bernstein");
     assert_eq!(plan.bounds.alt.unwrap().label, "subgaussian");
     assert_eq!(plan.arrangement.rows as u64, n);
 }
 
 /// The paper's tall row (`chalamet-f@1024`: `rho = N = 1 130 496`, `w = 914`, `kappa = 9`) on the
-/// default path: centered cells (D116) put the Hoeffding form at -160.45 and the sub-Gaussian form at
-/// -246.09, against -31.98 and -53.40 for LanePIR's canonical cells (paper note N2).
+/// default path: centered cells (D116) put the Bernstein form (D117) at -244.24 and the sub-Gaussian
+/// form at -246.09, against -53.16 and -53.40 for canonical cells (paper note N2).
 #[test]
 fn paper_tall_row_default_frodo_bound() {
     let shape = DbShape {
@@ -788,20 +788,20 @@ fn paper_tall_row_default_frodo_bound() {
     assert_eq!(pir.config().centering, crate::Centering::Centered);
     let plan = pir.plan(&shape).unwrap();
     assert_eq!(plan.arrangement.rows, 1_130_496);
-    assert_eq!(plan.bounds.paper.label, "hoeffding");
+    assert_eq!(plan.bounds.paper.label, "bernstein");
     let (h, s) = paper_delta(&pir, shape.cells, shape.width, 9);
-    assert!((h + 160.45).abs() < 0.01, "centered Hoeffding {h}");
+    assert!((h + 244.24).abs() < 0.01, "centered Bernstein {h}");
     assert!((s + 246.09).abs() < 0.01, "centered sub-Gaussian {s}");
     let canonical = pir.with_centering(crate::Centering::Canonical);
     let (h, s) = paper_delta(&canonical, shape.cells, shape.width, 9);
-    assert!((h + 31.98).abs() < 0.01, "canonical Hoeffding {h}");
+    assert!((h + 53.16).abs() < 0.01, "canonical Bernstein {h}");
     assert!((s + 53.40).abs() < 0.01, "canonical sub-Gaussian {s}");
 }
 
 #[test]
 fn merged_and_lanepir_f_through_plan() {
-    // Sigma_hom on the tall shape at kappa = 8, w = 1032: -2730.7 centered (-674.4 canonical), also
-    // as four parts summing to N.
+    // Sigma_hom on the tall shape at kappa = 8, w = 1032: -3985.7 centered (-1002.4 canonical,
+    // Bernstein), also as four parts summing to N.
     let pir = FrodoPir::new(space(8)).unwrap();
     let whole = pir
         .plan_sum(&[DbShape {
@@ -810,7 +810,7 @@ fn merged_and_lanepir_f_through_plan() {
             space: space(8),
         }])
         .unwrap();
-    assert!((whole.log2() + 2730.7).abs() < 0.05, "{whole:?}");
+    assert!((whole.log2() + 3985.7).abs() < 0.05, "{whole:?}");
     let canonical = pir
         .clone()
         .with_centering(crate::Centering::Canonical)
@@ -820,7 +820,7 @@ fn merged_and_lanepir_f_through_plan() {
             space: space(8),
         }])
         .unwrap();
-    assert!((canonical.log2() + 674.4).abs() < 0.05, "{canonical:?}");
+    assert!((canonical.log2() + 1002.4).abs() < 0.05, "{canonical:?}");
     let parts: Vec<DbShape> = (0..4)
         .map(|_| DbShape {
             cells: 282_500,
@@ -830,7 +830,8 @@ fn merged_and_lanepir_f_through_plan() {
         .collect();
     assert_eq!(pir.plan_sum(&parts).unwrap(), whole);
     // LanePIR-F: kappa = 9, rho = 255 000, L = 4: delta_lin over omega = 3672, delta over w = 918;
-    // -746.512 / -748.512 centered, LanePIR's -176.996 / -178.996 canonical.
+    // Bernstein: -1090.74 / -1092.74 centered, -267.41 / -269.41 canonical (LanePIR's Hoeffding
+    // read -176.996 / -178.996, pinned in `bounds.rs`).
     let f = FrodoPir::new(space(9))
         .unwrap()
         .with_shape(ShapePolicy::Lanes(4));
@@ -841,14 +842,14 @@ fn merged_and_lanepir_f_through_plan() {
     };
     let plan = f.plan(&lanepir_f).unwrap();
     assert_eq!(plan.arrangement.rows, 255_000);
-    assert!((plan.bounds.paper.delta_lin.log2() + 746.512).abs() < 0.01);
-    assert!((plan.bounds.paper.delta.log2() + 748.512).abs() < 0.01);
+    assert!((plan.bounds.paper.delta_lin.log2() + 1090.74).abs() < 0.01);
+    assert!((plan.bounds.paper.delta.log2() + 1092.74).abs() < 0.01);
     let plan = f
         .with_centering(crate::Centering::Canonical)
         .plan(&lanepir_f)
         .unwrap();
-    assert!((plan.bounds.paper.delta_lin.log2() + 176.996).abs() < 0.01);
-    assert!((plan.bounds.paper.delta.log2() + 178.996).abs() < 0.01);
+    assert!((plan.bounds.paper.delta_lin.log2() + 267.41).abs() < 0.01);
+    assert!((plan.bounds.paper.delta.log2() + 269.41).abs() < 0.01);
     // The Gaussian flavor has no second form.
     let s = SimplePir::new(space(9)).unwrap();
     let plan = s

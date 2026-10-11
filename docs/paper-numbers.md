@@ -73,9 +73,12 @@ patterns of this file and asserts that the ID set equals the code's.
 - **Steps.** `params`, `table2`, `table3`, `expansion`, `appb`, `setup` are
   `scripts/reproduce-paper.sh` steps; `baselines`, `report` and `drift` consume
   them.
-- **Correctness target (D69).** Only `lanepir-*` sets `delta_target = -40`;
-  other rows report `log2_delta_pi` and name the `delta_form`. The text says
-  "LanePIR `bounds.rs` form", never "App. C".
+- **Correctness target (D69, D119).** The 13 recipes of the AWS run set
+  `delta_target = -40`, so the bench refuses any row above it; every row reports
+  `log2_delta_pi` and names the `delta_form` (`paper`, the Bernstein tail for a
+  ternary error, D117). The text never calls the form "App. C". `kappa` is per
+  variant (D118): 10 for `risepir-f` and `lanepir-f`, 11 at 256 B and 10 at
+  1024 B for `kpir-hash-f`, 9 elsewhere.
 - **Pins (D74, D81 (4)).** The `S-RHO-*` and `S-L-*` values, and every other
   value a recipe pins in `[expect."<variant>"]` (`rho`, `omega`, `lanes`, `w`,
   `cells_total` or `n_cells`, `expansion`), are compared with the rows:
@@ -179,7 +182,7 @@ arity (`,d3`).
 | `S-N-TALL` | 1566 | 1765-1766, 1821, 1918 | `lanepir-f@256` | `params`: `n` | analytic |
 | `S-Q` | 2^32 | 1757, 2273 | all | `params`: fixed constant of `LwePir` | analytic |
 | `S-P` | 2^9 | 1757 | `lanepir-s@256` | `params`: `p` (= 2^kappa) | analytic |
-| `S-P-KPI-1K` | 2^8 | 1757-1758, 1934 | `kpir-index-s@1024` | `params`: `p` (kappa = 8, D46) | analytic |
+| `S-P-KPI-1K` | 2^8 | 1757-1758, 1934 | `kpir-index-s@1024` | `params`: `p` (kappa = 9 since D111; the paper text still says 2^8) | analytic |
 | `S-KAPPA` | 9 (8 for KPIR-index at 1 kB) | 1757-1758 | `lanepir-s@256`, `kpir-index-s@1024` | `params`: `kappa` | analytic |
 | `S-SIGMA` | 6.4 | 1760 | `lanepir-s@256` | `params`: `sigma` (blank on Frodo rows) | analytic |
 | `S-BETA` | 128 | 1771, 1989 | `lanepir-s@256` | `params`: `beta` | analytic |
@@ -207,7 +210,8 @@ arity (`,d3`).
 
 Variants `kpir-kvs-{s,f}@256,d3`, `ibff-{s,f}@256,d3`, `ibff-hom-f@256,d3`,
 `chalamet-layout-f@256`, `lanepir-{s,f}@256`; bench `answer`, step `table2`. The
-cell IDs are `T2-<S|F>-<GEN|PART|HOM|CHL|LANE>-<field>`:
+recipes `ibff-hom-f` and `chalamet-layout-f` also have an `@1024` variant since D113 (the AWS run measures them); no ID
+reads those rows yet. The cell IDs are `T2-<S|F>-<GEN|PART|HOM|CHL|LANE>-<field>`:
 
 | Field | Meaning | Column | Print |
 |---|---|---|---|

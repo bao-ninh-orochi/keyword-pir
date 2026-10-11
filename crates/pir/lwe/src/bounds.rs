@@ -9,9 +9,12 @@
 // judges delta_lin). `log2_add` is deleted (core's `Log2Prob::union` replaces it). Tests: the
 // `log2_add` ones are dropped, the `max_plaintext_bits` ones are ported to `max_kappa`, and the
 // design tables (tall rows, merged, LanePIR-F, sub-Gaussian) are added. FrodoPIR's default is
-// centered (D116; LanePIR: canonical), so the Frodo cases that pin LanePIR's numbers pass
-// `Centering::Canonical` instead of `Frodo::DEFAULT_CENTERING`, and `kappa_10_fails_all_four_configs`
-// checks both centerings for Frodo.
+// centered (D116; LanePIR: canonical). The ternary paper form is the Bernstein tail of the CANS
+// 2026 paper (D117; LanePIR: Hoeffding), `M = p` canonical and `p/2` centered, labelled
+// `"bernstein"`. The Frodo cases that pin LanePIR's own Hoeffding numbers use a test-local
+// `lanepir_hoeffding` reference helper instead of the crate form; the canonical Bernstein values are
+// pinned next to them, and `kappa_10_fails_all_four_configs` is now `kappa_10_separates_the_shapes`
+// (the S shapes fail at 10, the centered F shapes pass at 10 and fail at 11).
 
 //! Appendix C: per-column failure-probability tails, the union bound over
 //! `ω` columns, and plaintext-bit selection.
@@ -34,8 +37,8 @@
 //!
 //! - `log2_column_failure` evaluates the tail bound `2·exp(−E)` for one
 //!   column, where `E` depends on the error distribution and centering
-//!   (five closed forms, Appendix C and the SimplePIR/Hoeffding
-//!   citations in its module-level table below).
+//!   (four closed forms: the SimplePIR Gaussian tails of Appendix C and the Bernstein
+//!   tail of the CANS 2026 paper, in the module-level table below).
 //! - `log2_lapir_failure` unions the per-column bound over `cols` columns
 //!   (`log2 cols + log2_column_failure`, capped at `0` since a probability
 //!   cannot exceed `1`): `cols = w` gives `δ_Π` of one record, `cols = ω`
@@ -49,15 +52,20 @@
 //!   cells per record) — the caller supplies that dependency as a
 //!   `κ ↦ MatrixShape` geometry closure. It judges `δ_lin` (over `ω`).
 //!
-//! # The five column-failure exponents (`E`, with `Δ = 2^{32−κ}`, `p =
+//! # The column-failure exponents (`E`, with `Δ = 2^{32−κ}`, `p =
 //! 2^κ`, `ρ` rows)
 //!
 //! | `ErrorDist` × `Centering` | `E` | Source |
 //! |---|---|---|
 //! | Gaussian σ, Centered | `Δ²/(2σ²p²ρ)` | SimplePIR Appendix C: `πT²` with `s = σ√(2π)`, `‖col‖² ≤ ρ(p/2)²` |
 //! | Gaussian σ, Canonical | `Δ²/(8σ²p²ρ)` | `‖col‖² ≤ ρp²` |
-//! | Ternary, Canonical | `Δ²/(8ρp²)` | Hoeffding, `X_i ∈ [−D_i, D_i]`, `D_i < p` |
-//! | Ternary, Centered | `Δ²/(2ρp²)` | Hoeffding, `|D_i| ≤ p/2` |
+//! | Ternary, Canonical | `t²/(2V + (2/3)·M·t)` with `M = p` | Bernstein (CANS 2026 paper, IKPIR `pir_params.rs`) |
+//! | Ternary, Centered | the same with `M = p/2` | Bernstein, `|D_i| ≤ p/2` |
+//!
+//! The Bernstein parameters are `t = Δ/2`, `M` the cell bound (`p` canonical, `p/2` centered) and
+//! `V = (2/3)·ρ·M²` (a ternary `e_i` has variance `2/3`, so `Var(Σ e_i D_i) ≤ V`). It is the
+//! paper form for a ternary error (D117). LanePIR's own `bounds.rs` used the weaker Hoeffding
+//! tail `Δ²/(8ρp²)` (canonical) there; this module no longer prints it.
 //!
 //! The sub-Gaussian forms (an extension, not a paper bound; paper note N2),
 //! from `E[e^{λe}] ≤ e^{λ²/3}` for a ternary `e`:
@@ -88,7 +96,20 @@ fn delta_and_p(plaintext_bits: u32) -> (f64, f64) {
     (delta, p)
 }
 
-/// `log2` of one column's failure tail, `log2(2·exp(−E))`, for the five
+/// The Bernstein exponent `E = t²/(2V + (2/3)·M·t)` with `t = Δ/2`, `M` the cell bound (`p`
+/// canonical, `p/2` centered) and `V = (2/3)·ρ·M²`: `P(|Σ e_i D_i| ≥ t) ≤ 2·exp(−E)` for a ternary
+/// `e` (variance `2/3`, `|e_i D_i| ≤ M`).
+fn bernstein_exponent(delta: f64, p: f64, rho: f64, centering: Centering) -> f64 {
+    let m = match centering {
+        Centering::Canonical => p,
+        Centering::Centered => p / 2.0,
+    };
+    let t = delta / 2.0;
+    let v = (2.0 / 3.0) * rho * m * m;
+    t * t / (2.0 * v + (2.0 / 3.0) * m * t)
+}
+
+/// `log2` of one column's failure tail, `log2(2·exp(−E))`, for the four
 /// `(ErrorDist, Centering)` combinations this workspace uses (module
 /// docs table above).
 ///
@@ -126,8 +147,7 @@ pub fn log2_column_failure(
         (ErrorDist::Gaussian { sigma }, Centering::Canonical) => {
             delta_sq / (8.0 * sigma * sigma * p_sq * rho_f)
         }
-        (ErrorDist::Ternary, Centering::Canonical) => delta_sq / (8.0 * rho_f * p_sq),
-        (ErrorDist::Ternary, Centering::Centered) => delta_sq / (2.0 * rho_f * p_sq),
+        (ErrorDist::Ternary, centering) => bernstein_exponent(delta, p, rho_f, centering),
     };
     1.0 - e / LN_2
 }
@@ -280,10 +300,10 @@ pub fn log2_merged_failure_alt(
     log2_failure_alt(err, centering, n, width, plaintext_bits)
 }
 
-/// Label of the paper form: `"hoeffding"` (ternary) or `"gaussian"`.
+/// Label of the paper form: `"bernstein"` (ternary, D117) or `"gaussian"`.
 pub fn paper_label(err: ErrorDist) -> &'static str {
     match err {
-        ErrorDist::Ternary => "hoeffding",
+        ErrorDist::Ternary => "bernstein",
         ErrorDist::Gaussian { .. } => "gaussian",
     }
 }
@@ -376,16 +396,32 @@ pub fn max_kappa(
 mod tests {
     //! `appendix_c_numbers_match_paper` pins the four `\est` values
     //! Appendix C computes for the paper's `m = 10^6`
-    //! geometry (`appendix-c-params.tex`); `kappa_10_fails_all_four_configs`
-    //! pins that one plaintext bit further misses the `2^-41` target
-    //! everywhere; `log2_never_underflows_at_huge_exponents` pins that this
+    //! geometry (`appendix-c-params.tex`); `kappa_10_separates_the_shapes`
+    //! pins that one plaintext bit further misses the `2^-41` target for the S shapes and for
+    //! LanePIR's own Hoeffding form, while the Bernstein form (D117) on centered cells (D116) passes
+    //! the F shapes at `κ = 10` and fails them at `κ = 11`;
+    //! `log2_never_underflows_at_huge_exponents` pins that this
     //! module's log-domain-only approach stays finite and informative far
     //! past where `exp()` would flatten to `0`. LanePIR's FrodoPIR stored
-    //! canonical cells, so its numbers are pinned with `Centering::Canonical`
-    //! (keyword-pir's FrodoPIR centers by default, D116).
+    //! canonical cells and proved the Hoeffding tail, so its numbers are pinned with
+    //! `lanepir_hoeffding` (a test-local copy of that ported form, which the crate no longer
+    //! prints); the crate's own form is the Bernstein tail (D117).
 
     use super::*;
     use crate::scheme::{Frodo, LweScheme, Simple};
+
+    /// LanePIR's own ternary column tail (the form its `bounds.rs` proved, kept here only to
+    /// pin the ported Appendix C numbers): Hoeffding, `E = Δ²/(8ρp²)` canonical and
+    /// `Δ²/(2ρp²)` centered, unioned over `cols` columns.
+    fn lanepir_hoeffding(centering: Centering, rho: u64, cols: u32, kappa: u32) -> f64 {
+        let (delta, p) = delta_and_p(kappa);
+        let k = match centering {
+            Centering::Canonical => 8.0,
+            Centering::Centered => 2.0,
+        };
+        let e = delta * delta / (k * rho as f64 * p * p);
+        ((1.0 - e / LN_2) + f64::from(cols).log2()).min(0.0)
+    }
 
     /// (ρ, ω) for the four paper shapes at `m = 10^6`, `κ = 9`
     /// (`appendix-c-params.tex` Table "Parameters of LanePIR").
@@ -405,22 +441,37 @@ mod tests {
             );
         }
 
-        let frodo_cases = [(F_256, -178.96), (F_1024, -176.996)];
-        for ((rho, omega), expected) in frodo_cases {
+        // LanePIR's own Frodo numbers (Hoeffding, canonical cells), and the Bernstein values the
+        // crate prints for the same shapes (canonical, then the centered default).
+        let frodo_cases = [
+            (F_256, -178.96, -269.38, -1092.70),
+            (F_1024, -176.996, -267.41, -1090.74),
+        ];
+        for ((rho, omega), hoeffding, canonical, centered) in frodo_cases {
+            let got = lanepir_hoeffding(Centering::Canonical, rho, omega, 9);
+            assert!(
+                (got - hoeffding).abs() < 0.01,
+                "frodo rho={rho} omega={omega}: got {got}, expected {hoeffding}"
+            );
             let got = log2_lapir_failure(Frodo::ERROR, Centering::Canonical, rho, omega, 9);
             assert!(
-                (got - expected).abs() < 0.01,
-                "frodo rho={rho} omega={omega}: got {got}, expected {expected}"
+                (got - canonical).abs() < 0.01,
+                "bernstein canonical rho={rho} omega={omega}: got {got}, expected {canonical}"
+            );
+            let got = log2_lapir_failure(Frodo::ERROR, Frodo::DEFAULT_CENTERING, rho, omega, 9);
+            assert!(
+                (got - centered).abs() < 0.01,
+                "bernstein centered rho={rho} omega={omega}: got {got}, expected {centered}"
             );
         }
     }
 
-    /// At `κ = 10`, every one of the four paper configurations misses the
-    /// `δ_Π ≤ 2^{-41}` target Appendix C sets, each evaluated under its
-    /// own scheme's error model; for Frodo under LanePIR's canonical cells
-    /// and under the centered default (D116), so `κ` stays 9.
+    /// At `κ = 10` the S shapes miss the `δ ≤ 2^{-41}` target Appendix C sets, and so does
+    /// LanePIR's own Hoeffding form on the F shapes (canonical cells). The paper form for Frodo
+    /// (Bernstein, D117) on the centered default cells (D116) passes the F shapes at `κ = 10`
+    /// (about -59.7 and -57.8) and fails them at `κ = 11`; on canonical cells it fails at 10.
     #[test]
-    fn kappa_10_fails_all_four_configs() {
+    fn kappa_10_separates_the_shapes() {
         let target = -41.0;
         for &(rho, omega) in &[S_256, S_1024] {
             let simple =
@@ -430,15 +481,34 @@ mod tests {
                 "simple rho={rho} omega={omega}: {simple} <= {target}"
             );
         }
-        for centering in [Centering::Canonical, Frodo::DEFAULT_CENTERING] {
-            for &(rho, omega) in &[F_256, F_1024] {
-                let frodo = log2_lapir_failure(Frodo::ERROR, centering, rho, omega, 10);
-                assert!(
-                    frodo > target,
-                    "frodo {centering:?} rho={rho} omega={omega}: {frodo} <= {target}"
-                );
-            }
+        for &(rho, omega) in &[F_256, F_1024] {
+            let hoeffding = lanepir_hoeffding(Centering::Canonical, rho, omega, 10);
+            assert!(
+                hoeffding > target,
+                "hoeffding rho={rho} omega={omega}: {hoeffding}"
+            );
+            let canonical = log2_lapir_failure(Frodo::ERROR, Centering::Canonical, rho, omega, 10);
+            assert!(
+                canonical > target,
+                "canonical rho={rho} omega={omega}: {canonical}"
+            );
+            let at10 = log2_lapir_failure(Frodo::ERROR, Frodo::DEFAULT_CENTERING, rho, omega, 10);
+            assert!(
+                at10 <= target,
+                "centered rho={rho} omega={omega}: {at10} > {target}"
+            );
+            let at11 = log2_lapir_failure(Frodo::ERROR, Frodo::DEFAULT_CENTERING, rho, omega, 11);
+            assert!(
+                at11 > target,
+                "centered rho={rho} omega={omega}: {at11} <= {target}"
+            );
         }
+        let (e256, e1024) = (
+            log2_lapir_failure(Frodo::ERROR, Centering::Centered, F_256.0, F_256.1, 10),
+            log2_lapir_failure(Frodo::ERROR, Centering::Centered, F_1024.0, F_1024.1, 10),
+        );
+        assert!((e256 + 59.75).abs() < 0.01, "{e256}");
+        assert!((e1024 + 57.78).abs() < 0.01, "{e1024}");
     }
 
     fn shape(space: PlainSpace, rows: u64, omega: u32, lanes: u32) -> Option<MatrixShape> {
@@ -564,25 +634,29 @@ mod tests {
         assert!(extreme.is_finite());
     }
 
-    /// The tall-row table of design 04 10.4 (N = 1.13e6 stacked rows, κ = 9, LanePIR's canonical
-    /// Frodo cells; the centered default is pinned in `lwe_tests.rs`).
+    /// The tall-row table of design 04 10.4 (N = 1.13e6 stacked rows, κ = 9, canonical Frodo
+    /// cells; the centered default is pinned in `lwe_tests.rs`). The paper form is the Bernstein
+    /// tail (D117); LanePIR's Hoeffding values (-34.0 and -32.0) stay above it.
     #[test]
     fn tall_table_matches_design() {
         let n = 1_130_000u32;
         let cases = [
-            (235u32, -34.0, -55.4),
-            (232, -34.0, -55.4),
-            (918, -32.0, -53.4),
-            (914, -32.0, -53.4),
+            (235u32, -34.0, -55.15, -55.4),
+            (232, -34.0, -55.17, -55.4),
+            (918, -32.0, -53.19, -53.4),
+            (914, -32.0, -53.19, -53.4),
         ];
-        for (w, hoeffding, sub) in cases {
+        for (w, hoeffding, bernstein, sub) in cases {
             let b = bound_forms(Frodo::ERROR, Centering::Canonical, n, w, 1, 9).unwrap();
-            assert_eq!(b.paper.label, "hoeffding");
+            assert_eq!(b.paper.label, "bernstein");
             assert!(
-                (b.paper.delta.log2() - hoeffding).abs() < 0.05,
+                (b.paper.delta.log2() - bernstein).abs() < 0.05,
                 "w={w}: {:?}",
                 b.paper
             );
+            let h = lanepir_hoeffding(Centering::Canonical, u64::from(n), w, 9);
+            assert!((h - hoeffding).abs() < 0.05, "w={w}: {h}");
+            assert!(b.paper.delta.log2() < h, "Bernstein is the stronger tail");
             assert_eq!(
                 b.paper.delta, b.paper.delta_lin,
                 "one lane: delta == delta_lin"
@@ -594,16 +668,16 @@ mod tests {
         // kpir-kvs-f: d = 4 probes add at most two bits.
         let b = bound_forms(Frodo::ERROR, Centering::Canonical, n, 918, 1, 9).unwrap();
         let four = b.paper.delta.times(4).log2();
-        assert!((four + 30.0).abs() < 0.05, "{four}");
+        assert!((four + 51.19).abs() < 0.05, "{four}");
     }
 
     /// Sigma_hom on the tall shape at κ = 8, w = 1032, rho = N (also as four parts summing to N),
-    /// canonical cells.
+    /// canonical cells, Bernstein.
     #[test]
     fn merged_failure_depends_on_the_sum_only() {
         let whole =
             log2_merged_failure(Frodo::ERROR, Centering::Canonical, &[1_130_000], 1032, 8).unwrap();
-        assert!((whole.log2() + 674.4).abs() < 0.05, "{whole:?}");
+        assert!((whole.log2() + 1002.45).abs() < 0.05, "{whole:?}");
         let parts = log2_merged_failure(
             Frodo::ERROR,
             Centering::Canonical,
@@ -624,13 +698,21 @@ mod tests {
         assert!(alt < whole);
     }
 
-    /// LanePIR-F: delta_lin over omega = 3672 and delta over w = 918 at rho = 255 000, kappa = 9,
-    /// canonical cells (LanePIR's).
+    /// LanePIR-F: delta_lin over omega = 3672 and delta over w = 918 at rho = 255 000, kappa = 9.
+    /// LanePIR's canonical Hoeffding values (the ported Appendix C numbers), then the Bernstein
+    /// values of the crate's paper form on canonical and on centered cells.
     #[test]
     fn lanepir_f_values() {
+        assert!(
+            (lanepir_hoeffding(Centering::Canonical, 255_000, 3_672, 9) + 176.996).abs() < 0.01
+        );
+        assert!((lanepir_hoeffding(Centering::Canonical, 255_000, 918, 9) + 178.996).abs() < 0.01);
         let b = bound_forms(Frodo::ERROR, Centering::Canonical, 255_000, 918, 4, 9).unwrap();
-        assert!((b.paper.delta_lin.log2() + 176.996).abs() < 0.01);
-        assert!((b.paper.delta.log2() + 178.996).abs() < 0.01);
+        assert!((b.paper.delta_lin.log2() + 267.41).abs() < 0.01);
+        assert!((b.paper.delta.log2() + 269.41).abs() < 0.01);
+        let b = bound_forms(Frodo::ERROR, Centering::Centered, 255_000, 918, 4, 9).unwrap();
+        assert!((b.paper.delta_lin.log2() + 1090.74).abs() < 0.01);
+        assert!((b.paper.delta.log2() + 1092.74).abs() < 0.01);
     }
 
     #[test]
@@ -640,16 +722,20 @@ mod tests {
         assert!(b.alt.is_none());
     }
 
+    /// Centered cells at kappa = 10, rho = 255 000, omega = 3672: the Bernstein paper form reaches
+    /// -57.8 (so -40 passes, D117) and the labelled sub-Gaussian form -58.3, a little tighter.
+    /// LanePIR's Hoeffding tail would read -34.6 and miss -40.
     #[test]
-    fn centered_ternary_subgaussian_is_the_tighter_form() {
-        // Design note (S1 section 6): centered Hoeffding at kappa = 10 misses -40, centered
-        // sub-Gaussian reaches it (-58.3).
-        let h = log2_lapir_failure(Frodo::ERROR, Centering::Centered, 255_000, 3_672, 10);
+    fn centered_ternary_forms_at_kappa_10() {
+        let b = log2_lapir_failure(Frodo::ERROR, Centering::Centered, 255_000, 3_672, 10);
         let s =
             log2_lapir_failure_subgaussian(Frodo::ERROR, Centering::Centered, 255_000, 3_672, 10)
                 .unwrap();
+        let h = lanepir_hoeffding(Centering::Centered, 255_000, 3_672, 10);
+        assert!((b + 57.78).abs() < 0.01, "{b}");
+        assert!((s + 58.35).abs() < 0.01, "{s}");
         assert!((h + 34.6).abs() < 0.1, "{h}");
-        assert!((s + 58.3).abs() < 0.1, "{s}");
+        assert!(s < b && b < h);
     }
 
     #[test]

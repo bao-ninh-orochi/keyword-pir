@@ -111,11 +111,11 @@ hash-to-bins (Hao et al.'s KPIR^hash): one probe, every bin padded to the larges
 - probes: 1
 - tau: 1
 
-d = 1, so generic, partite and homomorphic coincide. mean_load has no default (D49).
+d = 1, so generic, partite and homomorphic coincide. mean_load has no default (D49); the paper recipes follow Hao et al. (D112).
 
 | parameter | type | default | range | meaning |
 |---|---|---|---|---|
-| mean_load | float | required | - | target keys per bin (required: calibrating it to Hao et al. is open, D49) |
+| mean_load | float | required | - | target keys per bin (required, D49; the paper recipes use Hao et al.'s sqrt(m/w), D112) |
 | f | int | 64 | 1..=64 | fingerprint bits |
 
 ### `index`

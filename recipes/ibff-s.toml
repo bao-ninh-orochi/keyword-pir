@@ -1,6 +1,7 @@
 # Interleaved BFF (Sigma_part) on the square (SimplePIR) shape.
 # Paper: Table II row 'ibff-S, Sigma_part' (50.4 ms, 1.13 M cells, query 113.1 kB, answer 112.8 kB, hint 143.8 MB) at 256 B, d=3.
 # Eight settings as for kpir-kvs; 1 kB text: 194.1 ms (S). IDs: T2-S-PART-*.
+# kappa = 9 (D118): the largest kappa with delta_PIR <= 2^-41 for this recipe (kappa = 10 fails). delta_target = -40 (D119): the bench refuses any row above the paper's 2^-40.
 schema = "keyword-pir/recipe/v1"
 [recipe]
 id = "ibff-s"
@@ -29,10 +30,22 @@ name = "reference"
 [checks]
 present = 16
 absent = 16
-delta_target = "none"
-# Pins stay EMPTY until the author's first run (`keyword-pir-bench pins --write`, D74).
+delta_target = -40
+# Pins written at paper scale by `keyword-pir-bench pins` for the AWS run (D74, D115); re-pin only deliberately.
 # Candidate pin keys: rho, lanes, n_cells, expansion.
 [expect."256,d3"]
+expansion = 1.130496
+map_bytes = 0
+n_cells = 1130496
 [expect."256,d4"]
+expansion = 1.077248
+map_bytes = 0
+n_cells = 1077248
 [expect."1024,d3"]
+expansion = 1.130496
+map_bytes = 0
+n_cells = 1130496
 [expect."1024,d4"]
+expansion = 1.077248
+map_bytes = 0
+n_cells = 1077248

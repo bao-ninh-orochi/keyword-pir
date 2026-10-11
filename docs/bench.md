@@ -25,7 +25,7 @@ The binary `keyword-pir-bench` is on no `PATH`: run every subcommand below as
 
 | Subcommand | Output |
 |---|---|
-| `list [--format table\|json\|sh]` | the recipes and variants; `sh` prints the bash 3.2 arrays `KWPIR_T2_VARIANTS` (21), `KWPIR_T3_VARIANTS` (12), `KWPIR_SETUP_VARIANTS` (4), `KWPIR_DEV_VARIANTS`, `KWPIR_MOCK_VARIANTS`, `KWPIR_PAPER_RECIPES` and nothing else |
+| `list [--format table\|json\|sh]` | the recipes and variants; `sh` prints the bash 3.2 arrays `KWPIR_T2_VARIANTS` (23), `KWPIR_T3_VARIANTS` (12), `KWPIR_SETUP_VARIANTS` (4), `KWPIR_DEV_VARIANTS`, `KWPIR_MOCK_VARIANTS`, `KWPIR_PAPER_RECIPES` and nothing else |
 | `params [--recipe .. --tag .. --tables 2,3]` | `params.csv`: plans only, nothing allocated, no Setup |
 | `pins [--write \| --verify-only]` | writes missing pins, verifies the rest, exit 3 on drift. Paper scale: into the recipe's `[expect."<variant>"]` block by a text patch (comments kept). `--dev`, `--m`: into `<results>/pins.dev.toml` |
 | `expand` | `expansion.csv`: smallest rho placing every key, lanes {1,2,4,8,16,33,66,128}, any-lane and hash-lane, `single` only at L = 1 (D70); `--dev`: m = 16384, lanes 1,4,16, seeds 1..2 |
@@ -96,7 +96,7 @@ field is quoted: a `,` in a variant id or an adapter expression is written `;` (
 Pin keys: `n_cells, rho, lanes, map_bytes, expansion` (`rho` and `lanes` for linear adapters only). `pins` finds them
 with the adapter alone (fit, place, solve, peel; no PIR setup, `BenchKeyword::probe_shape`), which is what
 `answer` re-derives from the built instance. A paper-scale recipe without pins refuses to run unless
-`--allow-unpinned`. Recipes in the repository keep every block empty until the author's first run.
+`--allow-unpinned`. The recipes of the AWS run (D115) carry their paper-scale pins; the others keep every block empty until the author's first run of them.
 
 ## The expansion gate baseline (D70)
 

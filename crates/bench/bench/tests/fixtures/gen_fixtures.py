@@ -62,7 +62,7 @@ def answer_row(variant, table, run, **kw):
         "cells_total": 1130496, "dev": 0, "contract": 1, "non_contract": "", "seed": f"label:keyword-pir/{recipe}",
         "pool": 64, "selfcheck_present": 16, "selfcheck_absent": 16, "sample_size": 100, "warmup_s": 3,
         "measurement_s": 5, "samples_total": 110, "answer_runs": 1, "log2_delta_pi": -45.2,
-        "delta_form": "lanepir_bounds_rs", "log2_delta_r": -60.1, "log2_xi_r": -57.5, "delta_target": "",
+        "delta_form": "paper", "log2_delta_r": -60.1, "log2_xi_r": -57.5, "delta_target": "",
         "basis": "pinned", "db_digest": "sha256:aa", "hint_digest": "sha256:bb", "map_bytes": 0, "public_bytes": 52,
     })
     ms = kw.pop("time_ms")
@@ -131,6 +131,13 @@ def t2_rows():
     rows.append(hom)
     rows.append(answer_row("chalamet-layout-f@256", "t2", run, time_ms=74.1, query_bytes=4521984, answer_bytes=940,
                            hint_bytes=1470000, num_queries=1, num_answers=1, cells_total=N, cells_touched=N, n=1566))
+    # D113: the AWS run adds the 1 kB rows of the two tall single-hint recipes (synthetic, 4x the 256 B sizes).
+    rows.append(answer_row("ibff-hom-f@1024,d3", "t2", run, time_ms=284.4, query_bytes=4521984, answer_bytes=3760,
+                           hint_bytes=17680000, num_queries=3, num_answers=1, cells_total=N, cells_touched=N, d=3,
+                           n=1566, agg_mean_ns=10000, agg_min_ns=9200, agg_max_ns=11600, agg_stddev_ns=400,
+                           agg_samples=1000))
+    rows.append(answer_row("chalamet-layout-f@1024", "t2", run, time_ms=296.4, query_bytes=4521984, answer_bytes=3760,
+                           hint_bytes=5880000, num_queries=1, num_answers=1, cells_total=N, cells_touched=N, n=1566))
     rows.append(answer_row("lanepir-s@256", "t2", run, time_ms=44.4, query_bytes=61100, answer_bytes=62000,
                            hint_bytes=79100000, num_queries=1, num_answers=1, cells_touched=LS["cells_total"], **LS))
     rows.append(answer_row("lanepir-f@256", "t2", run, time_ms=65.3, query_bytes=1010104, answer_bytes=3760,

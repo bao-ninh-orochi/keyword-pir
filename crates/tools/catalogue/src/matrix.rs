@@ -14,9 +14,10 @@ use keyword_pir_registry::{AdapterExpr, Registry, Verdict};
 pub const ROWS: &[&str] = &[
     "bff{arity=3}",
     "bff{arity=4}",
-    "scf{sizing=pow2_load(0.96)}",
+    "scf{arity=2,bucket=4,sizing=pow2_load(0.96)}",
     "pla{eps=4}",
-    "hashbins{mean_load=256}",
+    "hashbins{mean_load=65}",
+    "hashbins{mean_load=33}",
     "mphf{algo=phast}",
     "interleave(bff{arity=3})",
     "interleave(bff{arity=4})",

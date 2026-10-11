@@ -1,6 +1,7 @@
 # Linear reduction, one lane, BFF probes summed (OneLane); FrodoPIR run once on stacked partitions; fingerprint f=64 (D48).
-# Paper: Table II row 'Chalamet layout, one hint': 1.13 M cells, query 4 522 kB, answer 0.94 kB, hint 1.47 MB, time 74.1 ms. IDs: T2-F-CHL-*.
-# Only @256 (D70: no @1024). No arity axis, so the id is chalamet-layout-f@256.
+# Paper: Table II row 'Chalamet layout, one hint'. The numbers come from the AWS run (D115). IDs: T2-F-CHL-*.
+# Both sizes run (D113). No arity axis, so the ids are chalamet-layout-f@256 and chalamet-layout-f@1024.
+# kappa = 9 (D118): the largest kappa with delta_PIR <= 2^-41 for this recipe (kappa = 10 fails). delta_target = -40 (D119): the bench refuses any row above the paper's 2^-40.
 schema = "keyword-pir/recipe/v1"
 [recipe]
 id = "chalamet-layout-f"
@@ -20,7 +21,7 @@ expr = "onelane(bff{arity=3,f=64})"
 m = 1_000_000
 workload = "synthetic"
 [variants]
-value_bytes = [256]
+value_bytes = [256, 1024]
 [seeds]
 master = "label:keyword-pir/chalamet-layout-f"
 [profile]
@@ -28,7 +29,18 @@ name = "reference"
 [checks]
 present = 16
 absent = 16
-delta_target = "none"
-# Pins stay EMPTY until the author's first run (`keyword-pir-bench pins --write`, D74).
+delta_target = -40
+# Pins written at paper scale by `keyword-pir-bench pins` for the AWS run (D74, D115); re-pin only deliberately.
 # Candidate pin keys: n_cells, rho.
 [expect."256"]
+expansion = 1.130496
+lanes = 1
+map_bytes = 0
+n_cells = 1130496
+rho = 1130496
+[expect."1024"]
+expansion = 1.130496
+lanes = 1
+map_bytes = 0
+n_cells = 1130496
+rho = 1130496

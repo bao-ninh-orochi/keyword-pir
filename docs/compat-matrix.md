@@ -14,9 +14,10 @@ Evaluated at m = 10^6 without building a scheme (`keyword-pir matrix --m 1e6`). 
 |---|---|---|---|---|---|---|---|---|
 | bff{arity=3} | ok (kpir-kvs-f) | ok (kpir-kvs-s) | no E-PARTITE-NEEDED | no E-PARTITE-NEEDED | no E-PARTITE-NEEDED | no E-PARTITE-NEEDED | no E-LINEAR-NEEDED | no E-LINEAR-NEEDED |
 | bff{arity=4} | ok (kpir-kvs-f) | ok (kpir-kvs-s) | no E-PARTITE-NEEDED | no E-PARTITE-NEEDED | no E-PARTITE-NEEDED | no E-PARTITE-NEEDED | no E-LINEAR-NEEDED | no E-LINEAR-NEEDED |
-| scf{sizing=pow2_load(0.96)} | ok* | ok* | ok (risepir-f) | ok (risepir-s) | no E-MERGE-PICK | no E-MERGE-PICK | no E-LINEAR-NEEDED | no E-LINEAR-NEEDED |
+| scf{arity=2,bucket=4,sizing=pow2_load(0.96)} | ok* | ok* | ok (risepir-f) | ok (risepir-s) | no E-MERGE-PICK | no E-MERGE-PICK | no E-LINEAR-NEEDED | no E-LINEAR-NEEDED |
 | pla{eps=4} | ok* | ok* | no E-PARTITE-NEEDED | no E-PARTITE-NEEDED | no E-PARTITE-NEEDED | no E-PARTITE-NEEDED | no E-LINEAR-NEEDED | no E-LINEAR-NEEDED |
-| hashbins{mean_load=256} | ok (kpir-hash-f) (d=1) | ok (kpir-hash-s) (d=1) | ok* (d=1) | ok* (d=1) | ok* (d=1) | no E-ALIGN | no E-LINEAR-NEEDED | no E-LINEAR-NEEDED |
+| hashbins{mean_load=65} | ok (kpir-hash-f) (d=1) | ok (kpir-hash-s) (d=1) | ok* (d=1) | ok* (d=1) | ok* (d=1) | no E-ALIGN | no E-LINEAR-NEEDED | no E-LINEAR-NEEDED |
+| hashbins{mean_load=33} | ok (kpir-hash-f) (d=1) | ok (kpir-hash-s) (d=1) | ok* (d=1) | ok* (d=1) | ok* (d=1) | no E-ALIGN | no E-LINEAR-NEEDED | no E-LINEAR-NEEDED |
 | mphf{algo=phast} | ok (liang-mphf-f) (d=1) | ok (liang-mphf-s) (d=1) | ok* (d=1) | ok* (d=1) | ok* (d=1) | no E-ALIGN | no E-LINEAR-NEEDED | no E-LINEAR-NEEDED |
 | interleave(bff{arity=3}) | ok* | ok* | ok (ibff-f) | ok (ibff-s) | ok (ibff-hom-f) | no E-ALIGN | no E-LINEAR-NEEDED | no E-LINEAR-NEEDED |
 | interleave(bff{arity=4}) | ok* | ok* | ok (ibff-f) | ok (ibff-s) | ok* | no E-ALIGN | no E-LINEAR-NEEDED | no E-LINEAR-NEEDED |
@@ -52,4 +53,4 @@ Evaluated at m = 10^6 without building a scheme (`keyword-pir matrix --m 1e6`). 
 
 The test `matrix_agrees_with_erased_build` builds every valid cell of this table through `assemble` and round-trips a tiny store, and checks that every `no` cell fails with the same code.
 
-168 cells: 22 ok, 30 ok*, 4 cond, 112 no.
+176 cells: 24 ok, 33 ok*, 4 cond, 115 no.

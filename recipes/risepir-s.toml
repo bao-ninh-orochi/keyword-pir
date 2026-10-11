@@ -1,6 +1,7 @@
-# d-ary segmented cuckoo filter, arity 4, bucket 1, explicit sizing pow2_load(0.96) (4 x 2^18 slots, e = 1.0486; from_num_items would give 2.10), D45.
-# Paper: Table III 'RisePIR-S': query 127.1 kB, answer 124.1 kB, hint 158.2 MB, e 1.049, 46.0 / 175.7 ms (256 B / 1 kB). IDs: T3-RISE-S-*.
-# Drift pair RISE-S (the authors' code is the external twin). Arity fixed at 4: no arity axis.
+# d-ary segmented cuckoo filter, arity 2, bucket 4 (CANS 2026 configuration, D110), explicit sizing pow2_load(0.96) (2 segments x 2^17 buckets x 4 slots = 2^20 slots, e = 1.0486 at m = 10^6; from_num_items would give 2.10), D45.
+# Paper: Table III 'RisePIR-S'. The numbers come from the AWS run (D115), not from earlier measurements. IDs: T3-RISE-S-*.
+# Drift pair RISE-S (the authors' code is the external twin; the AWS run has no drift step). Arity and bucket fixed: no arity axis.
+# kappa = 9 (D118): the largest kappa with delta_PIR <= 2^-41 for this recipe (kappa = 10 fails). delta_target = -40 (D119): the bench refuses any row above the paper's 2^-40.
 schema = "keyword-pir/recipe/v1"
 [recipe]
 id = "risepir-s"
@@ -15,7 +16,7 @@ kappa = 9
 n = 1275
 shape = "auto"
 [adapter]
-expr = "scf{arity=4,bucket=1,sizing=pow2_load(0.96),f=64}"
+expr = "scf{arity=2,bucket=4,sizing=pow2_load(0.96),f=64}"
 [store]
 m = 1_000_000
 workload = "synthetic"
@@ -28,8 +29,14 @@ name = "reference"
 [checks]
 present = 16
 absent = 16
-delta_target = "none"
-# Pins stay EMPTY until the author's first run (`keyword-pir-bench pins --write`, D74).
+delta_target = -40
+# Pins written at paper scale by `keyword-pir-bench pins` for the AWS run (D74, D115); re-pin only deliberately.
 # Candidate pin keys: n_cells, rho, lanes, expansion.
 [expect."256"]
+expansion = 1.048576
+map_bytes = 0
+n_cells = 262144
 [expect."1024"]
+expansion = 1.048576
+map_bytes = 0
+n_cells = 262144

@@ -1,5 +1,5 @@
 //! The testkit conformance suites on both LWE flavors at toy n (n = 64, kappa = 8) and the shapes
-//! OnePerRow, Square and Lanes(4). Toy n keeps the Hoeffding bound far below 2^-30, so the
+//! OnePerRow, Square and Lanes(4). Toy n keeps the Bernstein bound far below 2^-30, so the
 //! "zero failures" statistics apply. The LWE index bound is rho * L (D82 (3)).
 use keyword_pir_lwe::{FrodoPir, ShapePolicy, SimplePir};
 use keyword_pir_testkit::*;
