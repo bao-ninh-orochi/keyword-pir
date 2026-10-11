@@ -1,4 +1,5 @@
 //! The compilers under the capability macros of the testkit.
+mod support;
 use keyword_pir_compose::*;
 use keyword_pir_core::lane::{PlacementPolicy, RhoPolicy};
 use keyword_pir_testkit::toys::*;
@@ -135,7 +136,7 @@ linear_adapter_conformance!(
     wr_explicit,
     wr(
         RowShape::Explicit {
-            rows: 25,
+            rows: support::explicit_rows(),
             stride: 16
         },
         0
@@ -143,7 +144,7 @@ linear_adapter_conformance!(
     small_f = WholeRows::new(
         ToyRibbon::new(8),
         RowShape::Explicit {
-            rows: 25,
+            rows: support::explicit_rows(),
             stride: 16
         },
         0
@@ -183,7 +184,7 @@ fn any8(l: ToyRibbonLane) -> LanePlacement<ToyRibbonLane> {
 }
 fn hash(lanes: u32, f: u32) -> LanePlacement<ToyRibbonLane> {
     LanePlacement::hash_lane(
-        ToyRibbonLane::new(),
+        support::lane(),
         lanes,
         RhoPolicy::TargetLoadNoBump {
             load: 0.6,
@@ -197,8 +198,8 @@ fn hash(lanes: u32, f: u32) -> LanePlacement<ToyRibbonLane> {
 }
 linear_adapter_conformance!(
     lane_any,
-    any(ToyRibbonLane::new()),
-    small_f = any8(ToyRibbonLane::new()),
+    any(support::lane()),
+    small_f = any8(support::lane()),
     mismatch = hash(4, 32),
     plan_tolerance = 0.5
 );
@@ -206,36 +207,28 @@ linear_adapter_conformance!(
     lane_hash,
     hash(4, 32),
     small_f = hash(4, 8),
-    mismatch = any(ToyRibbonLane::new()),
+    mismatch = any(support::lane()),
     plan_tolerance = 0.5
 );
 linear_adapter_conformance!(
     lane_first_fit,
-    LanePlacement::first_fit(
-        ToyRibbonLane::new(),
-        None,
-        RhoPolicy::FitSquare { fill: 0.9 }
-    )
-    .unwrap()
-    .with_fingerprint_bits(32)
-    .unwrap(),
-    small_f = LanePlacement::first_fit(
-        ToyRibbonLane::new(),
-        None,
-        RhoPolicy::FitSquare { fill: 0.9 }
-    )
-    .unwrap()
-    .with_fingerprint_bits(8)
-    .unwrap(),
+    LanePlacement::first_fit(support::lane(), None, RhoPolicy::FitSquare { fill: 0.9 })
+        .unwrap()
+        .with_fingerprint_bits(32)
+        .unwrap(),
+    small_f = LanePlacement::first_fit(support::lane(), None, RhoPolicy::FitSquare { fill: 0.9 })
+        .unwrap()
+        .with_fingerprint_bits(8)
+        .unwrap(),
     plan_tolerance = 0.5
 );
 linear_adapter_conformance!(
     lane_single,
-    LanePlacement::single(ToyRibbonLane::new(), RhoPolicy::Explicit(400))
+    LanePlacement::single(support::lane(), RhoPolicy::Explicit(support::single_rho()))
         .unwrap()
         .with_fingerprint_bits(32)
         .unwrap(),
-    small_f = LanePlacement::single(ToyRibbonLane::new(), RhoPolicy::Explicit(400))
+    small_f = LanePlacement::single(support::lane(), RhoPolicy::Explicit(support::single_rho()))
         .unwrap()
         .with_fingerprint_bits(8)
         .unwrap()
@@ -252,15 +245,11 @@ linear_adapter_conformance!(
         .unwrap(),
     plan_tolerance = 0.9
 );
-compiler_conformance!(
-    lane_any_decodes,
-    any(ToyRibbonLane::new()),
-    kind = laneplacement
-);
+compiler_conformance!(lane_any_decodes, any(support::lane()), kind = laneplacement);
 
 #[test]
 fn lane_placement_validates_its_configuration() {
-    let r = || ToyRibbonLane::new();
+    let r = || support::lane();
     assert!(LanePlacement::hash_lane(r(), 4, RhoPolicy::FitSquare { fill: 0.9 }).is_err());
     assert!(
         LanePlacement::any_lane(

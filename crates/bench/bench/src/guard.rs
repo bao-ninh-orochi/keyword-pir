@@ -1,5 +1,5 @@
 // PORTED-FROM: LanePIR crates/lanepir-bench/src/guard.rs @ 13b6a5a4cc3f17970893baf998638be9bd0509ad (Apache-2.0)
-// Changed: the default memory ceiling is 90 percent of RAM (09 section 3; LanePIR used 85); `memory_estimate` (the four phases of ibff's analytic model) feeds `preflight_memory` from plan sizes; `lanepir` strings renamed.
+// Changed: the default memory ceiling is 90 percent of RAM (09 section 3; LanePIR used 85); `memory_estimate` (the four phases of ibff's analytic model) feeds `preflight_memory` from plan sizes; `lanepir` strings renamed; the default-refusal unit test exists in a debug and a release twin.
 
 //! Pre-flight guards: [`crate::guard::refuse_debug_build`], [`crate::guard::assert_single_threaded`],
 //! [`crate::guard::preflight_memory`], [`crate::guard::physical_memory`] (`docs/paper-numbers.md`
@@ -278,14 +278,19 @@ mod tests {
 
     // -- refuse_debug_build --
     //
-    // The workspace's [profile.test] sets debug-assertions = true
-    // explicitly (root Cargo.toml), so cfg!(debug_assertions) is `true`
-    // under `cargo test` regardless of the workspace's release-profile
-    // settings — making both branches below deterministic.
+    // `cargo test` uses the test profile (debug assertions on) but `cargo test --release` does not, so
+    // the default-refusal assertion depends on the profile and has one twin per profile.
 
+    #[cfg(debug_assertions)]
     #[test]
     fn refuse_debug_build_refuses_by_default_under_cargo_test() {
         assert_eq!(refuse_debug_build(false), Err(BenchError::DebugBuild));
+    }
+
+    #[cfg(not(debug_assertions))]
+    #[test]
+    fn refuse_debug_build_accepts_a_release_build() {
+        assert_eq!(refuse_debug_build(false), Ok(()));
     }
 
     #[test]

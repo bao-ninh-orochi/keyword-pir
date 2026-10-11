@@ -6,7 +6,8 @@
 //! toolchain-bump PR. Cases: CF1 `partite_with_bff`, CF2 `hom_with_ribbon`, CF3 `hom_with_opaque_pir`, CF4
 //! `lane_with_bff`, CF5 `lane_with_index_only_pir`, CF6 `interleave_cuckoo`, CF7 `onelane_pick`, CF8
 //! `wholerows_bff`, CF9 `state_reuse`, CF9b `recover_sum_state_reuse`, CF10 `add_finalised_answers`, CF12
-//! `stack_of_onelane`. CF11 (`declare_overclaim`) arrives with the erased layer (F2).
+//! `stack_of_onelane`. CF11 (`declare_overclaim`) lives in the registry crate
+//! (`crates/tools/registry/tests/compile_fail/`), which owns `declare_adapter!`.
 
 #[test]
 fn compile_fail() {
