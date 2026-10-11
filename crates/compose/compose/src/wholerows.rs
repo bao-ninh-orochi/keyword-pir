@@ -271,8 +271,14 @@ impl<A: UnitWindowed> LinearAdapter for WholeRows<A> {
     fn plan(&self, shape: StoreShape, codec: &PayloadCodec) -> LinearPlan {
         let p = self.inner.plan(shape, codec);
         let n: u64 = p.parts.iter().sum();
-        let (rows, stride) = self.layout(n, p.d, p.cell_width).unwrap_or((1, 1));
-        let lanes = self.lanes(stride, p.d, self.slack).unwrap_or(0);
+        // An unbuildable layout (N < d, rows that miss a window, a u32 overflow) is an empty
+        // shape, `rows = 0` and `lanes = 0`, which every PIR's `plan_matrix` refuses, so the
+        // keyword-level plan fails exactly where `encode` does instead of showing a plausible
+        // shape.
+        let (rows, lanes) = match self.layout(n, p.d, p.cell_width) {
+            Ok((rows, stride)) => (rows, self.lanes(stride, p.d, self.slack).unwrap_or(0)),
+            Err(_) => (0, 0),
+        };
         LinearPlan {
             rows,
             lanes,
