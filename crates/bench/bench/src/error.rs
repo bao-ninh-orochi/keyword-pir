@@ -184,7 +184,7 @@ impl fmt::Display for BenchError {
             Self::Recipe { message } => write!(f, "recipe: {message}"),
             Self::Unpinned { variant } => write!(
                 f,
-                "\"{variant}\" has no pins yet; run `keyword-pir-bench pins` first, or pass --allow-unpinned (the row is then non-contract)"
+                "\"{variant}\" has no pins yet; run `cargo run --release --locked -p keyword-pir-bench -- pins` first, or pass --allow-unpinned (the row is then non-contract)"
             ),
             Self::PinDrift { variant, details } => {
                 write!(f, "pin drift for \"{variant}\": {}", details.join("; "))
