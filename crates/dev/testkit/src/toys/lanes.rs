@@ -6,7 +6,7 @@ use keyword_pir_core::lane::{Insertion, LaneStructure};
 use keyword_pir_core::rand_core::{Rng, SeedableRng};
 use rand_chacha::ChaCha20Rng;
 
-/// Band width `beta` of [`ToyRibbonLane`].
+/// Default band width `beta` of [`ToyRibbonLane`] (the width the lane tests and pins assume).
 const BETA: u32 = 8;
 
 /// Deliberate bugs of the toy lane structures. Not part of the stable API.
@@ -31,14 +31,14 @@ pub struct RBand {
     /// First row.
     pub start: u32,
     /// Coefficient bits.
-    pub bits: u8,
+    pub bits: u32,
 }
 
 /// One lane under construction: the echelon pivots over `F_2`, the number of accepted bands, and a counter of
 /// rejections (always 0 unless the `RejectMutates` bug is on).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RLane {
-    pivots: Vec<u8>,
+    pivots: Vec<u32>,
     count: u32,
     rejects: u32,
 }
@@ -53,17 +53,34 @@ pub struct RibPublic {
 }
 wire_struct!(RibPublic { seed, beta });
 
-/// The toy Ribbon lane structure: items are 8-bit bands, solving is `kappa` passes of banded elimination over
-/// `F_2`.
-#[derive(Clone, Debug, Default)]
+/// The toy Ribbon lane structure: items are `beta`-bit bands (8 unless [`ToyRibbonLane::with_beta`] says
+/// otherwise), solving is `kappa` passes of banded elimination over `F_2`. A band of `beta` bits places about
+/// `2^(beta/4)` keys in one lane before a dependent band appears, so the single-array adapter widens it.
+#[derive(Clone, Debug)]
 pub struct ToyRibbonLane {
     flaw: Option<LaneFlaw>,
+    beta: u32,
+}
+
+impl Default for ToyRibbonLane {
+    fn default() -> Self {
+        ToyRibbonLane::new()
+    }
 }
 
 impl ToyRibbonLane {
     /// The honest structure.
     pub fn new() -> Self {
-        ToyRibbonLane { flaw: None }
+        ToyRibbonLane {
+            flaw: None,
+            beta: BETA,
+        }
+    }
+
+    /// The same structure with band width `beta` in `2..=32`.
+    pub fn with_beta(mut self, beta: u32) -> Self {
+        self.beta = beta.clamp(2, 32);
+        self
     }
 
     /// The same structure with one deliberate bug.
@@ -79,7 +96,7 @@ impl ToyRibbonLane {
 
     /// Insert `band` into the pivot table, returning the elimination steps, or `None` if it is dependent. Only
     /// writes the table when the band is independent.
-    fn eliminate(pivots: &mut [u8], band: &RBand) -> core::result::Result<(u64, usize), u64> {
+    fn eliminate(pivots: &mut [u32], band: &RBand) -> core::result::Result<(u64, usize), u64> {
         let (mut s, mut b, mut steps) = (band.start as usize, band.bits, 0u64);
         loop {
             steps += 1;
@@ -112,18 +129,20 @@ impl LaneStructure for ToyRibbonLane {
     fn derive_public(&self, seed: &Seed) -> RibPublic {
         RibPublic {
             seed: *seed.derive("toy-ribbon/band").as_bytes(),
-            beta: BETA,
+            beta: self.beta,
         }
     }
 
     fn min_rows(&self) -> u32 {
-        BETA
+        self.beta
     }
 
     fn item(&self, pp: &RibPublic, rho: u32, key: &[u8]) -> RBand {
-        let span = u64::from(rho.saturating_sub(BETA)) + 1;
+        let span = u64::from(rho.saturating_sub(self.beta)) + 1;
         let start = below("toy-ribbon/start", &pp.seed, 0, key, span);
-        let bits = h64("toy-ribbon/bits", &pp.seed, 0, key).to_le_bytes()[0] | 1;
+        let low =
+            u32::try_from(h64("toy-ribbon/bits", &pp.seed, 0, key) & 0xffff_ffff).unwrap_or(0);
+        let bits = (low & (u32::MAX >> (32 - self.beta))) | 1;
         RBand {
             start: u32::try_from(start).unwrap_or(0),
             bits,
@@ -132,7 +151,7 @@ impl LaneStructure for ToyRibbonLane {
 
     fn query_of(&self, item: &RBand) -> QueryVector {
         QueryVector::Sparse(
-            (0..BETA)
+            (0..self.beta)
                 .filter(|j| (item.bits >> j) & 1 == 1)
                 .map(|j| (item.start + j, 1))
                 .collect(),
@@ -144,8 +163,8 @@ impl LaneStructure for ToyRibbonLane {
     }
 
     fn new_lane(&self, rho: u32) -> Result<RLane> {
-        if rho < BETA {
-            return Err(Error::invalid("ToyRibbonLane needs rho >= 8"));
+        if rho < self.beta {
+            return Err(Error::invalid("ToyRibbonLane needs rho >= beta"));
         }
         Ok(RLane {
             pivots: vec![0; rho as usize],
@@ -193,7 +212,7 @@ impl LaneStructure for ToyRibbonLane {
         recs: &dyn LaneRecords,
         seed: &Seed,
     ) -> Result<Vec<u16>> {
-        if pp.beta != BETA || rho < BETA {
+        if pp.beta != self.beta || rho < self.beta {
             return Err(Error::invalid("ToyRibbonLane: bad beta or rho"));
         }
         if items.len() != recs.len() {
@@ -216,7 +235,7 @@ impl LaneStructure for ToyRibbonLane {
                 max: 1 << 28,
             })?;
         // Replay the bands to find the pivot rows.
-        let mut pivots = vec![0u8; rho];
+        let mut pivots = vec![0u32; rho];
         for band in items {
             let (_, at) = Self::eliminate(&mut pivots, band)
                 .map_err(|_| Error::invariant("a dependent band was handed to solve"))?;
@@ -238,7 +257,8 @@ impl LaneStructure for ToyRibbonLane {
         }
         if self.has(LaneFlaw::OrderDependentSolve) {
             if let (Some(first), Some(r)) = (items.first(), (0..rho).find(|&r| pivots[r] == 0)) {
-                x[r * w] = x[r * w].wrapping_add(u16::from(first.bits)) & mask;
+                x[r * w] =
+                    x[r * w].wrapping_add(u16::try_from(first.bits & 0xffff).unwrap_or(0)) & mask;
             }
         }
         let mut rec = vec![0u16; items.len() * w];
@@ -246,12 +266,12 @@ impl LaneStructure for ToyRibbonLane {
             recs.write_record(i, chunk);
         }
         for t in 0..kappa {
-            let (mut pbits, mut prhs) = (vec![0u8; rho], vec![Vec::<u8>::new(); rho]);
+            let (mut pbits, mut prhs) = (vec![0u32; rho], vec![Vec::<u8>::new(); rho]);
             for (i, band) in items.iter().enumerate() {
                 let mut rhs: Vec<u8> = (0..w)
                     .map(|e| {
                         let mut r = i64::from(rec[i * w + e]);
-                        for j in (0..BETA).filter(|j| (band.bits >> j) & 1 == 1) {
+                        for j in (0..self.beta).filter(|j| (band.bits >> j) & 1 == 1) {
                             r -= i64::from(x[(band.start as usize + j as usize) * w + e]);
                         }
                         u8::try_from((r.rem_euclid(1i64 << kappa) >> t) & 1).unwrap_or(0)
@@ -279,7 +299,7 @@ impl LaneStructure for ToyRibbonLane {
             let mut y = vec![0u8; total];
             for s in (0..rho).rev().filter(|&s| pbits[s] != 0) {
                 let mut v = prhs[s].clone();
-                for j in (1..BETA as usize).filter(|j| (pbits[s] >> j) & 1 == 1) {
+                for j in (1..self.beta as usize).filter(|j| (pbits[s] >> j) & 1 == 1) {
                     if let Some(row) = y.get((s + j) * w..(s + j + 1) * w) {
                         for (a, b) in v.iter_mut().zip(row) {
                             *a ^= b;
