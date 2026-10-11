@@ -761,6 +761,20 @@ fn expansion(c: &Ctx<'_>, out: &mut Out) {
     );
     put(
         out,
+        "BFF-3E",
+        c.t2.get("kpir-kvs-s@256,d3")
+            .and_then(|x| x.f("expansion"))
+            .map(|e| format!("{:.1}", 3.0 * e)),
+    );
+    put(
+        out,
+        "RISE-E-APPROX",
+        c.t3.get("risepir-s@256")
+            .and_then(|x| x.f("expansion"))
+            .map(print::expansion2),
+    );
+    put(
+        out,
         "ANYLANE-FULL",
         c.exp.any_lane_fill_pct.map(|p| format!("{p:.1}")),
     );
@@ -785,6 +799,14 @@ fn appb(c: &Ctx<'_>, out: &mut Out) {
             .iter()
             .find_map(|r| r.u("lanes"))
             .map(|v| v.to_string()),
+    );
+    put(
+        out,
+        "APPB-EXPECT",
+        c.appb
+            .iter()
+            .find_map(|r| r.f("expected_same_lane"))
+            .map(print::int),
     );
     let m = c.appb.iter().find_map(|r| r.f("m"));
     if let (Some(m), false) = (m, counts.is_empty()) {
