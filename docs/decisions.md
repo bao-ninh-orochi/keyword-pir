@@ -765,3 +765,66 @@ documents reference it and do not redefine core types.
   `expansion`, `bench` and `reproduce` CLI launchers are not implemented (the bench binary and
   `scripts/reproduce-paper.sh` are the entry points). Dev/mock recipes are not zoo members; the
   INSECURE mock entries exist only under feature `mock` and are left out of the generated docs.
+
+## Part 6 — Review-round fixes (2026-10-11)
+
+From the independent review of `main` at 1307ebd (PRs #21–#26). Each item was checked in the code
+first; false positives were passed, the rest fixed.
+
+- **D101 (L, 2026-10-11) — Drift: IKPIR message header.** IKPIR's `query_bytes` and `response_bytes`
+  are whole-message wire sizes (8 B epoch + 4 B `Vec` length + payload, RisePIR
+  `ikpir-common/src/wire.rs`). The drift table explains exactly `IKPIR_HEADER_BYTES = 12` per IKPIR
+  query and answer (status EXPLAINED when the payload agrees to 0.1 percent after removing it); the
+  hint and the other pairs are not covered. The native row keeps payload bytes (D79, N4).
+- **D102 (L, 2026-10-11) — Runs, resumes and sessions.** A fresh `reproduce-paper.sh` run writes its
+  id to `<results-dir>/run_id`; `--resume-from` draws `<id>+r<UTC>` (an explicit `KWPIR_RUN_ID` is
+  kept as is). Selection still takes the lexicographically latest run id per cell, so a re-run
+  supersedes; the session of a run id is the part before the first `+`, and `report --session`
+  compares sessions. Study CSVs (`expansion.csv`, `appb.csv`) are filtered by `table` (`exp`, or
+  `dev` under `--dev`) and by the latest run per group; the expansion step tags its rows `exp`
+  whenever `m` equals the recipe's (any `--m` used to make them `dev`).
+- **D103 (L, 2026-10-11) — Report input directories.** `params.csv` comes from `--table2-from`, else
+  `--table3-from`; `expansion.csv` and `appb.csv` from `--table2-from`; `setup.csv` and `baselines/`
+  from `--table3-from`; `--results-dir` is the fallback for each. The D70 gate baseline is the repo
+  copy `docs/data/e2_expansion.paper.csv` (byte copy of the paper's figure data, 2026-10-11),
+  passed by `step_report` whenever the expansion step runs.
+- **D104 (L, 2026-10-11) — Baselines and VMs.** Chalamet's default URL is the ssh one (private repo);
+  `baselines.sh --fetch-only` runs as a preflight before the first step whenever the baselines
+  step will run, and an existing checkout that holds the pinned commit is never re-fetched, so the
+  late baselines step needs no forwarded agent. `provision.sh` keeps an existing checkout's HEAD
+  unless `--ref` is given; the VMs run `--verify-pins` (pins `--verify-only`); a failed step
+  appends its resume line to `reproduce.log`.
+- **D105 (L, 2026-10-11) — Client-side parameter checks.** The LWE client refuses a `Public` whose
+  `lwe_dim` or `centering` differs from its own configuration (`Mismatch`); BFF and plain Ribbon
+  refuse a codec of another fingerprint width. `PirInfo.security` is `Some(128, "LWE (classical
+  core-SVP, LanePIR docs/parameters.md)")` exactly for the default `n` and centering of each flavor
+  (D82 (7)), `None` otherwise. `AdditivePir::plan_sum_alt` (provided, `Ok(None)`) gives Σ_hom's plan
+  the sub-Gaussian form its built bounds carry.
+- **D106 (L, 2026-10-11) — Untrusted sizes.** `Vec::decode` reserves at most `PREALLOC_BYTES` (1 MiB);
+  HashBins checks `Limits` before its placement arrays; CLI `run`/`trace` cap `--m` at 2^27 and
+  `--keys` at 2^20 (usage error, exit 4); non-UTF-8 arguments are a usage error; `put_u32s` asserts
+  the `u32` count (an internal invariant under `Limits`) instead of truncating.
+- **D107 (L, 2026-10-11) — Ranges and options.** The recipe grammar's parameter ranges equal what the
+  constructors accept and the registry's (test `grammar_and_registry_agree_on_every_parameter`):
+  `ribbon.beta` in {32, 64, 128, 256} (32 only under a lane compiler), `scf.bucket` 1..4,
+  `pla.eps` 0..4096, `wholerows.slack` -1..64, `firstfit.cap` 0..2^20, `mphf.algo` phast|fmph;
+  sentinels `slack=-1` and `cap=0` resolve away. `scf{grow=true}` implements design 05 §3.4's
+  opt-in `grow_on_fail` (segment doubles after 16 failed reseeds, at most 3 times); printed only
+  when true, so no recipe hash changes. `WholeRows::plan` reports an unbuildable layout as an
+  empty shape, which `plan_matrix` refuses. The compatibility matrix rows stay hand-listed in
+  `catalogue/src/matrix.rs`, guarded by `every_catalogue_entry_has_a_matrix_row_or_column`.
+- **D108 (L, 2026-10-11) — Test tiers and CF11.** The manual `heavy` CI job runs the whole
+  workspace at the heavy profile, then the ignored probes with `--test-threads=1`. CF11
+  (`declare_overclaim`) lives in the registry crate's trybuild (compose cannot reach
+  `declare_adapter!`). Stable rustdoc does not check `compile_fail,E....` codes, so doctests stay
+  documentation; the trybuild cases are the enforcement. The paper-numbers contract was re-read
+  against the 2438-line `main.tex` (sha256 d0af804d…).
+- **D109 (L, 2026-10-11) — Single-thread guard grace period.** `assert_single_threaded` re-reads
+  `/proc/self/status` for up to 250 ms (1 ms doubling to 32 ms) while it reports more than one
+  thread and fails only if the extra thread persists: a thread joined by the untimed setup can stay
+  visible in `/proc` briefly after `join` returns (seen once in CI). The wait is untimed.
+- **Passed (no change).** R2: AnyLane with `target_load` reseeds and fails instead of opening one
+  more lane; that is the design's `TargetLoadNoBump` (05 §2.5) and LanePIR's behaviour, so the paper's
+  sentence is the author's to reword (paper note N12, REPRODUCIBILITY §8). R5a: CLI expression ids
+  stay a hand-listed table, a documented step of CONTRIBUTING. R6: the plain Ribbon plan reports the
+  model expansion; no paper number reads it.

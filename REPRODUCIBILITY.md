@@ -274,6 +274,11 @@ Filled by the run. Known before it:
 - **Failure bound (D69, N2).** Only the `lanepir` recipes carry a target (2^-40);
   other rows report `log2_delta_pi` with the form named (`lanepir_bounds_rs` or
   `subgaussian`), never "App. C".
+- **Lane bump (note N12).** With `rho=target_load(..)` (`lanepir-f`), when no rho in the
+  search range fits the target lanes, the server reseeds and finally fails; it never opens one
+  more lane (design `TargetLoadNoBump`, as LanePIR). The paper point does not reach this (the
+  first candidate fits, L = 4); the paper's "opens one more lane if no rho in the search range
+  fits" is the author's to reword.
 - **Table III rule.** See section 7.
 
 ## 9. Troubleshooting
