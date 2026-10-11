@@ -147,7 +147,7 @@ run_bb() {
   cargo run --locked -q --release -p keyword-pir-bench -- "$@"
 }
 
-# load_recipes: defines KWPIR_T2_VARIANTS (21), KWPIR_T3_VARIANTS (12),
+# load_recipes: defines KWPIR_T2_VARIANTS (23), KWPIR_T3_VARIANTS (12),
 # KWPIR_SETUP_VARIANTS (4), KWPIR_DEV_VARIANTS and KWPIR_PAPER_RECIPES from
 # the recipe files, so no script mirrors the registry by hand.
 load_recipes() {

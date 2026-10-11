@@ -71,7 +71,7 @@ with default features only (no `mock`, no `fast-kernel`).
 | `toolchain` | version record in `toolchain.txt`, `cargo build --release --locked`, `cargo bench --no-run --locked` | minutes (cold build) | minutes |
 | `pins` | the `pins` subcommand (dev: `--dev --tables 2,3,setup`): write missing pins, verify the rest (exit 3 on drift); with `--verify-pins` it passes `--verify-only` and writes nothing | seconds | about 1 h on the author's first run, minutes after |
 | `params` | the `params` subcommand: analytic sizes and constants | seconds | seconds |
-| `table2` | `cargo bench --bench answer -- --recipe V` for the 21 Table II variants (`KWPIR_TABLE=t2`) | the dev variants | 6-9 min each, 2.1-3.2 h; peak RSS 20-25 GiB (`kpir-kvs-f@1024,d4`) |
+| `table2` | `cargo bench --bench answer -- --recipe V` for the 23 Table II variants (`KWPIR_TABLE=t2`) | the dev variants | 6-9 min each, 2.1-3.2 h; peak RSS 20-25 GiB (`kpir-kvs-f@1024,d4`) |
 | `table3` | the same for the 12 Table III variants (`t3`) | skipped | about 1.5 h; up to 14 GiB native |
 | `expansion` | the `expand` subcommand with `--m 1000000 --beta 128 --eta 4 --lanes 1,2,4,8,16,33,66,128 --seeds 1..5 --variants any-lane,hash-lane --jobs 8` | `expand --dev` | 30-45 min |
 | `appb` | the `appb` subcommand with `--m 1000000 --lanes 69 --seeds 1..3` | `appb --dev` | minutes |
@@ -87,7 +87,7 @@ The two paper VMs run from one git tag (`paper-run-1`):
 
 | VM | `--only` | Variants | Wall clock | Peak RSS |
 |---|---|---|---|---|
-| A | `--verify-pins --only machine,toolchain,pins,params,table2,expansion,appb,report` | 21 Table II variants: 8 `kpir-kvs`, 8 `ibff`, `ibff-hom-f@256,d3`, `chalamet-layout-f@256`, `lanepir-{s,f}@256`, `lanepir-s@1024`; then `expand`, `appb` | 3.5-5 h | 20-25 GiB |
+| A | `--verify-pins --only machine,toolchain,pins,params,table2,expansion,appb,report` | 23 Table II variants: 8 `kpir-kvs`, 8 `ibff`, `ibff-hom-f@{256,1024},d3`, `chalamet-layout-f@{256,1024}`, `lanepir-{s,f}@256`, `lanepir-s@1024`; then `expand`, `appb` | 3.5-5 h | 20-25 GiB |
 | B | `--verify-pins --only machine,toolchain,pins,params,table3,setup,baselines,report,drift --with-baselines` | 12 Table III variants: `kpir-index-s` x2, `risepir-s` x2, `risepir-f` x2, `lanepir-{s,f}` x {256,1024}, `chalamet-f` x2; then `setup` (4 variants x 3 trials); then the authors' code | 4-5.5 h | up to 14 GiB native, 11-13 GB Chalamet |
 
 `--dev` runs everything at dev scale (the `dev-s`, `dev-f` and `tiny-*` recipes,
@@ -306,6 +306,48 @@ text of the `[expect."<variant>"]` blocks changes. Do it only when a change to t
 placement or the parameters is deliberate (D74), in its own commit with the
 reason in the message, and re-run the dependent tables afterwards. Never re-pin to
 make a drift go away.
+
+## 11. AWS run (CSF 2027, 2026-10)
+
+The paper benchmark of CSF 2027 runs on AWS with a fixed set of schemes, instead of the two GCP VMs of sections 2 and 3.
+The author's decisions are D110 to D115 (`docs/decisions.md`, Part 7).
+
+- **Machines.** Two `r7a.xlarge` instances (AMD EPYC 9R14, Zen 4, 4 vCPU, 32 GiB) in `us-east-1`, Ubuntu 24.04, the machine
+  of the CANS paper. Created by hand; `scripts/cloud/provision.sh` accepts this CPU without a warning. Rust 1.85.0,
+  `RUSTFLAGS` empty, one thread, as in section 2. The memory preflight stops a variant above 90 percent of RAM (about
+  29 GB); such a variant lands in `run-set.failed` and the rest of the set goes on.
+- **Only the framework's own code runs.** No authors' baselines (IKPIR, KPIR-index, ChalametPIR) and no drift step, so
+  `reproduce-paper.sh` is not used; `scripts/cloud/run-set.sh` runs the bench targets directly (D115).
+- **Sets.** `--set answer` runs `answer` on 26 variants (both sizes of `ibff-{s,f}`, `ibff-hom-f`, `kpir-kvs-{s,f}`,
+  `kpir-hash-{s,f}`, `risepir-{s,f}`, `chalamet-layout-f`, `kpir-index-s` and `lanepir-{s,f}`); `--set setup-256` and
+  `--set setup-1024` run `setup --trials 3` on the 13 variants of each size. VM A runs `answer`, then `setup-256`; VM B runs
+  `setup-1024`; each inside tmux. Setup runs alone on its machine.
+- **d = 3 only.** The BFF variants run at `d = 3` (no recipe change; the driver selects the `d3` variants).
+- **Configurations decided for this run.** RisePIR uses `(arity, bucket) = (2, 4)` (D110); KPIR-index uses `kappa = 9` at
+  both sizes (D111); KPIR^hash uses Hao et al.'s `sqrt(m w)` bins, `mean_load` 65 at 256 B and 33 at 1024 B (D112);
+  `chalamet-layout-f` and `ibff-hom-f` also run at 1024 B (D113). `kappa` is 9 everywhere. For the tall FrodoPIR rows with
+  `rho = N` (`chalamet-layout-f`, `ibff-hom-f`, `kpir-kvs-f`) the paper cites the Bernstein tail, `log2 delta` between -51.6
+  and -58.3 at `kappa = 9` (D114, `crates/pir/lwe/tests/app_pq.rs`); the CSV columns still carry the Hoeffding and
+  sub-Gaussian forms.
+- **Bookkeeping.** `run-set.sh` writes `machine.md`, `toolchain.txt`, `run_id`, `run-set.log`, `run-set.done` and
+  `run-set.failed` into the results directory. A failed variant does not stop the set; re-run it with `--resume`. Answer rows
+  carry `table = t2` and setup rows `table = setup`, because the report selects by exactly those tags (a row tagged
+  otherwise would be dropped). The numbers of the older paper text (RisePIR, KPIR-index at 1 kB) are not those of this run.
+
+```console
+# on each VM (clone, then the run tag the author cut after merging the pins)
+$ scripts/cloud/provision.sh --ref <tag>        # packages, rustup 1.85.0, release build
+$ source ~/.cargo/env && scripts/cloud/provision.sh --verify
+
+# VM A
+$ tmux new -s kw 'scripts/cloud/run-set.sh --set answer --results-dir results/aws-a; \
+    scripts/cloud/run-set.sh --set setup-256 --results-dir results/aws-a; exec bash'
+# VM B
+$ tmux new -s kw 'scripts/cloud/run-set.sh --set setup-1024 --results-dir results/aws-b; exec bash'
+
+# a dry run lists the commands and builds nothing but the bench binary
+$ scripts/cloud/run-set.sh --set answer --results-dir /tmp/aws-dry --dry-run
+```
 
 ---
 

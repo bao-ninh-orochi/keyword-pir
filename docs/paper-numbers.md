@@ -207,7 +207,8 @@ arity (`,d3`).
 
 Variants `kpir-kvs-{s,f}@256,d3`, `ibff-{s,f}@256,d3`, `ibff-hom-f@256,d3`,
 `chalamet-layout-f@256`, `lanepir-{s,f}@256`; bench `answer`, step `table2`. The
-cell IDs are `T2-<S|F>-<GEN|PART|HOM|CHL|LANE>-<field>`:
+recipes `ibff-hom-f` and `chalamet-layout-f` also have an `@1024` variant since D113 (the AWS run measures them); no ID
+reads those rows yet. The cell IDs are `T2-<S|F>-<GEN|PART|HOM|CHL|LANE>-<field>`:
 
 | Field | Meaning | Column | Print |
 |---|---|---|---|

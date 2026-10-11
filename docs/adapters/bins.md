@@ -55,14 +55,21 @@ modelled `b_max` is within two slots or 12 % (tests). Modelled expansion at `m =
 | `b_max` | 9 | 11 | 16 | 23 | 36 | 58 | 98 | 173 | 315 | 590 | 1127 |
 | `e = b_max / mean_load` | 9.00 | 5.50 | 4.00 | 2.88 | 2.25 | 1.81 | 1.53 | 1.35 | 1.23 | 1.15 | 1.10 |
 
-## Open: calibration to Hao et al. (D49)
+## Calibration to Hao et al. (D112, resolves D49)
 
-Hao et al. report expansions of **1.142 to 1.873** over their value sizes and PIR constraints. The framework does
-not reproduce that range by itself: it takes `mean_load` as an input. Under the model above the range corresponds
-to `mean_load` of roughly 30 (e = 1.87) up to roughly 550 (e = 1.14) at `m = 10^6`, but the mapping from a
-(value size, PIR) pair of their table to a `mean_load` needs the author's table, which this repository does not
-have. Until it arrives, recipes must state `mean_load` explicitly and the paper must not claim the 1.142 to 1.873
-range as a framework output. Nothing else in the adapter depends on the calibration.
+Hao et al. (2025, Section 1.2 and Table 4) use `sqrt(m w)` bins for `m` keys of `w` elements, so the framework takes
+`mean_load = m / n_bins = sqrt(m / w)`. At `m = 10^6`:
+
+| value size | `w` | `mean_load` | recipe override |
+|---|---|---|---|
+| 256 B | 235 | 65 | none (the recipe default) |
+| 1024 B | 918 | 33 | `[[variants.override]]` setting `adapter.expr` to `hashbins{mean_load=33,f=64}` |
+
+`kpir-hash-s` and `kpir-hash-f` use these two values on SimplePIR and FrodoPIR alike. The model above gives `b_max` of
+99 and 59 and expansions of about 1.52 and 1.79 (the pins record the built values), inside the range 1.142 to 1.873 that
+Hao et al. report over their value sizes and PIR constraints. The framework still does not reproduce that range by
+itself: `mean_load` remains an input with no default (D49), and the paper must not present the range as a framework
+output.
 
 ## Compositions
 

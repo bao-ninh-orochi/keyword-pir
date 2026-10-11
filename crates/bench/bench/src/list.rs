@@ -21,7 +21,7 @@ pub enum Format {
 /// The variant lists the reproduce script runs (09 section 11).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Lists {
-    /// Table II: 21 variants on VM A.
+    /// Table II: 23 variants on VM A (21 before D113).
     pub t2: Vec<String>,
     /// Table III: 12 variants on VM B.
     pub t3: Vec<String>,

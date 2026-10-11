@@ -28,8 +28,8 @@
 //!
 //! # Calibration
 //!
-//! `mean_load` is a parameter with no default (decision D49). Calibrating it to Hao et al.'s expansion range
-//! 1.142 to 1.873 needs the author's table; see `docs/adapters/bins.md`.
+//! `mean_load` is a parameter with no default (decision D49). The paper recipes follow Hao et al.'s `sqrt(m w)`
+//! bins, `mean_load = sqrt(m / w)` (65 at 256 B, 33 at 1 kB; decision D112); see `docs/adapters/bins.md`.
 //!
 //! # Cell width before and after a build
 //!

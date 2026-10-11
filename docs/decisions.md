@@ -285,7 +285,7 @@ with a recorded reason), **deferred** (designed for, built after v1).
   SHAKE128. The updatable paths are not ported (deferred).
 - **D46 (B)** — **PLA / KPIR-index parity:** `WholeRows{shape: Kpir, slack: 1}` reproduces
   the baseline's 2ε+3 repeated cells per row (paper note N3), and the window is
-  d = 2ε+3 = 11 at ε = 4. κ = 8 at 1024 B.
+  d = 2ε+3 = 11 at ε = 4. κ = 8 at 1024 B (superseded by D111: κ = 9 at both sizes).
 - **D47 (B)** — **MPHF crate: `ph` 0.11.0**, default features off, `phast::Function`
   (2.12 bits/key measured), with `fmph::GOFunction` as the alternative and `boomphf` 0.6.0 as
   the fallback. `ptr_hash` is rejected (its mandatory dependency is MPL-2.0). No RecSplit
@@ -294,7 +294,7 @@ with a recorded reason), **deferred** (designed for, built after v1).
 - **D48 (C, D)** — There are **two Chalamet recipes**: `chalamet-layout-f` (f = 64,
   Table II) and `chalamet-f` (f = 32, Table III native row).
 - **D49 (B)** — `HashBins{mean_load}` is a parameter. Calibrating it to Hao's
-  1.142–1.873 needs the author's table (open; not paper-critical).
+  1.142–1.873 needs the author's table (open; not paper-critical). Resolved by D112.
 - **D50 (C, D)** — κ is **explicit** in recipes for v1 (no `kappa = auto`). `max_kappa`
   is a check that warns or fails if the chosen κ misses the δ target.
 
@@ -449,7 +449,7 @@ documents reference it and do not redefine core types.
   bound without a gate. The tall rows that run Frodo on ρ = N (`kpir-kvs-f`,
   `chalamet-layout-f`, `chalamet-f`, `ibff-hom-f`) get ≈ 2^-32 to 2^-34 under LanePIR's
   `bounds.rs` (Hoeffding) form at κ = 9, and about 2^-53 under the sub-Gaussian form. Paper
-  note N2 covers all of them. Documents say "LanePIR `bounds.rs` form", **not** "App. C"
+  note N2 covers all of them. The paper cites the Bernstein tail for them instead (D114). Documents say "LanePIR `bounds.rs` form", **not** "App. C"
   (the paper's App. C is about the any-lane Ribbon).
 - **D70 — Benchmark fixes.**
   - **Expansion gate:** a new `e_mean` passes if it lies within
@@ -828,6 +828,43 @@ first; false positives were passed, the rest fixed.
   sentence is the author's to reword (paper note N12, REPRODUCIBILITY §8). R5a: CLI expression ids
   stay a hand-listed table, a documented step of CONTRIBUTING. R6: the plain Ribbon plan reports the
   model expansion; no paper number reads it.
+
+## Part 7 — The AWS paper run (2026-10-11)
+
+The paper benchmark moves to AWS with a fixed set of schemes: m = 10^6, values of 256 B and 1024 B, f = 64, q = 2^32,
+n = 1275 (SimplePIR) and 1566 (FrodoPIR), δ ≤ 2^-40. The author's rulings follow, one per decision.
+
+- **D110 (U, 2026-10-11) — RisePIR uses (arity, bucket) = (2, 4).** `risepir-s` and `risepir-f` run
+  `scf{arity=2,bucket=4,sizing=pow2_load(0.96),f=64}`, CANS 2026's configuration, instead of (4, 1): 2 segments x 2^17
+  buckets x 4 slots = 2^20 slots, e = 1.0486 at m = 10^6. Reason: it is the configuration of the CANS paper (RisePIR, eprint 2026/2082),
+  not the (4, 1) of the earlier recipe (D45's sizing rule is unchanged). The compatibility-matrix row
+  becomes `scf{arity=2,bucket=4,sizing=pow2_load(0.96)}`.
+- **D111 (U, 2026-10-11) — KPIR^index uses κ = 9 at 1 kB; the D46 override is gone.** The CANS-era p = 2^8 came from
+  KPIR-index's own selector, which applies SimplePIR's Theorem C.1 with the 2√2 constant that holds for uncentered cells in
+  [0, p); at p = 2^9 it needs Δ ≥ 8.60M against Δ = 8.39M and misses by 2.5 %. keyword-pir's SimplePIR stores centered
+  cells in [−p/2, p/2), so the √2 constant holds and κ = 9 reports log2 δ_Π = −139.7 (κ = 10 fails). Hence `kpir-index-s`
+  has κ = 9 at both sizes, and w at 1 kB is 918 as for LanePIR (the paper's "918 against 1032" no longer applies).
+- **D112 (U, 2026-10-11) — KPIR^hash follows Hao et al.; resolves D49.** Hao et al. (2025, Section 1.2 and Table 4) use
+  √(m w) bins, so `mean_load = √(m/w)`: 65 at 256 B (w = 235) and 33 at 1024 B (w = 918), on SimplePIR and FrodoPIR
+  alike. The recipes set 65 and override the expression to 33 at 1 kB. The placeholder 256 is gone; the matrix has the
+  rows `hashbins{mean_load=65}` and `hashbins{mean_load=33}`. Reason: the rule makes the F1 expansion Hao's own, not a guess.
+- **D113 (U, 2026-10-11) — `chalamet-layout-f` and `ibff-hom-f` gain the 1024 B variants.** `value_bytes = [256, 1024]`;
+  the ids `chalamet-layout-f@1024` and `ibff-hom-f@1024,d3` join Table II, which grows from 21 to 23 variants. Reverses the
+  "unneeded runs dropped" item of D70. Reason: with the 1 kB rows every scheme of the run is measured at both sizes.
+- **D114 (U, 2026-10-11) — The paper cites the Bernstein tail for the tall ρ = N rows.** For `chalamet-layout-f`,
+  `ibff-hom-f` and `kpir-kvs-f` (FrodoPIR on ρ = N = 1 130 496 rows) the paper cites the tail of CANS 2026 (App. "The
+  correctness budget"; IKPIR `pir_params.rs`): δ_cell ≤ 2·exp(−t²/(2V + (2/3)·p·t)), V = (2/3)·ρ·p², t = Δ/2 = 2^(31−κ),
+  p = 2^κ, union-bounded over the w columns of a read and the number of reads. At κ = 9 it gives log2 δ −55.1 and −53.2
+  (`chalamet-layout-f` and `ibff-hom-f` at 256 B and 1 kB) and −53.5 and −51.6 (`kpir-kvs-f` at d = 3, three reads); at
+  κ = 10 every one fails, so κ stays 9. Reason: the Hoeffding form the framework prints gives only −30 to −34 for these rows
+  (D69), below the 2^-40 target. No printed form or CSV column changes; the claim is the test
+  `bernstein_tail_for_the_tall_rows_meets_2_pow_minus_40_at_kappa_9_only` in `crates/pir/lwe/tests/app_pq.rs`.
+- **D115 (U, 2026-10-11) — The AWS run.** Two `r7a.xlarge` (AMD EPYC 9R14, Zen 4, 4 vCPU, 32 GiB), the machine of the CANS
+  paper. Only the framework's own code runs: no authors' baselines and no drift step. The BFF variants run at d = 3 only (no
+  recipe change; the driver picks the `d3` variants). `scripts/cloud/run-set.sh` runs 26 `answer` variants, then per size the
+  13 `setup` variants with 3 trials, continuing past a failed variant (`run-set.failed`, `run-set.done`, `--resume`). Answer
+  rows carry `table = t2` and setup rows `table = setup`, the tags the report reads. `provision.sh` accepts the EPYC 9R14.
+  Reason: a fixed scheme set measured once on the CANS machine, without the two-VM baseline apparatus of D70 and D104.
 - **D116 (U, 2026-10-11) — FrodoPIR stores centered cells.** `Frodo::DEFAULT_CENTERING` is `Centered`:
   FrodoPIR stores its database cells in [−p/2, p/2), the representation of SimplePIR's App. C.1 (entries in
   {−⌊p/2⌋, …, ⌈p/2⌉−1} "so that they have maximal norm ⌊p/2⌋"), which `Simple` already uses; LanePIR and IKPIR
