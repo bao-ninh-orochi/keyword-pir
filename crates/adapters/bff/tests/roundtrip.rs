@@ -424,3 +424,36 @@ fn a_public_with_another_fingerprint_width_decodes_and_checks_to_none() {
     let merged = vec![0u16; bad.codec.width() as usize];
     assert_eq!(a.check(&bad, &key, &merged), None);
 }
+
+#[test]
+fn check_compares_all_64_fingerprint_bits() {
+    // f = 64 is the production width: a flip in the high half must be rejected, not only one in the low 32.
+    let kappa = 9u32;
+    let a = Bff::new(3, 64).unwrap();
+    let c = codec(64, 8);
+    let store = kv(200, 8);
+    let enc = a
+        .encode(&store, &c, &mut BuildCtx::new(Seed::from_u64(4)))
+        .unwrap();
+    let mut probes = Vec::new();
+    let mut merged = vec![0u16; c.width() as usize];
+    for i in [0u64, 7, 99, 199] {
+        let key = i.to_le_bytes();
+        a.locate(&enc.public, &key, &mut probes);
+        a.merge(&enc.public, &fetch(&enc.db, &probes), &mut merged);
+        assert_eq!(
+            a.check(&enc.public, &key, &merged).as_deref(),
+            store.get(&key),
+            "control, key {i}"
+        );
+        for bit in [0u32, 31, 32, 40, 63] {
+            let mut bad = merged.clone();
+            bad[(bit / kappa) as usize] ^= 1 << (bit % kappa);
+            assert_eq!(
+                a.check(&enc.public, &key, &bad),
+                None,
+                "fingerprint bit {bit} of key {i}"
+            );
+        }
+    }
+}

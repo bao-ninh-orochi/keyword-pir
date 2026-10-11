@@ -1,9 +1,17 @@
 //! `ToyRibbon`: one Ribbon lane as an adapter. One array of `rho` one-cell segments (`tau = 1`), a window of
-//! `beta = 8` cells, and **non-uniform coefficients** (the band bits), so it is `SumDecode` but not
+//! `beta = 32` cells (a band of 8 bits holds only a few hundred keys in one array: every insertion has a
+//! constant chance of being dependent, so a single attempt almost never places thousands of keys), and **non-uniform coefficients** (the band bits), so it is `SumDecode` but not
 //! `Mergeable`. It is a permanent subject (D43a): an all-ones adapter hides a missing coefficient permutation
 //! in `Interleave`, and `HomomorphicReduction` must reject this type at compile time (D26).
 use super::*;
 use keyword_pir_core::lane::{Insertion, LaneStructure};
+
+/// Band width of [`ToyRibbon`]: the number of probes of a key.
+const BETA: u32 = 32;
+
+fn structure() -> ToyRibbonLane {
+    ToyRibbonLane::new().with_beta(BETA)
+}
 
 /// Deliberate bugs of [`ToyRibbon`]. Not part of the stable API.
 #[doc(hidden)]
@@ -51,7 +59,7 @@ impl ToyRibbon {
 
     fn rho_for(&self, m: u64) -> u64 {
         // slack * m is small and positive.
-        ((self.slack * m as f64).ceil() as u64).max(8) + 16
+        ((self.slack * m as f64).ceil() as u64).max(u64::from(BETA)) + 16
     }
 }
 
@@ -71,13 +79,13 @@ impl RibbonPublic {
     fn lane_pp(&self) -> RibPublic {
         RibPublic {
             seed: self.seed,
-            beta: 8,
+            beta: BETA,
         }
     }
 
     fn band(&self, key: &[u8]) -> RBand {
         let rho = u32::try_from(self.rho).unwrap_or(u32::MAX);
-        ToyRibbonLane::new().item(&self.lane_pp(), rho, key)
+        structure().item(&self.lane_pp(), rho, key)
     }
 
     fn fp(&self, key: &[u8]) -> u64 {
@@ -97,7 +105,7 @@ impl Adapter for ToyRibbon {
     }
 
     fn probes(&self) -> usize {
-        8
+        BETA as usize
     }
 
     fn fingerprint_bits(&self) -> u32 {
@@ -121,7 +129,7 @@ impl Adapter for ToyRibbon {
             "toy ribbon cells",
             rho.saturating_mul(u64::from(codec.width())),
         )?;
-        let structure = ToyRibbonLane::new();
+        let structure = structure();
         for attempt in 0..256u32 {
             let seed = ctx
                 .seed()
@@ -187,7 +195,7 @@ impl Adapter for ToyRibbon {
     fn locate(&self, pp: &RibbonPublic, key: &[u8], out: &mut Vec<Probe>) {
         let b = pp.band(key);
         out.clear();
-        out.extend((0..8u64).map(|j| Probe {
+        out.extend((0..u64::from(BETA)).map(|j| Probe {
             part: 0,
             pos: u64::from(b.start) + j,
         }));
@@ -218,7 +226,7 @@ impl Adapter for ToyRibbon {
     fn plan(&self, shape: StoreShape, codec: &PayloadCodec) -> AdapterPlan {
         let rho = self.rho_for(shape.m);
         AdapterPlan {
-            d: 8,
+            d: BETA,
             parts: vec![rho],
             cell_width: codec.width(),
             expansion: rho as f64 / shape.m.max(1) as f64,
@@ -235,7 +243,7 @@ impl Adapter for ToyRibbon {
             window: Some(Window {
                 segments: rho,
                 tau: 1,
-                d: 8,
+                d: BETA,
             }),
         }
     }
@@ -246,7 +254,7 @@ impl Windowed for ToyRibbon {
         Window {
             segments: pp.rho,
             tau: 1,
-            d: 8,
+            d: BETA,
         }
     }
 }
@@ -257,7 +265,7 @@ impl SumDecode for ToyRibbon {
     fn coefficients(&self, pp: &RibbonPublic, key: &[u8], out: &mut [u16]) {
         let b = pp.band(key);
         for (j, c) in out.iter_mut().enumerate() {
-            *c = u16::from(j < 8 && (b.bits >> j) & 1 == 1);
+            *c = u16::from(j < BETA as usize && (b.bits >> j) & 1 == 1);
         }
     }
 

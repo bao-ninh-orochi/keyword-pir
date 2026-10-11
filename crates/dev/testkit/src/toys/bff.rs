@@ -93,8 +93,23 @@ impl ToyBff {
         self.flaw == Some(f)
     }
 
+    /// Cells per segment for a store of `m` keys: `tau` up to 512 keys, then a power of two near `m / 8`.
+    ///
+    /// A key's `d` positions lie in `d` consecutive segments of `tau` cells, so the graph is local and a
+    /// window of `d * tau` cells fails to peel with a constant chance. With `tau` fixed, the chance that all
+    /// `1.7 m / tau` windows peel in one attempt falls with `m` (simulated: 0.5 at 100 keys, 0.1 at 300, 0 at
+    /// 1000), so 256 attempts cannot place a Small store. Growing `tau` with `m`, as the real fuse filter does,
+    /// keeps the number of windows near 14 and the per-attempt success near 0.8 (simulated at 1000 to 5000).
+    fn tau_for(&self, m: u64) -> u32 {
+        if m <= 512 {
+            return self.tau;
+        }
+        let want = (m / 8).next_power_of_two();
+        u32::try_from(want).unwrap_or(u32::MAX).max(self.tau)
+    }
+
     fn segments_for(&self, m: u64) -> u64 {
-        let per = f64::from(self.tau.max(1));
+        let per = f64::from(self.tau_for(m).max(1));
         // slack * m / tau is small and positive; the ceil is the intended rounding.
         let base = (self.slack * m as f64 / per).ceil() as u64;
         base.saturating_add(u64::from(self.arity).saturating_sub(1))
@@ -224,7 +239,8 @@ impl Adapter for ToyBff {
         }
         let m = keys.len() as u64;
         let segments = self.segments_for(m);
-        let cells = segments * u64::from(self.tau);
+        let tau = self.tau_for(m);
+        let cells = segments * u64::from(tau);
         let w = codec.width();
         ctx.limits()
             .check("toy bff cells", cells.saturating_mul(u64::from(w)))?;
@@ -241,7 +257,7 @@ impl Adapter for ToyBff {
                 codec: *codec,
                 seed: *seed.as_bytes(),
                 segments,
-                tau: self.tau,
+                tau,
                 d: self.arity,
                 leak: if self.has(BffFlaw::LeakMasterSeed) {
                     ctx.seed().as_bytes().to_vec()
@@ -344,7 +360,7 @@ impl Adapter for ToyBff {
     }
 
     fn decode(&self, pp: &BffPublic, key: &[u8], cells: &[&[u16]]) -> Option<Vec<u8>> {
-        if !self.has(BffFlaw::IgnoreArity) && (pp.d != self.arity || pp.tau != self.tau) {
+        if !self.has(BffFlaw::IgnoreArity) && (pp.d != self.arity || pp.tau < self.tau) {
             return None;
         }
         if self.has(BffFlaw::DropsKey) && h64("toy-bff/drop", &pp.seed, 0, key) % 5 == 0 {
@@ -369,8 +385,9 @@ impl Adapter for ToyBff {
 
     fn plan(&self, shape: StoreShape, codec: &PayloadCodec) -> AdapterPlan {
         let segments = self.segments_for(shape.m);
+        let tau = self.tau_for(shape.m);
         let cells = segments
-            .saturating_mul(u64::from(self.tau))
+            .saturating_mul(u64::from(tau))
             .saturating_add(u64::from(self.has(BffFlaw::BadPlan)));
         AdapterPlan {
             d: self.arity,
@@ -389,7 +406,7 @@ impl Adapter for ToyBff {
             basis: PlanBasis::Model,
             window: Some(Window {
                 segments,
-                tau: u64::from(self.tau),
+                tau: u64::from(tau),
                 d: self.arity,
             }),
         }

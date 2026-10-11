@@ -78,6 +78,21 @@ pub(crate) fn sample_indices<R: CryptoRng + ?Sized>(
     v.retain(|&i| i < n);
     v.sort_unstable();
     v.dedup();
+    // A stateful PIR serves only `budget` queries per client: thin the sample, evenly spread over the sorted
+    // indices (both ends stay), instead of exhausting the budget before the check ends. The count follows the
+    // tier through `indices_per_size`.
+    if let Some(budget) = k.stateful.and_then(|b| usize::try_from(b).ok()) {
+        if v.len() > budget {
+            let len = v.len();
+            v = (0..budget)
+                .map(|j| {
+                    v[(j * (len - 1))
+                        .checked_div(budget.saturating_sub(1))
+                        .unwrap_or(0)]
+                })
+                .collect();
+        }
+    }
     v
 }
 

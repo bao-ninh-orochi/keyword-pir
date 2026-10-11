@@ -730,6 +730,7 @@ dependencies = [
  "keyword-pir-core",
  "keyword-pir-erased",
  "keyword-pir-testkit",
+ "trybuild",
 ]
 
 [[package]]

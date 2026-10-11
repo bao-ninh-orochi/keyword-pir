@@ -1,6 +1,7 @@
 //! The matrix test (design `08` section 6): every valid (construction, PIR, adapter expression) combination
 //! that the capability bounds allow, on MockPir, under `keyword_pir_conformance!`. The excluded combinations are
 //! the compile-fail cases CF1-CF12. The LWE column and the catalogue iteration arrive with the LWE port and F2.
+mod support;
 use keyword_pir_compose::*;
 use keyword_pir_core::lane::RhoPolicy;
 use keyword_pir_testkit::toys::*;
@@ -148,13 +149,7 @@ combo!(
     lane_anylane,
     LinearReduction::new(
         mock(8, 1),
-        LanePlacement::any_lane(
-            ToyRibbonLane::new(),
-            2,
-            0,
-            RhoPolicy::FitSquare { fill: 0.9 }
-        )
-        .unwrap()
+        LanePlacement::any_lane(support::lane(), 2, 0, RhoPolicy::FitSquare { fill: 0.9 }).unwrap()
     )
     .unwrap(),
     tol = 0.5
@@ -164,7 +159,7 @@ combo!(
     LinearReduction::new(
         mock(8, 1),
         LanePlacement::hash_lane(
-            ToyRibbonLane::new(),
+            support::lane(),
             4,
             RhoPolicy::TargetLoadNoBump {
                 load: 0.6,
@@ -181,12 +176,8 @@ combo!(
     lane_firstfit,
     LinearReduction::new(
         mock(8, 1),
-        LanePlacement::first_fit(
-            ToyRibbonLane::new(),
-            None,
-            RhoPolicy::FitSquare { fill: 0.9 }
-        )
-        .unwrap()
+        LanePlacement::first_fit(support::lane(), None, RhoPolicy::FitSquare { fill: 0.9 })
+            .unwrap()
     )
     .unwrap(),
     tol = 0.5
@@ -195,7 +186,7 @@ combo!(
     lane_single,
     LinearReduction::new(
         mock(8, 1),
-        LanePlacement::single(ToyRibbonLane::new(), RhoPolicy::Explicit(400)).unwrap()
+        LanePlacement::single(support::lane(), RhoPolicy::Explicit(support::single_rho())).unwrap()
     )
     .unwrap()
 );

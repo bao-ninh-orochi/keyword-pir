@@ -39,6 +39,10 @@ case CF1, and `Interleave::new(bff)` is the fix.
 - `thm_partite.rs::bounds_sum_the_instances_not_d_times_the_first`: `PerRow` failures on unequal parts
 - `thm_partite.rs::probe_j_goes_to_instance_j`, `stack_then_unstack_is_the_identity_on_probes`,
   `unequal_parts_appear_when_d_does_not_divide_s`
+- `thm_partite.rs::recover_with_a_wrong_answer_count_is_an_error_not_a_panic`: `recover` with fewer or more answers than queries is `ErrorKind::Invariant`, never a panic or a `Some`
+- `thm_partite.rs::keyword_failure_rate_respects_delta_r_plus_the_instance_sum`: `Constant` failures over
+  `Interleave<ToyBff>`, `d` in `{2, 3}`, 2^14 trials per cell (Clopper-Pearson at alpha = 1e-6): the rate is within
+  `delta_R + sum_j delta_j`, not far below the union bound, and absent keys stay within `xi`
 - `prop_interleave.rs::worked_case_d_does_not_divide_s` (S = 263, tau = 4096, d = 4)
 
 ## Known gaps

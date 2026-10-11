@@ -48,3 +48,39 @@ pub fn lg(x: f64) -> f64 {
 pub fn same(a: f64, b: f64) -> bool {
     (a.is_infinite() && b.is_infinite() && a == b) || (a - b).abs() < 1e-9
 }
+
+/// True above the Tiny tier. The 8-bit toy Ribbon band places only a few hundred keys in one lane (every
+/// insertion has a constant chance of being dependent), so the lane tests that were sized for Tiny stores
+/// widen the band and the row counts from Small on.
+pub fn above_tiny() -> bool {
+    keyword_pir_testkit::Tier::from_env() > keyword_pir_testkit::Tier::Tiny
+}
+
+/// The toy Ribbon lane structure at the width the tier needs: 8 bits at Tiny, 32 bits above.
+pub fn lane() -> keyword_pir_testkit::toys::ToyRibbonLane {
+    let l = keyword_pir_testkit::toys::ToyRibbonLane::new();
+    if above_tiny() { l.with_beta(32) } else { l }
+}
+
+/// Rows of the single-lane placement: 400 at Tiny, one and a half rows per key of the tier's store above.
+pub fn single_rho() -> u32 {
+    if above_tiny() {
+        let m =
+            keyword_pir_testkit::Knobs::new("support", keyword_pir_testkit::Tier::Heavy).store_m();
+        u32::try_from(m * 3 / 2).unwrap_or(u32::MAX)
+    } else {
+        400
+    }
+}
+
+/// Rows of `WholeRows` with `RowShape::Explicit { stride: 16 }` over a `ToyRibbon` of the tier's store:
+/// 25 at Tiny, enough to cover `1.7 m + 32 + 16` cells above.
+pub fn explicit_rows() -> u32 {
+    if above_tiny() {
+        let m =
+            keyword_pir_testkit::Knobs::new("support", keyword_pir_testkit::Tier::Heavy).store_m();
+        u32::try_from((m * 17 / 10 + 64) / 16 + 1).unwrap_or(u32::MAX)
+    } else {
+        25
+    }
+}

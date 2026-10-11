@@ -1,0 +1,26 @@
+error[E0277]: `keyword_pir_testkit::toys::ToyRibbon` is not mergeable
+  --> tests/compile_fail/cf11_declare_overclaim.rs:10:30
+   |
+10 |     module: ribbon_decl, ty: ToyRibbon, shape: Probe,
+   |                              ^^^^^^^^^ the trait `Mergeable` is not implemented for `keyword_pir_testkit::toys::ToyRibbon`
+   |
+   = note: Sigma_hom needs a key-free Merge (Def. 5: all coefficients 1, as in `Bff`); use `PartiteReduction` for adapters with key-dependent coefficients such as `Ribbon`
+   = help: the following other types implement trait `Mergeable`:
+             ClaimSlotAligned<A>
+             DynMergeable
+             DynPartiteMergeable
+             DynWindowedMergeable
+             Lossy<A>
+             ToyBff
+note: required by a bound in `layer1_bounds::need`
+  --> tests/compile_fail/cf11_declare_overclaim.rs:9:1
+   |
+9  | / declare_adapter! {
+10 | |     module: ribbon_decl, ty: ToyRibbon, shape: Probe,
+11 | |     id: "ribbon", name: "ToyRibbon", maturity: Maturity::Reference, cites: NOCITE,
+12 | |     summary: "toy ribbon", notes: "", crate_name: "keyword-pir-testkit",
+...  |
+23 | |     conformance: [],
+24 | | }
+   | |_^ required by this bound in `need`
+   = note: this error originates in the macro `$crate::__kp_acap_bound` which comes from the expansion of the macro `declare_adapter` (in Nightly builds, run with -Z macro-backtrace for more info)

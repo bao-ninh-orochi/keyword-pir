@@ -260,3 +260,31 @@ fn a_short_query_or_answer_is_an_error_not_a_panic() {
     let e = red.answer(&s.public, &s.server, &vec![]).unwrap_err();
     assert_eq!(e.kind(), ErrorKind::Invariant);
 }
+
+/// T3: `recover` with fewer or more answers than queries is a typed error, never a panic or a `Some`.
+#[test]
+fn recover_with_a_wrong_answer_count_is_an_error_not_a_panic() {
+    let red = GenericReduction::new(MockPir::new(8), ToyBff::default());
+    let (_, mut s) = setup(&red, 40, 9);
+    let key = SyntheticKv::key(3);
+    for extra in [-1i32, 1] {
+        let (q, st) = red
+            .query(&s.public, &mut s.client, &key, &mut rng(2))
+            .unwrap();
+        let mut a = red.answer(&s.public, &s.server, &q).unwrap();
+        if extra < 0 {
+            a.pop();
+        } else {
+            a.push(a[0].clone());
+        }
+        let e = red.recover(&s.public, &mut s.client, st, &a).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::Invariant, "{extra:+} answers");
+    }
+    let (_, st) = red
+        .query(&s.public, &mut s.client, &key, &mut rng(2))
+        .unwrap();
+    let e = red
+        .recover(&s.public, &mut s.client, st, &vec![])
+        .unwrap_err();
+    assert_eq!(e.kind(), ErrorKind::Invariant, "no answers");
+}

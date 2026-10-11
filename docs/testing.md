@@ -11,10 +11,23 @@ The design is `implement-design/08-testing.md`; the testkit README lists every m
 | Conformance | `tests/conformance.rs` of each PIR, adapter and construction crate | The laws of the traits, through the testkit macros. |
 | Claims | `tests/thm_*.rs`, `prop_*.rs`, `app_*.rs` (named by paper label) | One test per theorem, proposition or table row. |
 | Negative controls | `crates/dev/testkit/tests/negative_controls.rs`, `crates/compose/compose/tests/negative_controls.rs` | Each check fails with its specific `FailureKind` on a deliberately broken subject. |
+| Compile-fail | `crates/compose/compose/tests/compile_fail/` (CF1-CF10, CF12, CF9b), `crates/tools/registry/tests/compile_fail/` (CF11 `declare_overclaim`) | trybuild `=1.0.119`; each case has a passing control in `compile_pass/`; `.stderr` files change only with the toolchain. |
 | Security smoke | `tests/security_smoke.rs` of `keyword-pir-lwe`, `keyword-pir-compose`, `keyword-pir-zoo` | Gross leaks only (below). |
 | Heavy | `#[ignore]` tests, `KWPIR_TESTKIT_PROFILE=heavy` | More than about 10 s or 2 GB; never run in parallel. |
 
 `KWPIR_TESTKIT_PROFILE=tiny|small|heavy` selects the sizes (default `tiny`, the CI tier).
+The conformance macros emit plain `#[test]`s whose sizes follow the profile, so the Small and Heavy
+conformance tiers run only when the profile is set. The manual `heavy` job of `.github/workflows/ci.yml`
+(`workflow_dispatch` only) runs two commands:
+
+```
+KWPIR_TESTKIT_PROFILE=heavy cargo test --release --workspace
+KWPIR_TESTKIT_PROFILE=heavy cargo test --release --workspace -- --ignored --test-threads=1
+```
+
+The first runs every test, including the conformance tiers at Heavy sizes; the second runs the `#[ignore]`
+probes one at a time. `KWPIR_TESTKIT_PROFILE=small cargo test --release --workspace` is the local check
+of the Small tier.
 
 ## Conformance macros
 

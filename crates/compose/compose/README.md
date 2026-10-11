@@ -15,7 +15,8 @@ testkit is a dev-dependency.
 | `LanePlacement<S>` | `S: LaneStructure` | `LinearAdapter`; `any_lane`, `hash_lane`, `first_fit`, `single` | none |
 
 The capability bound sits on the impl block of `new`, so a wrong combination reads as the `on_unimplemented` text
-of the missing capability with the fix (compile-fail cases CF1-CF12 in `tests/compile_fail/`).
+of the missing capability with the fix (compile-fail cases CF1-CF10, CF12 and CF9b in `tests/compile_fail/`; CF11 `declare_overclaim` lives in
+`keyword-pir-registry`, which owns `declare_adapter!`).
 `LanePlacement` keeps the fingerprint seed in `LanePublic::fp_seed` (D80 (2)) and walks the lanes with the
 constant-time comparison of `keyword_pir_core::ct`.
 

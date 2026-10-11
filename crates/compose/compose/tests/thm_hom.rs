@@ -6,6 +6,7 @@ mod support;
 use keyword_pir_compose::*;
 use keyword_pir_core::*;
 use keyword_pir_testkit::rlwe::ToyRlwe;
+use keyword_pir_testkit::stats::{claim_not_refuted, rate_in};
 use keyword_pir_testkit::toys::*;
 use keyword_pir_testkit::wrappers::{Counters, Counting};
 use keyword_pir_testkit::*;
@@ -171,4 +172,76 @@ fn an_index_only_pir_is_not_accepted_at_run_time_either() {
         .err()
         .expect("must fail");
     assert_eq!(e.kind(), ErrorKind::Unsupported);
+}
+
+/// T3: Sigma_hom has one aggregated answer, so the guard is on the state and client counts.
+#[test]
+fn recover_with_a_wrong_client_count_is_an_error_not_a_panic() {
+    let red =
+        HomomorphicReduction::new(MockPir::new(8), Interleave::new(ToyBff::default())).unwrap();
+    let (_, mut s) = setup(&red, 60, 9);
+    let key = SyntheticKv::key(3);
+    // Control: the right counts decode.
+    let (q, st) = red
+        .query(&s.public, &mut s.client, &key, &mut rng(2))
+        .unwrap();
+    let a = red.answer(&s.public, &s.server, &q).unwrap();
+    let got = red.recover(&s.public, &mut s.client, st, &a).unwrap();
+    assert!(got.is_some(), "control");
+    let (q, st) = red
+        .query(&s.public, &mut s.client, &key, &mut rng(2))
+        .unwrap();
+    let a = red.answer(&s.public, &s.server, &q).unwrap();
+    let mut short = s.client.clone();
+    short.pop();
+    let e = red.recover(&s.public, &mut short, st, &a).unwrap_err();
+    assert_eq!(e.kind(), ErrorKind::Invariant, "one client too few");
+    let (q, st) = red
+        .query(&s.public, &mut s.client, &key, &mut rng(2))
+        .unwrap();
+    let a = red.answer(&s.public, &s.server, &q).unwrap();
+    let mut long = s.client.clone();
+    long.push(long[0].clone());
+    let e = red.recover(&s.public, &mut long, st, &a).unwrap_err();
+    assert_eq!(e.kind(), ErrorKind::Invariant, "one client too many");
+}
+
+/// T4: the keyword failure rate of Sigma_hom respects `delta_R + delta_hom`, and is not far below it: the
+/// mock fails the summed answer with probability `delta_Pi`, once per keyword query. 2^14 trials.
+#[test]
+fn keyword_failure_rate_respects_delta_r_plus_delta_hom() {
+    for delta_pi in [0.02, 0.05] {
+        let red = HomomorphicReduction::new(
+            MockPir::new(8).with_failure(FailureModel::Constant(delta_pi)),
+            Interleave::new(ToyBff::new(3, 32)),
+        )
+        .unwrap();
+        let (mut fails, mut absent_hits, mut trials, mut absent) = (0u64, 0u64, 0u64, 0u64);
+        let mut r = rng(79);
+        for setup_seed in 0..1024u64 {
+            let (kv, mut s) = setup(&red, 16, 3000 + setup_seed);
+            for i in 0..16usize {
+                let got = ask(&red, &mut s, &SyntheticKv::key(i), &mut r).unwrap();
+                trials += 1;
+                fails += u64::from(got.as_deref() != Some(&kv.value(i)[..]));
+            }
+            for i in 0..2u64 {
+                absent += 1;
+                let key = SyntheticKv::absent_key(setup_seed * 2 + i);
+                absent_hits += u64::from(ask(&red, &mut s, &key, &mut r).unwrap().is_some());
+            }
+        }
+        let (_, s) = setup(&red, 16, 3000);
+        let b = red.bounds(&s.public).unwrap();
+        let bound = b.delta.total.log2().exp2();
+        claim_not_refuted("thm_hom_failure", fails, trials, bound).unwrap();
+        rate_in("thm_hom_rate", fails, trials, 0.5 * delta_pi, bound).unwrap();
+        claim_not_refuted(
+            "thm_hom_absent",
+            absent_hits,
+            absent,
+            b.xi.total.log2().exp2(),
+        )
+        .unwrap();
+    }
 }
