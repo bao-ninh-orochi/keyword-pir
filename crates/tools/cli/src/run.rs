@@ -5,7 +5,7 @@
 //! [`Scheme`] trait, which a typed construction and an erased one both implement.
 //!
 //! Timings come from the core `Stopwatch` and are indicative: every document stamps `contract = false` (D37).
-use crate::args::{RunArgs, TraceArgs, TraceFormat};
+use crate::args::{MAX_RUN_KEYS, MAX_RUN_M, RunArgs, TraceArgs, TraceFormat};
 use crate::explain::group;
 use crate::target::{is_insecure, resolve_variant};
 use crate::{CmdResult, Ctx, Failure, Output, exit};
@@ -550,6 +550,11 @@ fn prepare(
     m: Option<u64>,
     allow_insecure: bool,
 ) -> Result<ResolvedRecipe, Failure> {
+    if let Some(m) = m.filter(|&m| m > MAX_RUN_M) {
+        return Err(Failure::usage(format!(
+            "--m {m} is above the cap of 2^27 = {MAX_RUN_M} pairs"
+        )));
+    }
     let mut r = resolve_variant(ctx, variant)?;
     if r.construction.is_none() {
         return Err(Failure::usage(format!(
@@ -819,6 +824,12 @@ fn sidecar(
 pub fn run(ctx: &Ctx, a: &RunArgs) -> CmdResult {
     if a.keys == 0 {
         return Err(Failure::usage("--keys must be at least 1"));
+    }
+    if a.keys > MAX_RUN_KEYS {
+        return Err(Failure::usage(format!(
+            "--keys {} is above the cap of 2^20 = {MAX_RUN_KEYS}",
+            a.keys
+        )));
     }
     let r = prepare(ctx, &a.variant, a.m, a.allow_insecure)?;
     let vb = usize::try_from(r.store.value_bytes.unwrap_or(0)).unwrap_or(0);

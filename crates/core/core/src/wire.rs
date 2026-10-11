@@ -44,6 +44,19 @@ pub trait Wire: Sized {
 
 /// Framing of a leaf vector: a `u32` element count.
 pub const LEAF_COUNT_BYTES: usize = 4;
+/// Upper bound, in bytes, on what [`Vec::decode`] reserves before it has decoded a single element.
+pub const PREALLOC_BYTES: usize = 1 << 20;
+
+/// Elements `Vec<T>::decode` may reserve up front for a claimed count `n` and `remaining` input bytes: at most one
+/// element per remaining byte and at most [`PREALLOC_BYTES`] of memory, whatever the element size. Growth beyond
+/// follows really decoded elements.
+fn prealloc_elems<T>(n: u64, remaining: usize) -> usize {
+    usize::try_from(n)
+        .unwrap_or(usize::MAX)
+        .min(remaining)
+        .min(PREALLOC_BYTES / size_of::<T>().max(1))
+}
+
 /// Framing of a `Vec<T: Wire>`: a `u64` element count.
 pub const VEC_COUNT_BYTES: usize = 8;
 
@@ -61,11 +74,17 @@ pub fn take<'a>(input: &mut &'a [u8], n: usize) -> Result<&'a [u8]> {
 
 /// Write a leaf vector: `u32` count, then the elements.
 ///
-/// A slice longer than `u32::MAX` elements is truncated to that count (unreachable under `Limits`).
+/// # Panics
+///
+/// When `v` has more than `u32::MAX` elements (16 GiB). Every producer is bounded by `Limits` far below that and
+/// `Wire::encode_into` cannot fail, so this is an internal invariant, not caller input; silently truncating
+/// would emit a message whose length disagrees with `encoded_len`.
 pub fn put_u32s(out: &mut Vec<u8>, v: &[u32]) {
-    let n = u32::try_from(v.len()).unwrap_or(u32::MAX);
+    let n = u32::try_from(v.len()).expect(
+        "invariant: a leaf vector has at most u32::MAX elements (producers are bounded by Limits)",
+    );
     out.extend_from_slice(&n.to_le_bytes());
-    for x in v.iter().take(usize::try_from(n).unwrap_or(usize::MAX)) {
+    for x in v {
         out.extend_from_slice(&x.to_le_bytes());
     }
 }
@@ -150,8 +169,8 @@ impl<T: Wire> Wire for Vec<T> {
     }
     fn decode(input: &mut &[u8]) -> Result<Self> {
         let n = u64::decode(input)?;
-        // Never pre-allocate from an untrusted count (ONR-005): cap by the remaining bytes.
-        let mut v = Vec::with_capacity(usize::try_from(n).unwrap_or(usize::MAX).min(input.len()));
+        // Never pre-allocate from an untrusted count (ONR-005): cap by the remaining bytes and by PREALLOC_BYTES.
+        let mut v = Vec::with_capacity(prealloc_elems::<T>(n, input.len()));
         for _ in 0..n {
             let before = input.len();
             v.push(T::decode(input)?);
@@ -206,6 +225,24 @@ mod tests {
         c: [u8; 3],
     }
     wire_struct!(S { a, b, c });
+
+    #[test]
+    fn prealloc_is_capped_in_bytes_not_elements() {
+        // A huge claimed count with plenty of input: bounded by PREALLOC_BYTES / size_of.
+        assert_eq!(prealloc_elems::<u8>(u64::MAX, usize::MAX), PREALLOC_BYTES);
+        assert_eq!(
+            prealloc_elems::<Vec<u8>>(u64::MAX, usize::MAX),
+            PREALLOC_BYTES / size_of::<Vec<u8>>()
+        );
+        // Bounded by the claimed count and by the remaining input when those are smaller.
+        assert_eq!(prealloc_elems::<Vec<u8>>(5, 1000), 5);
+        assert_eq!(prealloc_elems::<Vec<u8>>(1000, 7), 7);
+        // Zero-sized elements do not divide by zero.
+        assert_eq!(prealloc_elems::<()>(10, 10), 10);
+        // The reservation itself stays within the budget.
+        let v = Vec::<Vec<u8>>::with_capacity(prealloc_elems::<Vec<u8>>(u64::MAX, usize::MAX));
+        assert!(v.capacity() * size_of::<Vec<u8>>() <= PREALLOC_BYTES);
+    }
 
     #[test]
     fn roundtrip_and_lengths() {

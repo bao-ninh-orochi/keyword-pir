@@ -178,10 +178,27 @@ pub fn execute(ctx: &Ctx, argv: &[String]) -> CmdResult {
     }
 }
 
-/// The program: parse `std::env::args`, run the command, print, and return the exit code.
+/// The arguments as text.
+///
+/// # Errors
+/// A usage [`Failure`] naming the argument when one is not valid UTF-8 (`std::env::args` would panic).
+pub fn utf8_args(
+    args: impl IntoIterator<Item = std::ffi::OsString>,
+) -> Result<Vec<String>, Failure> {
+    args.into_iter()
+        .enumerate()
+        .map(|(i, a)| {
+            a.into_string().map_err(|bad| {
+                Failure::usage(format!("argument {} is not valid UTF-8: {bad:?}", i + 1))
+            })
+        })
+        .collect()
+}
+
+/// The program: parse the arguments, run the command, print, and return the exit code.
 pub fn main(registry: Registry) -> ExitCode {
-    let argv: Vec<String> = std::env::args().skip(1).collect();
-    let result = Ctx::new(registry).and_then(|ctx| execute(&ctx, &argv));
+    let result = utf8_args(std::env::args_os().skip(1))
+        .and_then(|argv| Ctx::new(registry).and_then(|ctx| execute(&ctx, &argv)));
     match result {
         Ok(out) => {
             let mut stdout = std::io::stdout().lock();

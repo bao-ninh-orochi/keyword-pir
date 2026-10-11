@@ -39,8 +39,9 @@
 use keyword_pir_core::ct::ct_eq_u64_mask;
 use keyword_pir_core::{
     Adapter, AdapterBounds, AdapterPlan, Basis, BuildCtx, CellArray, EncodeReport, Encoded, Error,
-    Geometry, KvSource, Log2Prob, Mergeable, Partite, PayloadCodec, PickDecode, PlanBasis, Probe,
-    RelaxedDb, Result, StoreShape, SumDecode, UnitWindowed, Window, Windowed, Wire, sum_decode,
+    Geometry, KvSource, Limits, Log2Prob, Mergeable, Partite, PayloadCodec, PickDecode, PlanBasis,
+    Probe, RelaxedDb, Result, StoreShape, SumDecode, UnitWindowed, Window, Windowed, Wire,
+    sum_decode,
 };
 use keyword_pir_hash::{fingerprint, hash_below};
 use std::collections::HashSet;
@@ -265,6 +266,8 @@ impl Adapter for HashBins {
         let seed = ctx.seed().derive("bins");
         let fp_seed = seed.derive(FINGERPRINT);
         let w = codec.width() as usize;
+        // Every working array of the placement phase is sized from `m` and `n_bins`: refuse before allocating.
+        check_alloc(ctx.limits(), u64::try_from(m).unwrap_or(u64::MAX), n_bins)?;
 
         // Phase 1: bin and fingerprint of every key, loads, duplicate check.
         let (bins, fps, b_max) = ctx.phase("place", || -> Result<(Vec<u64>, Vec<u64>, u32)> {
@@ -471,3 +474,14 @@ impl SumDecode for HashBins {
 }
 
 impl Mergeable for HashBins {}
+
+/// Check the placement phase's working memory against the allocation ceiling before allocating, in `u32` words:
+/// `bins` and `fps` take two words per key each, the duplicate set about eight words per key (a `Vec<u8>` header
+/// plus table overhead), `loads` one word per bin.
+fn check_alloc(limits: &Limits, m: u64, n_bins: u64) -> Result<()> {
+    let words = 12 * u128::from(m) + u128::from(n_bins);
+    limits.check(
+        "hashbins working set",
+        u64::try_from(words).unwrap_or(u64::MAX),
+    )
+}

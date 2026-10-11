@@ -267,10 +267,10 @@ Arguments:
 
 Options:
       --m <M>
-          The number of pairs (default: the recipe's own scale)
+          The number of pairs (default: the recipe's own scale; at most 2^27)
 
       --keys <KEYS>
-          Present keys and absent keys to check
+          Present keys and absent keys to check (1 to 2^20)
           
           [default: 16]
 
@@ -300,7 +300,7 @@ Options:
           The key: text, or `0x` and hex digits
 
       --m <M>
-          The number of pairs (default: the recipe's own scale)
+          The number of pairs (default: the recipe's own scale; at most 2^27)
 
       --server
           Also show the server's view of the database

@@ -623,3 +623,40 @@ fn the_committed_docs_are_fresh() {
     let (code, out, err) = run(&["docs", "--check", "--root", root.to_str().unwrap()]);
     assert_eq!(code, 0, "{out}{err}");
 }
+
+// ---- caps and hostile arguments ----
+
+#[test]
+fn run_and_trace_refuse_sizes_above_the_documented_caps() {
+    let (code, _, err) = run(&["run", "dev-s", "--m", "1e15"]);
+    assert_eq!(code, 4, "{err}");
+    assert!(err.contains("2^27"), "{err}");
+    let (code, _, err) = run(&["run", "dev-s", "--m", "134217729"]);
+    assert_eq!(code, 4, "{err}");
+    assert!(err.contains("2^27"), "{err}");
+    let (code, _, err) = run(&["run", "dev-s", "--keys", "1048577"]);
+    assert_eq!(code, 4, "{err}");
+    assert!(err.contains("2^20"), "{err}");
+    let (code, _, err) = run(&["run", "dev-s", "--keys", "4294967295"]);
+    assert_eq!(code, 4, "{err}");
+    assert!(err.contains("2^20"), "{err}");
+    let (code, _, err) = run(&["trace", "dev-s", "--key", "a", "--m", "1e15"]);
+    assert_eq!(code, 4, "{err}");
+    assert!(err.contains("2^27"), "{err}");
+    // The caps are in the help (and so in docs/cli.md).
+    let help = ok(&["run", "--help"]);
+    assert!(help.contains("2^27") && help.contains("2^20"), "{help}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_non_utf8_argument_is_a_usage_error_not_a_panic() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    let bad = OsStr::from_bytes(b"dev-\xff");
+    let out = kp().arg("show").arg(bad).output().expect("run");
+    assert_eq!(out.status.code(), Some(4));
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.starts_with("error:") && err.contains("UTF-8"), "{err}");
+    assert!(!err.contains("panicked"), "{err}");
+}
