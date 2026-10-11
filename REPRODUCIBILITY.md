@@ -6,12 +6,15 @@ the numbers do and do not claim, and which steps are the author's by hand.
 ## 1. What is claimed and what is not
 
 - **Claimed.** Every timing in a paper table is a *contract row*: Criterion
-  `=0.5.1`, `iter_custom`, 100 samples, 3 s warm-up, 5 s measurement, a pool of
+  `=0.5.1` for the native rows, `iter_custom`, 100 samples, 3 s warm-up, 5 s measurement, a pool of
   64 keyword queries, a self-check of 16 present and 16 absent keys before any
   timer starts, one thread, Rust 1.85.0, empty `RUSTFLAGS`, no explicit SIMD
   (ChaCha20 and Keccak dispatch SIMD at runtime off the timed path). Warm-up
   samples are included in `answer_mean_ns`, as in the baselines' own benches;
-  the measurement-only mean is recorded beside it.
+  the measurement-only mean is recorded beside it. The authors' code runs with
+  its own pinned Criterion, recorded per run in the `criterion_version` column
+  of `baselines_provenance.csv`: 0.5.1 for IKPIR (`fcfb2b5`) and KPIR-index
+  (`a448323`), 0.3.6 for ChalametPIR (`scripts/baselines/chalamet-7a709e6.Cargo.lock`).
 - **Claimed.** Sizes are analytic payload lengths (`payload_len`, decimal kB and
   MB), asserted equal to the bytes of the messages the bench built.
 - **Not claimed.** No client-side timing is reported. The tall rows with
@@ -50,8 +53,8 @@ twin (section 7) always run in the same session.
 ```console
 $ scripts/reproduce-paper.sh [--dev] [--results-dir DIR] [--resume-from STEP]
                              [--only STEP,..] [--tables 2,3,exp,setup]
-                             [--with-baselines] [--skip-setup] [--max-mem-gb N]
-                             [--dry-run]
+                             [--with-baselines] [--skip-setup] [--verify-pins]
+                             [--max-mem-gb N] [--dry-run]
 ```
 
 Preflights (`check_toolchain`, `check_rustflags`, `check_idle`), then every step
@@ -65,23 +68,26 @@ with default features only (no `mock`, no `fast-kernel`).
 |---|---|---|---|
 | `machine` | `machine-info.sh --markdown` to `machine.md`, plain to `machine.txt` | seconds | seconds |
 | `toolchain` | version record in `toolchain.txt`, `cargo build --release --locked`, `cargo bench --no-run --locked` | minutes (cold build) | minutes |
-| `pins` | `keyword-pir-bench pins` (dev: `--dev --tables 2,3,setup`): write missing pins, verify the rest (exit 3 on drift) | seconds | about 1 h on the author's first run, minutes after |
-| `params` | `keyword-pir-bench params`: analytic sizes and constants | seconds | seconds |
+| `pins` | the `pins` subcommand (dev: `--dev --tables 2,3,setup`): write missing pins, verify the rest (exit 3 on drift); with `--verify-pins` it passes `--verify-only` and writes nothing | seconds | about 1 h on the author's first run, minutes after |
+| `params` | the `params` subcommand: analytic sizes and constants | seconds | seconds |
 | `table2` | `cargo bench --bench answer -- --recipe V` for the 21 Table II variants (`KWPIR_TABLE=t2`) | the dev variants | 6-9 min each, 2.1-3.2 h; peak RSS 20-25 GiB (`kpir-kvs-f@1024,d4`) |
 | `table3` | the same for the 12 Table III variants (`t3`) | skipped | about 1.5 h; up to 14 GiB native |
-| `expansion` | `keyword-pir-bench expand --m 1000000 --beta 128 --eta 4 --lanes 1,2,4,8,16,33,66,128 --seeds 1..5 --variants any-lane,hash-lane --jobs 8` | `expand --dev` | 30-45 min |
-| `appb` | `keyword-pir-bench appb --m 1000000 --lanes 69 --seeds 1..3` | `appb --dev` | minutes |
+| `expansion` | the `expand` subcommand with `--m 1000000 --beta 128 --eta 4 --lanes 1,2,4,8,16,33,66,128 --seeds 1..5 --variants any-lane,hash-lane --jobs 8` | `expand --dev` | 30-45 min |
+| `appb` | the `appb` subcommand with `--m 1000000 --lanes 69 --seeds 1..3` | `appb --dev` | minutes |
 | `setup` | `cargo bench --bench setup -- --recipe V --trials 3` for the four `lanepir` variants; runs alone | one trial | 60-90 min |
 | `baselines` | `scripts/baselines.sh` (only with `--with-baselines` or when named in `--only`); runs alone | `--dev` | 60-120 min; 11-13 GB for Chalamet at 1 kB |
-| `report` | `keyword-pir-bench report ... --verify` | seconds | seconds |
-| `drift` | `keyword-pir-bench drift` | seconds | seconds |
+| `report` | the `report` subcommand with `--verify`, from the VM's own tables (`--table2-from` or `--table3-from` the results directory; the expansion step adds `--figure-baseline docs/data/e2_expansion.paper.csv`) | seconds | seconds |
+| `drift` | the `drift` subcommand | seconds | seconds |
+
+Every subcommand is `cargo run --release --locked -p keyword-pir-bench -- <subcommand>`:
+the binary is on no `PATH`, and the scripts call it that way.
 
 The two paper VMs run from one git tag (`paper-run-1`):
 
 | VM | `--only` | Variants | Wall clock | Peak RSS |
 |---|---|---|---|---|
-| A | `machine,toolchain,pins,params,table2,expansion,appb,report` | 21 Table II variants: 8 `kpir-kvs`, 8 `ibff`, `ibff-hom-f@256,d3`, `chalamet-layout-f@256`, `lanepir-{s,f}@256`, `lanepir-s@1024`; then `expand`, `appb` | 3.5-5 h | 20-25 GiB |
-| B | `machine,toolchain,pins,params,table3,setup,baselines,report,drift --with-baselines` | 12 Table III variants: `kpir-index-s` x2, `risepir-s` x2, `risepir-f` x2, `lanepir-{s,f}` x {256,1024}, `chalamet-f` x2; then `setup` (4 variants x 3 trials); then the authors' code | 4-5.5 h | up to 14 GiB native, 11-13 GB Chalamet |
+| A | `--verify-pins --only machine,toolchain,pins,params,table2,expansion,appb,report` | 21 Table II variants: 8 `kpir-kvs`, 8 `ibff`, `ibff-hom-f@256,d3`, `chalamet-layout-f@256`, `lanepir-{s,f}@256`, `lanepir-s@1024`; then `expand`, `appb` | 3.5-5 h | 20-25 GiB |
+| B | `--verify-pins --only machine,toolchain,pins,params,table3,setup,baselines,report,drift --with-baselines` | 12 Table III variants: `kpir-index-s` x2, `risepir-s` x2, `risepir-f` x2, `lanepir-{s,f}` x {256,1024}, `chalamet-f` x2; then `setup` (4 variants x 3 trials); then the authors' code | 4-5.5 h | up to 14 GiB native, 11-13 GB Chalamet |
 
 `--dev` runs everything at dev scale (the `dev-s`, `dev-f` and `tiny-*` recipes,
 small grids for `expand` and `appb`, one setup trial) and is never a source of
@@ -90,12 +96,30 @@ baselines and 10-15 minutes with `baselines --dev` (which clones and builds the
 three external repositories). Results land in `results/run-<run_id>/` by
 default; `results/latest` points at the last successful run.
 
-A failing step stops the run and prints the exact command that resumes it, for
-example `scripts/reproduce-paper.sh --results-dir results/run-A --resume-from
-table2`. Every CSV is append-only: restarting from the top duplicates rows, so a
-non-empty results directory is refused unless `--resume-from` is given. A resumed
-step gets a new `run_id`, and the report takes the latest `run_id` per
-`(recipe, variant, machine, table)`, so a re-run supersedes.
+A failing step stops the run. It shows the last 30 lines of the failed command's
+stderr and prints the exact command that resumes it, for example
+`scripts/reproduce-paper.sh --results-dir results/run-A --resume-from table2`;
+the failure line and that command are also appended to `<results-dir>/reproduce.log`,
+so a closed tmux window does not lose them. Every CSV is append-only: restarting
+from the top duplicates rows, so a non-empty results directory is refused unless
+`--resume-from` is given.
+
+A fresh run writes its `run_id` to `<results-dir>/run_id`. A resumed run (unless
+`KWPIR_RUN_ID` is set explicitly) draws `<that id>+r<UTC>`. The report takes the
+latest `run_id` per cell (text order, so `base+r...` sorts after `base`), which
+keeps "a re-run supersedes"; and `--session` compares the *session* of two run
+ids, the part before the first `+`, so the native rows and the baselines of one
+VM stay one session across a resume.
+
+When the `baselines` step will run, `reproduce-paper.sh` first runs
+`scripts/baselines.sh --fetch-only` once, before the first step (a preflight, not
+a step): it clones the three repositories at their pinned commits while the SSH
+session that forwards the agent for the private ChalametPIR repository is open.
+It never prompts, and on failure stops with the fix (`ssh -A`, or `gh auth login`
+with an https `KWPIR_CHALAMET_REPO_URL`; on a new VM accept GitHub's host key
+first with `ssh -T git@github.com`). The baselines step later reuses the
+checkouts and needs no credential. Keep the `ssh -A` session open until the log
+says the baselines were fetched.
 
 ## 4. Provenance columns and how to read a CSV
 
@@ -131,8 +155,13 @@ with its paper location, recipe variants, bench, column and print rule. The
 report recomputes each from the CSVs and writes `est-map.md` (ID, value, paper
 location) and, in `summary.md`, an audit: the recomputed string beside what the
 paper prints today, PASS if equal, DIFFERS if the paper text needs the new
-value. `keyword-pir-bench report --table2-from results/run-A --table3-from
-results/run-B --verify` also checks the contract (section 9).
+value. `cargo run --release --locked -p keyword-pir-bench -- report --table2-from
+results/kwpir-a/run-A --table3-from results/kwpir-b/run-B --verify` also checks
+the contract (section 9). Each input is read from the directory of the table that
+owns it: `answer.csv`, `params.csv`, `expansion.csv` and `appb.csv` from
+`--table2-from` (`answer.csv`, `setup.csv` and `baselines/` from `--table3-from`);
+the results directory serves only when a table directory is not given.
+`summary.md` lists the directory of each input.
 
 ## 6. Determinism: pins, seeds, digests
 
@@ -164,7 +193,7 @@ results/run-B --verify` also checks the contract (section 9).
   Chalamet once at the pinned commit with Rust 1.85.0, copy the resulting
   `Cargo.lock` here and record its sha256 in the commit message). A 24 GB RAM
   guard skips Chalamet at 1 kB on a smaller machine (`--force` overrides; peak
-  11-13 GB). `keyword-pir-bench drift` compares the native Table III rows with
+  11-13 GB). The `drift` subcommand compares the native Table III rows with
   these runs (tolerances in `docs/paper-numbers.md` section 1) and the Table III
   rule decides which number prints; **the author confirms the rule**.
 - **Plan B (optional insurance).** Run the old repositories' `reproduce-all.sh
@@ -220,9 +249,11 @@ and compare `rustc -vV` of the two builds before anything else.
 $ cargo bench -p keyword-pir-bench --bench kernel_parity -- --recipe lanepir-f@256
 ```
 
-The `Sigma_lane` Answer must be within **3 percent** of the raw
-`matvec_accumulate` loop on the same matrix. `kernel_parity` compiles in CI and
-runs only here; it is never part of `--dev` or the paper steps.
+The typed `Sigma_lane` `answer` must be within **3 percent** of the PIR's own
+`IndexPir::answer` on the same matrix, database and query, both under the
+Criterion contract (the raw `matvec_accumulate` loop is a crate-private item of
+`keyword-pir-lwe`; see `docs/bench.md`). `kernel_parity` compiles in CI and runs
+only here; it is never part of `--dev` or the paper steps.
 
 ## 8. Known deviations from the paper
 
@@ -234,7 +265,9 @@ Filled by the run. Known before it:
   alone. The footnote text is the author's to reword.
 - **Payload bytes (D79).** Native rows report payload bytes, so RisePIR-F prints
   3.76 kB of answer and 5.89 MB of hint where RisePIR's own code adds a 12-byte
-  header.
+  header (8 B epoch + 4 B length) to its query and answer. `drift` reports this
+  as EXPLAINED, not FAIL, when the payload agrees to 0.1 percent without the
+  header; any other gap is a modelling bug.
 - **Closed-lane fill (D80).** LanePIR measures 98.7-99.3 percent at beta = 128
   (about 99.2 percent at paper scale); the paper's "over 99 percent" is the
   author's to reword.
@@ -255,11 +288,12 @@ Filled by the run. Known before it:
 | Memory preflight refuses | The analytic estimate exceeds 90 percent of RAM (28 GB on the VM); `--max-mem-gb N` changes the limit (it does not clear `contract`). |
 | CSV header mismatch | A CSV of an older schema is in the results directory; use a fresh `--results-dir` (the files are append-only). |
 | Major page faults above 1000 | The step did not fit in memory; its timed columns cannot be trusted. Re-run it alone on an idle machine. |
-| `git clone` of Chalamet fails | The repository is private: connect with `ssh -A`, or run `gh auth login` on the VM. |
+| `git clone` of Chalamet fails (the preflight stops the run) | The repository is private: connect with `ssh -A`, or run `gh auth login` on the VM and set `KWPIR_CHALAMET_REPO_URL` to the https URL. On a new VM accept GitHub's host key first: `ssh -T git@github.com`. |
+| `report --session` fails after a resume | The native rows and the baselines have run ids of different sessions (the part before the first `+`): the results directory has no `run_id` file, or `KWPIR_RUN_ID` was set by hand. |
 
 ## 10. Regenerating pins
 
-`keyword-pir-bench pins --write --recipe <id>` rewrites a recipe's pins; only the
+`cargo run --release --locked -p keyword-pir-bench -- pins --write --recipe <id>` rewrites a recipe's pins; only the
 text of the `[expect."<variant>"]` blocks changes. Do it only when a change to the
 placement or the parameters is deliberate (D74), in its own commit with the
 reason in the message, and re-run the dependent tables afterwards. Never re-pin to
@@ -269,7 +303,9 @@ make a drift go away.
 
 ## The author's commands
 
-Nothing here is run by a script; no script creates, stops or deletes a VM.
+Nothing here is run by a script; no script creates, stops or deletes a VM. The
+binary is on no `PATH`: every `keyword-pir-bench` command is
+`cargo run --release --locked -p keyword-pir-bench --`.
 
 ```console
 # 0. laptop: pins first, review and commit them, then cut the tag
@@ -286,30 +322,38 @@ $ gcloud compute instances create kwpir-b --project risepir-poc --zone us-centra
     --image-project ubuntu-os-cloud --boot-disk-size 200GB --boot-disk-type pd-ssd
 $ gcloud compute ssh kwpir-a --project risepir-poc --zone us-central1-c -- -A
 
-# 2. on the VM (repeat for kwpir-b)
+# 2. on the VM (repeat for kwpir-b); the first git clone also accepts GitHub's host key
 $ git clone git@github.com:bao-ninh-orochi/keyword-pir.git && cd keyword-pir
-$ git checkout paper-run-1
-$ scripts/cloud/provision.sh            # packages, rustup 1.85.0, release build
-$ scripts/cloud/provision.sh --verify
-$ scripts/reproduce-paper.sh --dev --results-dir results/dev-rehearsal   # 10-15 min
+$ scripts/cloud/provision.sh --ref paper-run-1   # packages, rustup 1.85.0, release build
+$ source ~/.cargo/env                            # cargo is not on this session's PATH yet
+$ scripts/cloud/provision.sh --verify            # warns if HEAD is not at a tag
+# dev rehearsal, 10-15 min; on VM B add --with-baselines, which also proves that the
+# Chalamet clone works (it needs the forwarded agent: stay in the ssh -A session)
+$ scripts/reproduce-paper.sh --dev --results-dir results/dev-rehearsal
+$ scripts/reproduce-paper.sh --dev --results-dir results/dev-rehearsal-b --with-baselines   # VM B
 
-# 3. VM A
-$ tmux new -s kw 'scripts/reproduce-paper.sh --results-dir results/run-A --only machine,toolchain,pins,params,table2,expansion,appb,report'
-# 3'. VM B
-$ tmux new -s kw 'scripts/reproduce-paper.sh --results-dir results/run-B --only machine,toolchain,pins,params,table3,setup,baselines,report,drift --with-baselines'
+# 3. VM A (exec bash keeps the tmux window, and with it the resume hint, after an exit)
+$ tmux new -s kw 'scripts/reproduce-paper.sh --results-dir results/run-A --verify-pins --only machine,toolchain,pins,params,table2,expansion,appb,report; exec bash'
+# 3'. VM B: keep the ssh -A session open until the log says the baselines were fetched
+$ tmux new -s kw 'scripts/reproduce-paper.sh --results-dir results/run-B --verify-pins --only machine,toolchain,pins,params,table3,setup,baselines,report,drift --with-baselines; exec bash'
 
-# 4. laptop: fetch, then the final two-run report
+# 4. laptop: fetch (each lands in results/<instance>/run-X), then the final two-run report
 $ scripts/cloud/fetch-results.sh kwpir-a us-central1-c
 $ scripts/cloud/fetch-results.sh kwpir-b us-central1-c
-$ keyword-pir-bench report --table2-from results/run-A --table3-from results/run-B --verify
+$ cargo run --release --locked -p keyword-pir-bench -- report \
+    --table2-from results/kwpir-a/run-A --table3-from results/kwpir-b/run-B --session \
+    --figure-baseline docs/data/e2_expansion.paper.csv --out-dir results/report --verify
 
 # 5. laptop: delete the VMs when the results are safe
 $ gcloud compute instances delete kwpir-a kwpir-b --project risepir-poc --zone us-central1-c
 ```
 
-`fetch-results.sh` copies the VM's `results/` tree into `results/<instance>/`;
-the two runs are then `results/kwpir-a/run-A` and `results/kwpir-b/run-B`, so
-either pass those paths to `--table2-from` and `--table3-from` or move them to
-`results/run-A` and `results/run-B`. The pins step on the VM only verifies (the
-tag already carries the pins); an exit of 3 there means the VM disagrees with the
-laptop and the runs must not start.
+`fetch-results.sh` copies the VM's `results/` tree into `results/<instance>/`
+(and refuses a non-empty target), so the two runs are `results/kwpir-a/run-A` and
+`results/kwpir-b/run-B`. The final report reads each input from the directory of
+its table: `params.csv`, `expansion.csv` and `appb.csv` from run-A; `setup.csv`
+and `baselines/` from run-B, so the SETUP, EXP, APPB and `D-*` IDs are computed.
+`--session` needs the native Table III rows and the baselines to share a session,
+which they do on VM B, also across a resume. The pins step on the VM only verifies
+(`--verify-pins`; the tag already carries the pins); an exit of 3 there means the
+VM disagrees with the laptop and the runs must not start.
