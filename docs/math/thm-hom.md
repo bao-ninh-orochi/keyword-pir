@@ -45,6 +45,11 @@ A3 (`query`, per key) are in `alignment_rules.rs`; the single golden `Misaligned
 - `thm_hom.rs::sum_before_finalize_matters_for_an_rlwe_like_pir` (`ToyRlwe` correct, the broken variant wrong)
 - `thm_hom.rs::bounds_are_delta_r_plus_delta_hom` (`PerRow` failures, `plan_sum == log2_correctness_sum`)
 - `thm_hom.rs::hom_decodes_like_partite_on_the_same_store`
+- `thm_hom.rs::recover_with_a_wrong_client_count_is_an_error_not_a_panic`: the state and client count guard
+  (`Sigma_hom` has one aggregated answer) is `ErrorKind::Invariant`
+- `thm_hom.rs::keyword_failure_rate_respects_delta_r_plus_delta_hom`: the mock fails the summed answer with
+  probability `delta_Pi`; 2^14 trials per `delta_Pi`, within `delta_R + delta_hom` and not far below it, absent
+  keys within `xi`
 - `alignment_rules.rs` (A1, A2, A3 and the golden text), compile-fail CF2 and CF3
 
 ## Known gaps

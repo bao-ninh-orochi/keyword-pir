@@ -43,6 +43,11 @@ compile-fail case CF4, an index-only PIR is CF5.
 - `thm_lane.rs::bounds_use_all_omega_columns_and_the_lanes_actually_opened`
 - `thm_lane.rs::any_lane_failure_and_false_positive_rates_respect_prop_4` (Clopper-Pearson, `f = 8`)
 - `thm_lane.rs::lane_that_holds_the_key_shows_its_fingerprint_others_at_2_pow_minus_f` (law L3)
+- `thm_lane.rs::lane_decode_compares_all_64_fingerprint_bits`: at `f = 64`, any-lane and hash-lane reject a flip
+  of fingerprint bit 0, 31, 32, 40 or 63 in the key's lane (a stored key decodes as the control)
+- `thm_lane.rs::keyword_failure_rate_respects_delta_r_plus_delta_lin`: `PerRow` failures corrupt each of the `L`
+  lane groups with probability `rho * delta_row`; 2^14 trials, rate within `delta_R + delta_lin` (the union over all
+  `omega` columns) and not below half of the key's own lane term, absent keys within `xi_R + delta_lin`
 - `thm_lane.rs::placement_never_sees_the_fingerprint`, `a_wrong_policy_tag_in_pp_gives_none`,
   `hash_lane_has_exactly_the_configured_lanes`, `hash_lane_failure_is_a_build_error_after_the_retries`
 

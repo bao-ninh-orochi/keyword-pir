@@ -377,3 +377,111 @@ fn fit_and_threads_do_not_change_the_output() {
     assert_eq!(names, ["fit", "place", "solve"]);
     let _ = (PlacementPolicy::Single, ToyRibbonLane::new().min_rows());
 }
+
+/// Flip stream bit `bit` of the packed record `cells` (cell `bit / kappa`, bit `bit % kappa`).
+fn flip_stream_bit(cells: &mut [u16], bit: u32, kappa: u32) {
+    cells[(bit / kappa) as usize] ^= 1 << (bit % kappa);
+}
+
+/// T2: at the production width f = 64 the lane decode compares every fingerprint bit, not just the low 32.
+#[test]
+fn lane_decode_compares_all_64_fingerprint_bits() {
+    let kappa = 8;
+    let codec = PayloadCodec::new(64, 16, PlainSpace::pow2(kappa).unwrap()).unwrap();
+    let any = anylane(2, 0).with_fingerprint_bits(64).unwrap();
+    let hash = LanePlacement::hash_lane(
+        ToyRibbonLane::new(),
+        3,
+        RhoPolicy::TargetLoadNoBump {
+            load: 0.6,
+            step: 0.1,
+            max_retries: 20,
+        },
+    )
+    .unwrap()
+    .with_fingerprint_bits(64)
+    .unwrap();
+    fn check(a: &LanePlacement<ToyRibbonLane>, codec: &PayloadCodec, kappa: u32, name: &str) {
+        let w = codec.width() as usize;
+        let kv = store(100, name);
+        let e = a
+            .encode(&kv, codec, &mut BuildCtx::new(Seed::from_u64(3)))
+            .unwrap();
+        let pp = &e.public;
+        for i in [0usize, 17, 60, 99] {
+            let key = SyntheticKv::key(i);
+            let y = naive_product(&a.locate(pp, &key), &e.db);
+            assert_eq!(
+                a.decode(pp, &key, &y).as_deref(),
+                Some(&kv.value(i)[..]),
+                "{name}: control, key {i}"
+            );
+            // The lane that shows fp(k) (the key's own lane; the others show it at rate 2^-64).
+            let fp = fingerprint(pp.fp_seed.as_bytes(), &key, 64).unwrap();
+            let mu = (0..pp.lanes as usize)
+                .find(|&mu| codec.fingerprint(&y[mu * w..(mu + 1) * w]) == fp)
+                .expect("one lane shows the key's fingerprint");
+            for bit in [0u32, 31, 32, 40, 63] {
+                let mut z = y.clone();
+                flip_stream_bit(&mut z[mu * w..(mu + 1) * w], bit, kappa);
+                assert_eq!(
+                    a.decode(pp, &key, &z),
+                    None,
+                    "{name}: flipping fingerprint bit {bit} of key {i} must reject"
+                );
+            }
+        }
+    }
+    check(&any, &codec, kappa, "all64-any");
+    check(&hash, &codec, kappa, "all64-hash");
+}
+
+/// T4: Sigma_lane keyword failure rate. The mock corrupts each of the L lane groups of the answer with
+/// probability `rho * delta_row`, so `delta_lin = L rho delta_row` spans all omega columns. A key only
+/// depends on its own lane, so the observed rate is `rho * delta_row`: within the bound and, as the bound is
+/// the union over L lanes, not below `bound / L` (that would drop or double count the own lane).
+#[test]
+fn keyword_failure_rate_respects_delta_r_plus_delta_lin() {
+    let delta_row = 1e-3;
+    let red = LinearReduction::new(
+        MockPir::new(8).with_failure(FailureModel::PerRow(delta_row)),
+        anylane(2, 0).with_fingerprint_bits(64).unwrap(),
+    )
+    .unwrap();
+    let (mut fails, mut absent_hits, mut trials, mut absent) = (0u64, 0u64, 0u64, 0u64);
+    let mut r = rng(80);
+    let (mut lanes, mut rho) = (0u32, 0u32);
+    for setup_seed in 0..128u64 {
+        let (kv, mut s) = setup(&red, 128, 4000 + setup_seed);
+        let g = red.adapter().geometry(&s.public.adapter);
+        (lanes, rho) = (g.lanes, g.rows);
+        for i in 0..128usize {
+            let got = ask(&red, &mut s, &SyntheticKv::key(i), &mut r).unwrap();
+            trials += 1;
+            fails += u64::from(got.as_deref() != Some(&kv.value(i)[..]));
+        }
+        for i in 0..16u64 {
+            absent += 1;
+            let key = SyntheticKv::absent_key(setup_seed * 16 + i);
+            absent_hits += u64::from(ask(&red, &mut s, &key, &mut r).unwrap().is_some());
+        }
+    }
+    assert!(lanes >= 3, "the delta_lin term must span several lanes");
+    let (_, s) = setup(&red, 128, 4000);
+    let b = red.bounds(&s.public).unwrap();
+    let bound = b.delta.total.log2().exp2();
+    let own = f64::from(rho) * delta_row;
+    assert!(
+        bound > 1.5 * own,
+        "the bound is the union over {lanes} lanes: {bound} vs {own}"
+    );
+    claim_not_refuted("thm_lane_failure", fails, trials, bound).unwrap();
+    rate_in("thm_lane_rate", fails, trials, 0.5 * own, bound).unwrap();
+    claim_not_refuted(
+        "thm_lane_absent",
+        absent_hits,
+        absent,
+        b.xi.total.log2().exp2(),
+    )
+    .unwrap();
+}

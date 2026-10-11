@@ -873,3 +873,18 @@ fn wire_decode_revalidates() {
     long.push(0);
     assert!(PayloadCodec::from_bytes(&long).is_err());
 }
+
+/// T2: `fingerprint` reads all 64 bits, not only the low 32 (`PayloadCodec` at f = 64, three plain spaces).
+#[test]
+fn fingerprint_reads_all_64_bits() {
+    for kappa in [8u32, 9, 16] {
+        let c = codec(64, 8, kappa);
+        let mut cells = vec![0u16; c.width() as usize];
+        let mut fps = vec![0x8000_0000_0000_0001u64, u64::MAX, 0];
+        fps.extend((0..64).map(|b| 1u64 << b));
+        for fp in fps {
+            c.encode(fp, &[0xa5; 8], &mut cells).expect("encode");
+            assert_eq!(c.fingerprint(&cells), fp, "kappa {kappa} fp {fp:#x}");
+        }
+    }
+}

@@ -49,6 +49,7 @@ making `Q` queries whenever `Q_Pi >= d (Q + 1) - 1`. Its running time adds one `
 - `thm_generic.rs::stateful_budget_gives_floor_b_over_d_keyword_queries`
 - `thm_generic.rs::keyword_failure_rate_respects_delta_r_plus_d_delta_pi`: 2^14 trials per cell of the grid from
   many small setups (Clopper-Pearson at alpha = 1e-6), with a lower check against double counting
+- `thm_generic.rs::recover_with_a_wrong_answer_count_is_an_error_not_a_panic`: `recover` with fewer or more answers than queries is `ErrorKind::Invariant`, never a panic or a `Some`
 - `bounds_formula.rs::grid_matches_the_independent_formulas`
 
 ## Known gaps

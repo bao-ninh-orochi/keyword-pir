@@ -3,6 +3,7 @@
 mod support;
 use keyword_pir_compose::*;
 use keyword_pir_core::*;
+use keyword_pir_testkit::stats::{claim_not_refuted, rate_in};
 use keyword_pir_testkit::toys::*;
 use keyword_pir_testkit::wrappers::{Counters, Counting};
 use keyword_pir_testkit::*;
@@ -223,4 +224,77 @@ fn partite_reduction_with_a_wrong_part_count_is_an_error() {
         .err()
         .expect("must fail");
     assert_eq!(e.kind(), ErrorKind::Invariant);
+}
+
+/// T3: `recover` with fewer or more answers than queries is a typed error, never a panic or a `Some`.
+#[test]
+fn recover_with_a_wrong_answer_count_is_an_error_not_a_panic() {
+    let red = PartiteReduction::new(MockPir::new(8), Interleave::new(ToyBff::default()));
+    let (_, mut s) = setup(&red, 60, 9);
+    let key = SyntheticKv::key(3);
+    for extra in [-1i32, 1, 0] {
+        let (q, st) = red
+            .query(&s.public, &mut s.client, &key, &mut rng(2))
+            .unwrap();
+        let mut a = red.answer(&s.public, &s.server, &q).unwrap();
+        match extra {
+            -1 => {
+                a.pop();
+            }
+            1 => a.push(a[0].clone()),
+            _ => a.clear(),
+        }
+        let e = red.recover(&s.public, &mut s.client, st, &a).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::Invariant, "answers changed by {extra}");
+    }
+}
+
+/// T4: the keyword failure rate of Sigma_part respects `delta_R + sum_j delta_j`, and is not far below the
+/// union bound (the d instances fail independently), so a reduction that drops or double counts an
+/// instance is caught. 2^14 trials per (d, delta_Pi), from small setups with fresh seeds.
+#[test]
+fn keyword_failure_rate_respects_delta_r_plus_the_instance_sum() {
+    for d in [2u32, 3] {
+        for delta_pi in [0.02, 0.05] {
+            let red = PartiteReduction::new(
+                MockPir::new(8).with_failure(FailureModel::Constant(delta_pi)),
+                Interleave::new(ToyBff::new(d, 32)),
+            );
+            let (mut fails, mut absent_hits, mut trials, mut absent) = (0u64, 0u64, 0u64, 0u64);
+            let mut r = rng(78);
+            for setup_seed in 0..1024u64 {
+                let (kv, mut s) = setup(&red, 16, 2000 + setup_seed);
+                for i in 0..16usize {
+                    let got = ask(&red, &mut s, &SyntheticKv::key(i), &mut r).unwrap();
+                    trials += 1;
+                    fails += u64::from(got.as_deref() != Some(&kv.value(i)[..]));
+                }
+                for i in 0..2u64 {
+                    absent += 1;
+                    let key = SyntheticKv::absent_key(setup_seed * 2 + i);
+                    absent_hits += u64::from(ask(&red, &mut s, &key, &mut r).unwrap().is_some());
+                }
+            }
+            let (_, s) = setup(&red, 16, 2000);
+            let b = red.bounds(&s.public).unwrap();
+            let bound = b.delta.total.log2().exp2();
+            let exact = 1.0 - (1.0 - delta_pi).powi(d as i32);
+            claim_not_refuted("thm_partite_failure", fails, trials, bound).unwrap();
+            rate_in(
+                "thm_partite_rate",
+                fails,
+                trials,
+                0.5 * bound.min(exact),
+                bound,
+            )
+            .unwrap();
+            claim_not_refuted(
+                "thm_partite_absent",
+                absent_hits,
+                absent,
+                b.xi.total.log2().exp2(),
+            )
+            .unwrap();
+        }
+    }
 }
