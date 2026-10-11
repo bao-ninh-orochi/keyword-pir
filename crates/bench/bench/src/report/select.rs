@@ -110,6 +110,35 @@ impl Selection {
     }
 }
 
+/// The session of a run id: the part before the first `+`.
+///
+/// A resumed run appends `+r<UTC>` to the id of the run it resumes
+/// (`scripts/reproduce-paper.sh --resume-from`), so the rows of both belong to
+/// one session while the later id still sorts after the earlier one and
+/// supersedes it. Host names cannot contain `+`.
+pub fn session_of(run_id: &str) -> &str {
+    run_id.split_once('+').map_or(run_id, |(base, _)| base)
+}
+
+/// Keep, per group, only the rows of the latest `run_id`.
+///
+/// The study CSVs (`expansion.csv`, `appb.csv`) are appended to by every run, and a
+/// resumed study re-runs a whole group, so the earlier rows of that group must not be
+/// counted twice. Run ids compare as text, so `base+r<UTC>` supersedes `base`.
+pub fn latest_run_per_group<K: Ord>(rows: Vec<Rec>, key: impl Fn(&Rec) -> K) -> Vec<Rec> {
+    let mut latest: BTreeMap<K, String> = BTreeMap::new();
+    for r in &rows {
+        let id = r.s("run_id").to_string();
+        let e = latest.entry(key(r)).or_default();
+        if id > *e {
+            *e = id;
+        }
+    }
+    rows.into_iter()
+        .filter(|r| latest.get(&key(r)).is_some_and(|id| id == r.s("run_id")))
+        .collect()
+}
+
 /// True if an `answer` row meets the numbers of the measurement contract.
 pub fn is_conforming(r: &Rec) -> bool {
     r.u("sample_size") == Some(CONTRACT_SAMPLES)
@@ -305,5 +334,56 @@ fn check_cell(cell: &Cell, label: &str, issues: &mut Vec<Issue>) {
                 first.s("git_commit")
             ),
         ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rec(group: &str, run: &str) -> Rec {
+        [("g", group), ("run_id", run)]
+            .into_iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn a_resumed_run_is_one_session_and_sorts_after_its_base() {
+        let base = "20261012T010000Z-kwpir-a";
+        let r1 = format!("{base}+r20261012T040000Z");
+        let r2 = format!("{base}+r20261012T050000Z");
+        assert_eq!(session_of(base), base);
+        assert_eq!(session_of(&r1), base);
+        assert_eq!(session_of(&r2), base);
+        assert_ne!(
+            session_of(base),
+            session_of("20261012T020000Z-kwpir-b+r20261012T050000Z")
+        );
+        assert!(r2.as_str() > base && r2 > r1 && r1.as_str() > base);
+    }
+
+    #[test]
+    fn only_the_latest_run_of_each_group_is_kept() {
+        let base = "20261012T010000Z-kwpir-a";
+        let resumed = format!("{base}+r20261012T050000Z");
+        let rows = vec![
+            rec("a", base),
+            rec("a", base),
+            rec("a", &resumed),
+            rec("b", base),
+        ];
+        let kept = latest_run_per_group(rows, |r| r.s("g").to_string());
+        let ids: Vec<(String, String)> = kept
+            .iter()
+            .map(|r| (r.s("g").to_string(), r.s("run_id").to_string()))
+            .collect();
+        assert_eq!(
+            ids,
+            vec![
+                ("a".to_string(), resumed),
+                ("b".to_string(), base.to_string())
+            ]
+        );
     }
 }

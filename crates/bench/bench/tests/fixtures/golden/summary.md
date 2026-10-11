@@ -5,6 +5,7 @@
 - Table II: `run-A`; run `20261012T080000Z-kwpir-a`, commit `abcdef012345`, machine `kwpir-a | AMD EPYC 7B12`
 - Table III: `run-B`; run `20261013T080000Z-kwpir-b`, commit `abcdef012345`, machine `kwpir-b | AMD EPYC 7B12`
 - results directory: `.`
+- `params.csv`: `run-A`; `expansion.csv`, `appb.csv`: `run-A`; `setup.csv`, `baselines/`: `run-B`
 - baselines: Both, session check: false
 
 ## Issues

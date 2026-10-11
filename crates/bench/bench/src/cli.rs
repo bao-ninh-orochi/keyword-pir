@@ -280,10 +280,13 @@ pub enum Cmd {
         /// Common flags (`--results-dir`, `--recipes-dir`, `--dev`).
         #[command(flatten)]
         common: Common,
-        /// Directory whose `answer.csv` feeds Table II (none: Table II is not requested).
+        /// Directory whose `answer.csv` feeds Table II (none: Table II is not requested). Its
+        /// `expansion.csv`, `appb.csv` and `params.csv` feed the expansion study, Appendix B and the plan columns.
+        /// Without it these come from `--table3-from` (`params.csv` only) or the results directory.
         #[arg(long)]
         table2_from: Option<PathBuf>,
-        /// Directory whose `answer.csv` feeds Table III (none: Table III is not requested).
+        /// Directory whose `answer.csv` feeds Table III (none: Table III is not requested). Its `setup.csv` and
+        /// `baselines/` feed the setup study and the drift table. Without it they come from the results directory.
         #[arg(long)]
         table3_from: Option<PathBuf>,
         /// Where the report is written. Default: `<results-dir>/report`.
@@ -307,7 +310,8 @@ pub enum Cmd {
         /// Common flags.
         #[command(flatten)]
         common: Common,
-        /// Directory whose `answer.csv` holds the native Table III rows (default: the results directory).
+        /// Directory whose `answer.csv` holds the native Table III rows; its `baselines/` is compared
+        /// (default: the results directory).
         #[arg(long)]
         table3_from: Option<PathBuf>,
         /// Where `drift.md` and `drift.csv` are written. Default: `<results-dir>/report`.

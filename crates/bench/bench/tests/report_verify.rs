@@ -590,6 +590,29 @@ fn chalamet_bincode_prefixes_are_an_explained_exception_but_other_pairs_get_none
     assert_eq!(status(&t, "D-CHAL-F-256-ANS"), DriftStatus::Fail);
 }
 
+fn session_issues(baseline_run: &str) -> usize {
+    let mut i = input();
+    for r in &mut i.external.provenance.as_mut().unwrap().rows {
+        r.insert("run_id".into(), baseline_run.into());
+    }
+    let sel = keyword_pir_bench::report::select::select(
+        i.table3.as_ref().unwrap(),
+        Some("t3"),
+        "answer",
+        "t3",
+    );
+    drift::compute(&sel, &i.external, true).issues.len()
+}
+
+#[test]
+fn a_resumed_baseline_run_shares_the_session_of_its_native_rows() {
+    let native = "20261013T080000Z-kwpir-b";
+    assert_eq!(session_issues(native), 0);
+    assert_eq!(session_issues(&format!("{native}+r20261014T050000Z")), 0);
+    assert!(session_issues("20261013T090000Z-kwpir-b") > 0);
+    assert!(session_issues("20261013T080000Z-kwpir-a+r20261014T050000Z") > 0);
+}
+
 #[test]
 fn drift_skips_what_the_authors_csv_does_not_carry() {
     let t = drift_with(|_| {});
@@ -616,6 +639,60 @@ fn drift_without_an_external_run_is_empty() {
     assert!(r.files["summary.md"].contains("not run (no external baselines"));
 }
 
+#[test]
+fn the_study_rows_are_filtered_by_table_and_a_resumed_study_counts_once() {
+    let base = "20261012T080000Z-kwpir-a";
+    let resumed = format!("{base}+r20261013T080000Z");
+    let mut i = input();
+    let n_exp = i.expansion.len();
+    let n_appb = i.appb.len();
+    // A dev row and an earlier run of the same group: neither may reach the summary.
+    let mut dev = i.expansion[0].clone();
+    dev.insert("table".into(), "dev".into());
+    dev.insert("expansion".into(), "9.0".into());
+    i.expansion.push(dev);
+    let mut resumed_rows = Vec::new();
+    for r in i.expansion.iter().filter(|r| r.s("table") == "exp") {
+        let mut r = r.clone();
+        r.insert("run_id".into(), resumed.clone());
+        resumed_rows.push(r);
+    }
+    i.expansion.extend(resumed_rows);
+    for r in &mut i.expansion[..n_exp] {
+        r.insert("expansion".into(), "9.0".into()); // superseded by the resumed run
+    }
+    let mut appb_dev = i.appb[0].clone();
+    appb_dev.insert("table".into(), "dev".into());
+    appb_dev.insert("same_lane".into(), "99999".into());
+    i.appb.push(appb_dev);
+    let resumed_appb: Vec<Rec> = i.appb[..n_appb]
+        .iter()
+        .map(|r| {
+            let mut r = r.clone();
+            r.insert("run_id".into(), resumed.clone());
+            r
+        })
+        .collect();
+    i.appb.extend(resumed_appb);
+    for r in &mut i.appb[..n_appb] {
+        r.insert("same_lane".into(), "88888".into());
+    }
+    let base_run = make(&input());
+    let r = make(&i);
+    assert_eq!(
+        r.values, base_run.values,
+        "dev rows and superseded rows leaked in"
+    );
+    // With --dev the dev rows are the study.
+    let mut o = opts();
+    o.dev = true;
+    let dev_only = generate(&i, &o);
+    assert_ne!(
+        dev_only.values.get("APPB-COUNT"),
+        base_run.values.get("APPB-COUNT")
+    );
+}
+
 // ---------------------------------------------------------------------------
 // Files
 // ---------------------------------------------------------------------------
@@ -631,12 +708,14 @@ fn load_run_and_write_round_trip_through_a_directory() {
     let d = dir.path();
     copy("synthetic/answer_t2.csv", &d.join("run-A/answer.csv"));
     copy("synthetic/answer_t3.csv", &d.join("run-B/answer.csv"));
-    for f in ["setup", "params", "expansion", "appb"] {
+    // Table II machine: params, expansion, appb. Table III machine: setup and baselines.
+    for f in ["params", "expansion", "appb"] {
         copy(
             &format!("synthetic/{f}.csv"),
-            &d.join(format!("results/{f}.csv")),
+            &d.join(format!("run-A/{f}.csv")),
         );
     }
+    copy("synthetic/setup.csv", &d.join("run-B/setup.csv"));
     for f in [
         "ikpir/ikpir-server/ikpir_headtohead_server_answer.csv",
         "kpir/kpir-index/kpir_headtohead.csv",
@@ -645,9 +724,11 @@ fn load_run_and_write_round_trip_through_a_directory() {
     ] {
         copy(
             &format!("external_ok/baselines/{f}"),
-            &d.join(format!("results/baselines/{f}")),
+            &d.join(format!("run-B/baselines/{f}")),
         );
     }
+    // The results directory stays empty: nothing may be read from it.
+    std::fs::create_dir_all(d.join("results")).unwrap();
     // A recipe file with a pin that agrees with the rows.
     let recipes = d.join("recipes");
     std::fs::create_dir_all(&recipes).unwrap();
@@ -672,6 +753,13 @@ fn load_run_and_write_round_trip_through_a_directory() {
     assert_eq!(loaded.pins["lanepir-s@256"]["rho"], PinValue::Int(15282));
     let r = run(&o);
     assert!(r.failures().is_empty(), "{:?}", r.failures());
+    // Each input comes from the directory of its table, so no ID is NOT RUN.
+    for id in ["SETUP-RANGE", "ANY-RANGE", "APPB-COUNT", "D-KPI-S-256-TIME"] {
+        assert_ne!(audit(&r, id).result, AuditResult::NotRun, "{id}");
+    }
+    assert!(!r.files["drift.md"].contains("No external run"));
+    let sources = &r.files["summary.md"];
+    assert!(sources.contains("`setup.csv`, `baselines/`:"), "{sources}");
     write(&r, &d.join("out")).unwrap();
     for f in [
         "summary.md",

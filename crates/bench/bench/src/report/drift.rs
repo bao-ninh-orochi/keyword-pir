@@ -8,7 +8,7 @@
 //!
 //! | Quantity | Tolerance | On violation |
 //! |---|---|---|
-//! | query, answer, hint bytes (payload) | 0.1 percent; Chalamet bincode adds 8 B per `Vec` (up to [`BINCODE_ALLOWANCE_BYTES`] absolute) | FAIL: modelling bug |
+//! | query, answer, hint bytes (payload) | 0.1 percent; Chalamet bincode adds 8 B per `Vec` (up to [`BINCODE_ALLOWANCE_BYTES`] absolute); IKPIR query and answer carry a [`IKPIR_HEADER_BYTES`] header (EXPLAINED when payload agrees to 0.1 percent after removing it) | FAIL: modelling bug |
 //! | expansion e | 0.5 percent | FAIL |
 //! | answer time, both sizes (D70) | within 5 percent | WARN above 5, FAIL above 10 |
 //! | kernel parity at equal width | 3 percent | FAIL; a manual author step, not computed here |
@@ -36,6 +36,12 @@ pub const TIME_WARN: f64 = 0.05;
 pub const TIME_FAIL: f64 = 0.10;
 /// Chalamet's bincode adds 8 B per `Vec`; up to 16 length prefixes are explained.
 pub const BINCODE_ALLOWANCE_BYTES: f64 = 128.0;
+/// IKPIR's `query_bytes` and `response_bytes` are the wire size of the whole
+/// message: 8 B epoch plus a 4 B `Vec` length plus the payload
+/// (`PirQueryBundle::wire_byte_size` and `PirResponseBundle::wire_byte_size`,
+/// `ikpir-common/src/wire.rs` of the RisePIR repository). The native row counts the
+/// payload only, so the 12 B are explained per message.
+pub const IKPIR_HEADER_BYTES: f64 = 12.0;
 
 /// The verdict of one comparison; ordered from best to worst.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -303,7 +309,8 @@ impl DriftTable {
     pub fn to_markdown(&self) -> String {
         let mut out = String::from("# Drift: native Table III rows against the authors' code\n\n");
         out.push_str(
-            "Tolerances: analytic bytes 0.1 percent (Chalamet bincode adds 8 B per `Vec`), \
+            "Tolerances: analytic bytes 0.1 percent (Chalamet bincode adds 8 B per `Vec`; IKPIR adds \
+             a 12 B header per query and answer), \
              expansion 0.5 percent, time within 5 percent (WARN above 5, FAIL above 10). \
              Time rows show native / external; the others show (native - external) / external.\n\n",
         );
@@ -390,7 +397,13 @@ pub fn compute(t3: &Selection, ext: &External, session: bool) -> DriftTable {
                     .get(&format!("{}@{vb}", pair.recipe))
                     .map(|c| c.run_id.clone());
                 let ext_run = ext.run_id(pair.ext.baseline());
-                if native_run.is_some() && ext_run.is_some() && native_run != ext_run {
+                let differ = match (&native_run, &ext_run) {
+                    (Some(a), Some(b)) => {
+                        super::select::session_of(a) != super::select::session_of(b)
+                    }
+                    _ => false,
+                };
+                if differ {
                     table.issues.push(Issue::new(
                         Severity::Fail,
                         IssueKind::Session,
@@ -406,6 +419,7 @@ pub fn compute(t3: &Selection, ext: &External, session: bool) -> DriftTable {
                 }
             }
             let chalamet = matches!(pair.ext, ExtKind::Chalamet);
+            let ikpir = matches!(pair.ext, ExtKind::Ikpir(_));
             for (q, n, x) in [
                 ("TIME", nat.time_ms, extv.time_ms),
                 ("QRY", nat.qry_kb, extv.qry_kb),
@@ -415,7 +429,7 @@ pub fn compute(t3: &Selection, ext: &External, session: bool) -> DriftTable {
             ] {
                 let id = format!("D-{}-{}-{}", pair.id, size, q);
                 let (status, measure, note) = match (n, x) {
-                    (Some(n), Some(x)) if x != 0.0 => judge(q, n, x, chalamet),
+                    (Some(n), Some(x)) if x != 0.0 => judge(q, n, x, chalamet, ikpir),
                     _ => (DriftStatus::Skipped, None, "no external value".to_string()),
                 };
                 table.rows.push(DriftRow {
@@ -435,7 +449,13 @@ pub fn compute(t3: &Selection, ext: &External, session: bool) -> DriftTable {
     table
 }
 
-fn judge(q: &str, n: f64, x: f64, chalamet: bool) -> (DriftStatus, Option<f64>, String) {
+fn judge(
+    q: &str,
+    n: f64,
+    x: f64,
+    chalamet: bool,
+    ikpir: bool,
+) -> (DriftStatus, Option<f64>, String) {
     match q {
         "TIME" => {
             let ratio = n / x;
@@ -471,10 +491,79 @@ fn judge(q: &str, n: f64, x: f64, chalamet: bool) -> (DriftStatus, Option<f64>, 
                 (DriftStatus::Ok, "0.1 percent")
             } else if chalamet && diff_bytes <= BINCODE_ALLOWANCE_BYTES {
                 (DriftStatus::Explained, "Chalamet bincode adds 8 B per Vec")
+            } else if ikpir && (q == "QRY" || q == "ANS") && {
+                let payload = x * unit - IKPIR_HEADER_BYTES;
+                payload > 0.0 && (n * unit - payload).abs() <= BYTES_TOLERANCE * payload
+            } {
+                (
+                    DriftStatus::Explained,
+                    "IKPIR adds a 12 B header (epoch + length) per message",
+                )
             } else {
                 (DriftStatus::Fail, "modelling bug: analytic size differs")
             };
             (s, r, note.to_string())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn status(q: &str, n_b: f64, x_b: f64, ikpir: bool) -> DriftStatus {
+        judge(q, n_b / 1e3, x_b / 1e3, false, ikpir).0
+    }
+
+    #[test]
+    fn ikpir_header_of_twelve_bytes_is_explained() {
+        // 12 / 3760 = 0.32 percent: beyond the plain byte tolerance.
+        assert_eq!(status("ANS", 3760.0, 3772.0, false), DriftStatus::Fail);
+        assert_eq!(status("ANS", 3760.0, 3772.0, true), DriftStatus::Explained);
+        assert_eq!(status("QRY", 3760.0, 3772.0, true), DriftStatus::Explained);
+        let (_, _, note) = judge("ANS", 3.760, 3.772, false, true);
+        assert!(note.contains("12 B header"), "{note}");
+    }
+
+    #[test]
+    fn a_gap_beyond_the_header_still_fails_for_ikpir() {
+        assert_eq!(status("ANS", 3760.0, 3790.0, true), DriftStatus::Fail);
+        assert_eq!(status("ANS", 3760.0, 3760.0, true), DriftStatus::Ok);
+    }
+
+    #[test]
+    fn the_header_allowance_is_ikpir_only_and_bytes_only() {
+        // The same 12 B gap on a KPIR-index pair is a modelling bug.
+        assert_eq!(status("ANS", 3760.0, 3772.0, false), DriftStatus::Fail);
+        // It does not apply to the hint.
+        let (s, _, _) = judge("HINT", 3.760, 3.772, false, true);
+        assert_eq!(s, DriftStatus::Fail);
+    }
+
+    #[test]
+    fn an_explained_only_pair_is_cited_as_validation() {
+        let row = |quantity, status| DriftRow {
+            id: format!("D-RISE-F-256-{quantity}"),
+            pair: "RISE-F",
+            size: "256",
+            quantity,
+            native: Some(1.0),
+            external: Some(1.0),
+            measure: Some(0.0),
+            status,
+            note: String::new(),
+        };
+        let t = DriftTable {
+            rows: vec![
+                row("TIME", DriftStatus::Ok),
+                row("ANS", DriftStatus::Explained),
+            ],
+            issues: Vec::new(),
+        };
+        assert_eq!(t.pair_status("RISE-F"), Some(DriftStatus::Explained));
+        assert!(
+            t.to_markdown()
+                .contains("| RISE-F | EXPLAINED | native, external run cited as validation |")
+        );
     }
 }

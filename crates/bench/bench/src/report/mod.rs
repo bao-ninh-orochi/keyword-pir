@@ -204,8 +204,11 @@ impl Default for Expected {
 /// Options of [`generate`] and [`run`].
 #[derive(Clone, Debug, Default)]
 pub struct ReportOptions {
-    /// The results directory: `setup.csv`, `params.csv`, `expansion.csv`,
-    /// `appb.csv` and `baselines/` are read from here.
+    /// The results directory. `params.csv`, `expansion.csv`, `appb.csv`,
+    /// `setup.csv` and `baselines/` are read from here only when the table
+    /// directory that owns them is not given (see [`ReportOptions::params_dir`],
+    /// [`ReportOptions::expansion_dir`] and [`ReportOptions::setup_dir`]); on a
+    /// single machine all three are this directory.
     pub results_dir: PathBuf,
     /// `--table2-from`: the directory whose `answer.csv` feeds Table II.
     pub table2_from: Option<PathBuf>,
@@ -227,6 +230,28 @@ pub struct ReportOptions {
     pub recipes_dir: Option<PathBuf>,
     /// The variants each table needs.
     pub expected: Expected,
+}
+
+impl ReportOptions {
+    /// Where `params.csv` is read: `table2_from`, else `table3_from`, else `results_dir`.
+    pub fn params_dir(&self) -> &Path {
+        self.table2_from
+            .as_deref()
+            .or(self.table3_from.as_deref())
+            .unwrap_or(&self.results_dir)
+    }
+
+    /// Where `expansion.csv` and `appb.csv` are read (the Table II machine runs the
+    /// studies): `table2_from`, else `results_dir`.
+    pub fn expansion_dir(&self) -> &Path {
+        self.table2_from.as_deref().unwrap_or(&self.results_dir)
+    }
+
+    /// Where `setup.csv` and `baselines/` are read (the Table III machine runs the
+    /// setup study and the authors' code): `table3_from`, else `results_dir`.
+    pub fn setup_dir(&self) -> &Path {
+        self.table3_from.as_deref().unwrap_or(&self.results_dir)
+    }
 }
 
 /// The pins of the recipes: variant id (with the comma) to `[expect]` values.
@@ -495,17 +520,36 @@ pub fn generate(input: &ReportInput, opts: &ReportOptions) -> Report {
     let m2 = model::build_t2(t2);
     let m3 = model::build_t3(t3, &input.external, &drift, opts.baselines);
 
-    let exp_rows: Vec<Rec> = input
-        .expansion
-        .iter()
-        .filter(|r| usable(r))
-        .cloned()
-        .collect();
+    // The study CSVs are appended to by every run: keep this scale's rows, and per
+    // group only those of the latest run (a resumed study is not counted twice).
+    let study_tag = if opts.dev { "dev" } else { "exp" };
+    let exp_rows = select::latest_run_per_group(
+        input
+            .expansion
+            .iter()
+            .filter(|r| usable(r) && r.s("table") == study_tag)
+            .cloned()
+            .collect(),
+        |r| {
+            (
+                r.s("policy").to_string(),
+                r.s("lanes_requested").to_string(),
+            )
+        },
+    );
     let exp = expansion::summarize(&exp_rows);
     if let Some(old) = &input.figure_baseline {
         issues.extend(expansion::gate(&exp, old));
     }
-    let appb_rows: Vec<Rec> = input.appb.iter().filter(|r| usable(r)).cloned().collect();
+    let appb_rows = select::latest_run_per_group(
+        input
+            .appb
+            .iter()
+            .filter(|r| usable(r) && r.s("table") == study_tag)
+            .cloned()
+            .collect(),
+        |r| r.s("lanes").to_string(),
+    );
 
     let ctx = values::Ctx {
         t2,
@@ -672,12 +716,11 @@ pub fn load(opts: &ReportOptions) -> ReportInput {
     };
     let table2 = answer(&opts.table2_from, &mut errors);
     let table3 = answer(&opts.table3_from, &mut errors);
-    let r = &opts.results_dir;
-    let setup = rows(r.join("setup.csv"), &mut errors);
-    let params = rows(r.join("params.csv"), &mut errors);
-    let expansion = rows(r.join("expansion.csv"), &mut errors);
-    let appb = rows(r.join("appb.csv"), &mut errors);
-    let b = r.join("baselines");
+    let setup = rows(opts.setup_dir().join("setup.csv"), &mut errors);
+    let params = rows(opts.params_dir().join("params.csv"), &mut errors);
+    let expansion = rows(opts.expansion_dir().join("expansion.csv"), &mut errors);
+    let appb = rows(opts.expansion_dir().join("appb.csv"), &mut errors);
+    let b = opts.setup_dir().join("baselines");
     let external = External {
         ikpir: read_csv(
             &b.join("ikpir/ikpir-server/ikpir_headtohead_server_answer.csv"),
@@ -732,7 +775,8 @@ pub fn write(report: &Report, dir: &Path) -> Result<(), ReportError> {
 }
 
 /// Compute only the drift table (the `drift` subcommand): the native Table III
-/// rows of `table3_from` against `results_dir/baselines`. Writes nothing.
+/// rows of `table3_from` against its `baselines/` directory (`results_dir` when
+/// `table3_from` is not given). Writes nothing.
 pub fn drift_only(opts: &ReportOptions) -> (DriftTable, Vec<(String, String)>) {
     let mut errors = Vec::new();
     let dir = opts
@@ -744,7 +788,7 @@ pub fn drift_only(opts: &ReportOptions) -> (DriftTable, Vec<(String, String)>) {
         .unwrap_or_default();
     let tag = if opts.dev { "dev" } else { "t3" };
     let sel = select::select(&rows, Some(tag), "answer", "answer.csv");
-    let b = opts.results_dir.join("baselines");
+    let b = opts.setup_dir().join("baselines");
     let external = External {
         ikpir: read_csv(
             &b.join("ikpir/ikpir-server/ikpir_headtohead_server_answer.csv"),
