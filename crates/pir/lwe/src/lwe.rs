@@ -300,6 +300,24 @@ impl<S: LweScheme> LwePir<S> {
         })
     }
 
+    /// The rows of each partition (resolved by the shape policy) and the common width, for the planned sum bounds.
+    fn sum_geometry(&self, shapes: &[DbShape]) -> Result<(Vec<u32>, u32)> {
+        let first = shapes
+            .first()
+            .ok_or(Error::invalid("plan_sum needs at least one shape"))?;
+        let mut part_rows = Vec::with_capacity(shapes.len());
+        for s in shapes {
+            self.check_space(s.space)?;
+            if s.width != first.width {
+                return Err(Error::Mismatch {
+                    what: "partition shapes differ in width",
+                });
+            }
+            part_rows.push(self.cfg.shape.resolve(s.cells, s.width)?.0);
+        }
+        Ok((part_rows, first.width))
+    }
+
     /// The engine's parameter bundle for `pp`; rejects a `pp` of another flavor or configuration.
     fn engine_params(&self, pp: &LwePublic) -> Result<PublicParams<S>> {
         if pp.flavor != flavor_id::<S>()? {
@@ -859,26 +877,26 @@ impl<S: LweScheme> AdditivePir for LwePir<S> {
     /// `delta_hom` from the shapes: the stacked rows are `Σ_j rho_j`, each `rho_j` resolved by the
     /// shape policy (the default "stacked database" is exact for `OnePerRow` only).
     fn plan_sum(&self, shapes: &[DbShape]) -> Result<Log2Prob> {
-        let first = shapes
-            .first()
-            .ok_or(Error::invalid("plan_sum needs at least one shape"))?;
-        let mut part_rows = Vec::with_capacity(shapes.len());
-        for s in shapes {
-            self.check_space(s.space)?;
-            if s.width != first.width {
-                return Err(Error::Mismatch {
-                    what: "partition shapes differ in width",
-                });
-            }
-            part_rows.push(self.cfg.shape.resolve(s.cells, s.width)?.0);
-        }
+        let (part_rows, width) = self.sum_geometry(shapes)?;
         bounds::log2_merged_failure(
             S::ERROR,
             self.cfg.centering,
             &part_rows,
-            first.width,
+            width,
             self.cfg.space.kappa(),
         )
+    }
+
+    fn plan_sum_alt(&self, shapes: &[DbShape]) -> Result<Option<(&'static str, Log2Prob)>> {
+        let (part_rows, width) = self.sum_geometry(shapes)?;
+        Ok(bounds::log2_merged_failure_alt(
+            S::ERROR,
+            self.cfg.centering,
+            &part_rows,
+            width,
+            self.cfg.space.kappa(),
+        )?
+        .map(|v| (bounds::ALT_LABEL, v)))
     }
 
     fn answer_partial(&self, pp: &LwePublic, db: &LweDb, q: &LweQuery) -> Result<LweAnswer> {

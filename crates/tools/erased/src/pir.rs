@@ -107,6 +107,8 @@ pub trait ErasedAdditive: Send + Sync {
     fn alignment_hint(&self) -> AlignmentHint;
     /// [`AdditivePir::plan_sum`].
     fn plan_sum(&self, shapes: &[DbShape]) -> Result<Log2Prob>;
+    /// [`AdditivePir::plan_sum_alt`].
+    fn plan_sum_alt(&self, shapes: &[DbShape]) -> Result<Option<(&'static str, Log2Prob)>>;
     /// [`AdditivePir::answer_partial`].
     fn answer_partial(
         &self,
@@ -273,6 +275,9 @@ impl<P: AdditivePir + Send + Sync + 'static> ErasedAdditive for AddImpl<P> {
     }
     fn plan_sum(&self, shapes: &[DbShape]) -> Result<Log2Prob> {
         self.0.plan_sum(shapes)
+    }
+    fn plan_sum_alt(&self, shapes: &[DbShape]) -> Result<Option<(&'static str, Log2Prob)>> {
+        self.0.plan_sum_alt(shapes)
     }
     fn answer_partial(
         &self,
@@ -601,6 +606,9 @@ impl AdditivePir for DynPir {
     }
     fn plan_sum(&self, shapes: &[DbShape]) -> Result<Log2Prob> {
         self.add()?.plan_sum(shapes)
+    }
+    fn plan_sum_alt(&self, shapes: &[DbShape]) -> Result<Option<(&'static str, Log2Prob)>> {
+        self.add()?.plan_sum_alt(shapes)
     }
     fn answer_partial(&self, pp: &DynPublic, db: &ServerBox, q: &Msg) -> Result<PartialBox> {
         self.add()?.answer_partial(pp, &**db, q)

@@ -308,6 +308,12 @@ fn aggregate_and_recover_sum_with_unequal_row_counts() {
         );
         let alt = pir.log2_correctness_sum_alt(&pps).unwrap().unwrap();
         assert_eq!(alt.0, "subgaussian");
+        // R4: the planned alt form (from the shapes) is the built one (from the Publics).
+        assert_eq!(
+            pir.plan_sum_alt(&shapes).unwrap(),
+            Some(alt),
+            "plan_sum_alt_equals_the_built_alt, d = {d}"
+        );
     }
 }
 
