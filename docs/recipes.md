@@ -71,7 +71,7 @@ override `with_store_m(m)` changes `store.m` only (and so the hash).
 `[expect."<value_bytes>[,d<arity>]"]` holds scalar pins (`rho = 15282`). The bench writes
 them with a text-preserving edit: only the `name = value` lines of that block change;
 comments, blank lines and all other tables stay byte for byte, and a missing block is
-appended. Recipes in the repository keep every block empty until the first paper-scale run.
+appended. The recipes of the AWS run (D115) carry their paper-scale pins; the others keep every block empty until their first paper-scale run.
 
 ## Sweeps
 

@@ -96,7 +96,7 @@ field is quoted: a `,` in a variant id or an adapter expression is written `;` (
 Pin keys: `n_cells, rho, lanes, map_bytes, expansion` (`rho` and `lanes` for linear adapters only). `pins` finds them
 with the adapter alone (fit, place, solve, peel; no PIR setup, `BenchKeyword::probe_shape`), which is what
 `answer` re-derives from the built instance. A paper-scale recipe without pins refuses to run unless
-`--allow-unpinned`. Recipes in the repository keep every block empty until the author's first run.
+`--allow-unpinned`. The recipes of the AWS run (D115) carry their paper-scale pins; the others keep every block empty until the author's first run of them.
 
 ## The expansion gate baseline (D70)
 

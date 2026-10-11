@@ -31,9 +31,21 @@ name = "reference"
 present = 16
 absent = 16
 delta_target = "none"
-# Pins stay EMPTY until the author's first run (`keyword-pir-bench pins --write`, D74).
+# Pins written at paper scale by `keyword-pir-bench pins` for the AWS run (D74, D115); re-pin only deliberately.
 # Candidate pin keys: n_cells, rho, omega, lanes (square), expansion.
 [expect."256,d3"]
+expansion = 1.130496
+map_bytes = 0
+n_cells = 1130496
 [expect."256,d4"]
+expansion = 1.077248
+map_bytes = 0
+n_cells = 1077248
 [expect."1024,d3"]
+expansion = 1.130496
+map_bytes = 0
+n_cells = 1130496
 [expect."1024,d4"]
+expansion = 1.077248
+map_bytes = 0
+n_cells = 1077248

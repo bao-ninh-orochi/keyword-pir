@@ -165,12 +165,42 @@ fn delta_target_only_on_lanepir_and_kappa_is_explicit() {
     }
 }
 
+/// The pin keys the bench writes (`PIN_KEYS` of `keyword-pir-bench`).
+const PIN_KEYS: [&str; 5] = ["n_cells", "rho", "lanes", "map_bytes", "expansion"];
+
+/// The recipes whose paper-scale pins were written for the AWS run (D115).
+const PINNED_RECIPES: [&str; 13] = [
+    "ibff-s",
+    "ibff-f",
+    "ibff-hom-f",
+    "kpir-kvs-s",
+    "kpir-kvs-f",
+    "kpir-hash-s",
+    "kpir-hash-f",
+    "risepir-s",
+    "risepir-f",
+    "chalamet-layout-f",
+    "kpir-index-s",
+    "lanepir-s",
+    "lanepir-f",
+];
+
 #[test]
-fn every_pins_table_is_empty() {
+fn every_pins_table_holds_only_pin_keys_and_the_aws_recipes_are_pinned() {
     for r in all_recipes() {
+        let pinned = PINNED_RECIPES.contains(&r.base_id());
         for v in r.variants() {
-            if let Some(p) = r.pins(v) {
-                assert!(p.is_empty(), "{v}");
+            let p = r.pins(v);
+            if let Some(p) = p {
+                assert!(
+                    p.keys().all(|k| PIN_KEYS.contains(&k.as_str())),
+                    "{v}: unknown pin key in {:?}",
+                    p.keys().collect::<Vec<_>>()
+                );
+            }
+            if pinned {
+                let p = p.unwrap_or_else(|| panic!("{v}: no [expect] block"));
+                assert!(p.contains_key("n_cells"), "{v} is not pinned");
             }
         }
     }

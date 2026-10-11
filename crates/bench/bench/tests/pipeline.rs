@@ -133,9 +133,10 @@ fn a_paper_scale_recipe_without_pins_is_refused_before_any_work() {
     let dir = tempfile::tempdir().unwrap();
     let mut c = common(dir.path(), 1_000_000);
     c.dev = false;
+    // chalamet-f is not in the AWS run set (D115), so its paper-scale pins stay empty.
     let err = run::answer_with(
         &c,
-        "lanepir-s@256",
+        "chalamet-f@256",
         tiny_knobs(),
         None,
         (16, 16),
