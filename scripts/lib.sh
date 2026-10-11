@@ -64,8 +64,9 @@ KWPIR_IKPIR_REPO_URL=${KWPIR_IKPIR_REPO_URL:-https://github.com/orochi-network/I
 KWPIR_IKPIR_COMMIT=fcfb2b540c1cfa92c2de5ec818db3aa9fc817395
 KWPIR_KPIR_INDEX_REPO_URL=${KWPIR_KPIR_INDEX_REPO_URL:-https://github.com/bao-ninh-orochi/KPIR-index.git}
 KWPIR_KPIR_INDEX_COMMIT=a448323c29a024061c070f339391bae45f759915
-# Private: needs the forwarded SSH agent or the operator's own gh login.
-KWPIR_CHALAMET_REPO_URL=${KWPIR_CHALAMET_REPO_URL:-https://github.com/bao-ninh-orochi/chalamet.git}
+# Private: needs the forwarded SSH agent (hence the ssh URL: an https URL cannot use
+# it) or, with an https override, the operator's own gh login.
+KWPIR_CHALAMET_REPO_URL=${KWPIR_CHALAMET_REPO_URL:-git@github.com:bao-ninh-orochi/chalamet.git}
 KWPIR_CHALAMET_COMMIT=7a709e68c835208f396cdc5f9715808e0b7791f8
 
 # ---------------------------------------------------------------------------
@@ -263,11 +264,16 @@ PEAK_RSS_MIB="unknown"
 # "Major (requiring I/O) page faults"). Well under 1000 is normal.
 MAJOR_PAGE_FAULTS="unknown"
 
+# Set by run_timed_capturing_rss: the last 30 lines of the command's own stderr
+# (without time's report), for run_step to show when the command fails.
+LAST_STDERR_TAIL=""
+
 # run_timed_capturing_rss <log-file> <cmd...>: runs cmd under the platform's
-# `time -v` / `time -l`, leaving cmd's stdout and stderr streaming through
-# live except time's own report, which is appended to <log-file>. Sets
-# PEAK_RSS_MIB and MAJOR_PAGE_FAULTS ("unknown" if not found). Returns cmd's
-# exit code.
+# `time -v` / `time -l`. cmd's stdout streams through live; its stderr is
+# captured together with time's report into a temporary file, which is appended
+# to <log-file> (so stderr does not appear on the terminal while the command
+# runs). Sets PEAK_RSS_MIB, MAJOR_PAGE_FAULTS ("unknown" if not found) and
+# LAST_STDERR_TAIL. Returns cmd's exit code.
 run_timed_capturing_rss() {
   local log_file="$1"
   shift
@@ -280,6 +286,7 @@ run_timed_capturing_rss() {
     warn "run_timed_capturing_rss: /usr/bin/time not found -- running without RSS capture"
     "$@" 2>"$time_err" || rc=$?
     cat "$time_err" >>"$log_file"
+    LAST_STDERR_TAIL=$(tail -n 30 "$time_err")
     rm -f "$time_err"
     PEAK_RSS_MIB="unknown"
     MAJOR_PAGE_FAULTS="unknown"
@@ -291,6 +298,9 @@ run_timed_capturing_rss() {
     *)      "$@" 2>"$time_err" || rc=$? ;;
   esac
   cat "$time_err" >>"$log_file"
+  # The command's own stderr ends where time's report begins (GNU: "Command
+  # being timed:"; BSD: the "<s> real <s> user" line).
+  LAST_STDERR_TAIL=$(awk '/^\tCommand being timed:/ { exit } /^ +[0-9.]+ real +[0-9.]+ user/ { exit } { print }' "$time_err" | tail -n 30)
   # Parsed per OS: GNU time's "Minor ... page faults" line also contains the
   # substring "page faults", so one format-agnostic pattern would misfire.
   case "$os" in
@@ -374,9 +384,10 @@ _kwpir_decompressions_warning() {
 # is not mistaken for a hang); afterwards logs wall clock, peak RSS, major
 # faults, swap before and after and (Darwin) the decompression delta to
 # <log_file>, with warnings past the thresholds above. On a non-zero exit it
-# stops the whole run and prints the exact command that resumes from this
-# step: "$KWPIR_RESUME_PREFIX --resume-from <id>" (the reproduce script sets
-# KWPIR_RESUME_PREFIX to its own invocation). With KWPIR_DRY_RUN=1 it prints
+# shows the last 30 lines of the command's stderr, then stops the whole run and
+# prints the exact command that resumes from this step: "$KWPIR_RESUME_PREFIX
+# --resume-from <id>" (the reproduce script sets KWPIR_RESUME_PREFIX to its own
+# invocation). The warn line and the resume line are appended to <log_file> too. With KWPIR_DRY_RUN=1 it prints
 # the command and runs nothing.
 run_step() {
   local id="$1" desc="$2" eta="$3" log_file="$4"
@@ -413,11 +424,22 @@ run_step() {
   _kwpir_major_faults_warning "$id" "$MAJOR_PAGE_FAULTS"
   _kwpir_decompressions_warning "$id" "$decompressions_delta"
   if [ "$rc" -ne 0 ]; then
-    warn "[$id] failed (exit $rc); see $log_file"
-    if [ -n "${KWPIR_RESUME_PREFIX:-}" ]; then
-      die "[$id] fix the cause, then resume with: $KWPIR_RESUME_PREFIX --resume-from $id"
+    # The warn line and the resume hint also go to the log: a tmux window that
+    # closes on exit must not take the hint with it.
+    local failed_msg resume_msg
+    failed_msg="[$id] failed (exit $rc); see $log_file"
+    warn "$failed_msg"
+    printf '[kwpir] warn %s\n' "$failed_msg" >>"$log_file"
+    if [ -n "$LAST_STDERR_TAIL" ]; then
+      printf '[kwpir] last 30 lines of the failed command'"'"'s stderr:\n%s\n' "$LAST_STDERR_TAIL" >&2
     fi
-    die "[$id] fix the cause, then resume with --resume-from $id"
+    if [ -n "${KWPIR_RESUME_PREFIX:-}" ]; then
+      resume_msg="[$id] fix the cause, then resume with: $KWPIR_RESUME_PREFIX --resume-from $id"
+    else
+      resume_msg="[$id] fix the cause, then resume with --resume-from $id"
+    fi
+    printf '[kwpir] die  %s\n' "$resume_msg" >>"$log_file"
+    die "$resume_msg"
   fi
 }
 

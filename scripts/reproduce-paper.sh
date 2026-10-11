@@ -7,10 +7,15 @@
 # after and (Darwin) the memory compressor's decompression delta to
 # <results-dir>/reproduce.log.
 #
-# A step's failure stops the run and prints the exact --resume-from command:
-# every CSV is append-only, so restarting from the top after a partial run would
-# duplicate rows. A resumed step gets a new run_id, and the report takes the
-# latest run_id per (recipe, variant, machine, table), so a re-run supersedes.
+# A step's failure stops the run and prints the exact --resume-from command (also
+# appended to <results-dir>/reproduce.log, with the last 30 lines of the failed
+# command's stderr on the terminal): every CSV is append-only, so restarting from
+# the top after a partial run would duplicate rows. A fresh run writes its run_id
+# to <results-dir>/run_id. A resumed run draws "<that id>+r<UTC>" (unless
+# KWPIR_RUN_ID is set explicitly): it sorts after the original, so the report,
+# which takes the latest run_id per cell, lets a re-run supersede; and the part
+# before the '+' is unchanged, so the native rows and the baselines of one VM stay
+# one session for `report --session`.
 # Both machines of the paper run from one git tag (paper-run-1); rows carry a
 # `table` column.
 #
@@ -23,7 +28,7 @@
 #   scripts/reproduce-paper.sh [--dev] [--results-dir DIR] [--resume-from STEP]
 #                              [--only STEP,..] [--tables 2,3,exp,setup]
 #                              [--with-baselines] [--skip-setup]
-#                              [--max-mem-gb N] [--dry-run]
+#                              [--verify-pins] [--max-mem-gb N] [--dry-run]
 #
 #   --dev              Dev scale throughout (see above).
 #   --results-dir DIR  Where this run's CSVs, log and report land (default
@@ -37,6 +42,9 @@
 #   --with-baselines   Include the baselines step (scripts/baselines.sh). It is
 #                      also included when --only names it.
 #   --skip-setup       Skip the setup step, by far the longest.
+#   --verify-pins      The pins step only verifies (`pins --verify-only`): a VM
+#                      must not write pins, the tag already carries them. Carried
+#                      into the resume command.
 #   --max-mem-gb N     Memory preflight limit in GB for the benches (default
 #                      90 percent of RAM, 28 GB on the 31 GiB paper machine).
 #   --dry-run          Print the steps and the commands and run nothing.
@@ -52,8 +60,16 @@
 #   baselines   60-120 min, runs alone     report     seconds
 #   drift       seconds (needs table3 and baselines in the same results dir)
 #
-# VM A: --only machine,toolchain,pins,params,table2,expansion,appb,report
-# VM B: --only machine,toolchain,pins,params,table3,setup,baselines,report,drift
+# Before the first step, when the baselines step will run (and not --dry-run),
+# a preflight runs `baselines.sh --fetch-only` once: the private ChalametPIR
+# clone is needed hours later, after the SSH session (and its forwarded agent)
+# may be gone, so it is fetched while the agent is there. It never prompts
+# (GIT_TERMINAL_PROMPT=0, ssh BatchMode); on failure the script stops with the
+# fix. Keep the `ssh -A` session open until the log says the baselines were
+# fetched; a new VM must accept GitHub's host key first (`ssh -T git@github.com`).
+#
+# VM A: --verify-pins --only machine,toolchain,pins,params,table2,expansion,appb,report
+# VM B: --verify-pins --only machine,toolchain,pins,params,table3,setup,baselines,report,drift
 #       --with-baselines
 #
 # Examples:
@@ -82,6 +98,7 @@ WITH_BASELINES=0
 SKIP_SETUP=0
 MAX_MEM_GB=""
 DRY_RUN=0
+VERIFY_PINS=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --dev) DEV=1; shift ;;
@@ -91,6 +108,7 @@ while [ $# -gt 0 ]; do
     --tables) TABLES="${2:?--tables needs a list such as 2,3,exp,setup}"; shift 2 ;;
     --with-baselines) WITH_BASELINES=1; shift ;;
     --skip-setup) SKIP_SETUP=1; shift ;;
+    --verify-pins) VERIFY_PINS=1; shift ;;
     --max-mem-gb) MAX_MEM_GB="${2:?--max-mem-gb needs N}"; shift 2 ;;
     --dry-run) DRY_RUN=1; shift ;;
     *) { echo "unknown flag: $1"; usage; } >&2; exit 1 ;;
@@ -126,18 +144,29 @@ if [ "$DRY_RUN" -eq 0 ]; then
   check_idle
 fi
 
-# The run_id is fixed before the results directory is named after it.
-: "${KWPIR_RUN_ID:=$(default_run_id)}"
-export KWPIR_RUN_ID
-
+# The run_id is fixed before a default results directory is named after it. An
+# explicit KWPIR_RUN_ID is respected as is. On --resume-from the id of the first
+# run (results-dir/run_id) gets "+r<UTC>" appended: a later id for the selection,
+# the same session (the part before '+') for `report --session`.
+RESULTS_DIR=""
 if [ -n "$RESULTS_DIR_ARG" ]; then
   case "$RESULTS_DIR_ARG" in
     /*) RESULTS_DIR="$RESULTS_DIR_ARG" ;;
     *) RESULTS_DIR="$ORIG_CWD/$RESULTS_DIR_ARG" ;;
   esac
-else
-  RESULTS_DIR="$ROOT/results/run-$KWPIR_RUN_ID"
 fi
+if [ -z "${KWPIR_RUN_ID:-}" ]; then
+  if [ -n "$RESUME_FROM" ] && [ -n "$RESULTS_DIR" ] && [ -s "$RESULTS_DIR/run_id" ]; then
+    KWPIR_RUN_ID="$(head -n 1 "$RESULTS_DIR/run_id")+r$(date -u +%Y%m%dT%H%M%SZ)"
+  else
+    if [ -n "$RESUME_FROM" ]; then
+      warn "reproduce-paper: --resume-from without ${RESULTS_DIR:-a --results-dir}/run_id; drawing a fresh run_id (a --session report may then fail)"
+    fi
+    KWPIR_RUN_ID="$(default_run_id)"
+  fi
+fi
+export KWPIR_RUN_ID
+[ -n "$RESULTS_DIR" ] || RESULTS_DIR="$ROOT/results/run-$KWPIR_RUN_ID"
 
 if [ "$DRY_RUN" -eq 0 ] && [ -z "$RESUME_FROM" ] && [ -d "$RESULTS_DIR" ] \
   && [ -n "$(ls -A "$RESULTS_DIR" 2>/dev/null)" ]; then
@@ -159,6 +188,7 @@ RESUME_PREFIX="scripts/reproduce-paper.sh --results-dir $RESULTS_DIR"
 [ -z "$TABLES" ] || RESUME_PREFIX="$RESUME_PREFIX --tables $TABLES"
 [ "$WITH_BASELINES" -eq 0 ] || RESUME_PREFIX="$RESUME_PREFIX --with-baselines"
 [ "$SKIP_SETUP" -eq 0 ] || RESUME_PREFIX="$RESUME_PREFIX --skip-setup"
+[ "$VERIFY_PINS" -eq 0 ] || RESUME_PREFIX="$RESUME_PREFIX --verify-pins"
 [ -z "$MAX_MEM_GB" ] || RESUME_PREFIX="$RESUME_PREFIX --max-mem-gb $MAX_MEM_GB"
 export KWPIR_RESUME_PREFIX="$RESUME_PREFIX"
 
@@ -299,9 +329,16 @@ step_toolchain() {
 }
 
 step_pins() {
-  run_step pins "pins: write missing, verify present (exit 3 on drift)" \
+  local mode=()
+  local desc="pins: write missing, verify present (exit 3 on drift)"
+  if [ "$VERIFY_PINS" -eq 1 ]; then
+    mode=(--verify-only)
+    desc="pins: verify only (exit 3 on drift)"
+  fi
+  run_step pins "$desc" \
     "$(_step_eta pins)" "$LOG_FILE" \
-    "${BB[@]}" pins ${DEV_FLAG[@]+"${DEV_FLAG[@]}"} ${PIN_TABLES[@]+"${PIN_TABLES[@]}"} --results-dir "$RESULTS_DIR"
+    "${BB[@]}" pins ${DEV_FLAG[@]+"${DEV_FLAG[@]}"} ${PIN_TABLES[@]+"${PIN_TABLES[@]}"} \
+    ${mode[@]+"${mode[@]}"} --results-dir "$RESULTS_DIR"
 }
 
 step_params() {
@@ -403,6 +440,10 @@ step_report() {
     if _selected baselines; then
       args+=(--baselines both --session)
     fi
+    # The D70 gate: the expansion study against the figure data the paper has today.
+    if _selected expansion; then
+      args+=(--figure-baseline "$ROOT/docs/data/e2_expansion.paper.csv")
+    fi
   fi
   args+=(--verify)
   run_step report "report: CSVs -> report/{summary.md,tables.tex,est-map.md,setup.tex}" \
@@ -421,7 +462,37 @@ step_drift() {
 
 log "reproduce-paper: run_id=$KWPIR_RUN_ID dev=$DEV dry_run=$DRY_RUN results=$RESULTS_DIR log=$LOG_FILE"
 [ -z "$RESUME_FROM" ] || log "reproduce-paper: resuming from step '$RESUME_FROM'"
-[ "$DRY_RUN" -eq 1 ] || mkdir -p "$RESULTS_DIR"
+if [ "$DRY_RUN" -eq 0 ]; then
+  mkdir -p "$RESULTS_DIR"
+  # The id of the first run: a resume derives "<id>+r<UTC>" from it.
+  [ -n "$RESUME_FROM" ] || printf '%s\n' "$KWPIR_RUN_ID" >"$RESULTS_DIR/run_id"
+fi
+
+# _will_run <step>: true if the step is selected and not before --resume-from.
+_will_run() {
+  local st reached=0
+  _selected "$1" || return 1
+  [ -n "$RESUME_FROM" ] || return 0
+  for st in $STEPS; do
+    [ "$st" = "$RESUME_FROM" ] && reached=1
+    [ "$st" = "$1" ] && break
+  done
+  [ "$reached" -eq 1 ]
+}
+
+# Preflight (not a step): fetch the baselines now, while the SSH session that
+# forwards the agent for the private ChalametPIR repository is surely open.
+if _will_run baselines; then
+  if [ "$DRY_RUN" -eq 1 ]; then
+    log "[preflight] dry-run: GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND='ssh -o BatchMode=yes' $SCRIPT_DIR/baselines.sh --fetch-only"
+  else
+    log "[preflight] fetching the baselines at their pinned commits (baselines.sh --fetch-only)"
+    if ! GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -o BatchMode=yes" \
+      "$SCRIPT_DIR/baselines.sh" --fetch-only 2>&1 | tee -a "$LOG_FILE" >&2; then
+      die "reproduce-paper: the baselines could not be fetched; the baselines step would fail hours from now. Connect with 'ssh -A' (a forwarded agent) or run 'gh auth login' and set KWPIR_CHALAMET_REPO_URL to an https URL; on a new VM accept GitHub's host key first ('ssh -T git@github.com')."
+    fi
+  fi
+fi
 
 RAN=""
 for step in $STEPS; do
