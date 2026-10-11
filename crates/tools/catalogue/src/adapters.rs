@@ -77,9 +77,9 @@ const RIBBON_PARAMS: &[ParamSpec] = &[
     int(
         "beta",
         128,
-        1,
-        4096,
-        "band width; the built values are 32, 64, 128 and 256",
+        32,
+        256,
+        "band width: one of 32, 64, 128 and 256 (32 only under a lane compiler; the range shown is the smallest and the largest)",
     ),
     F,
 ];

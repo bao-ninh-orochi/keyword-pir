@@ -187,7 +187,7 @@ Unit window (tau = 1). Not mergeable (the coefficients depend on the key, D26). 
 
 | parameter | type | default | range | meaning |
 |---|---|---|---|---|
-| beta | int | 128 | 1..=4096 | band width; the built values are 32, 64, 128 and 256 |
+| beta | int | 128 | 32..=256 | band width: one of 32, 64, 128 and 256 (32 only under a lane compiler; the range shown is the smallest and the largest) |
 | f | int | 64 | 1..=64 | fingerprint bits |
 
 ### `ribbon-lane`
@@ -206,7 +206,7 @@ Written `ribbon{..}` in expressions; the registry resolves it to this entry dire
 
 | parameter | type | default | range | meaning |
 |---|---|---|---|---|
-| beta | int | 128 | 1..=4096 | band width; the built values are 32, 64, 128 and 256 |
+| beta | int | 128 | 32..=256 | band width: one of 32, 64, 128 and 256 (32 only under a lane compiler; the range shown is the smallest and the largest) |
 | f | int | 64 | 1..=64 | fingerprint bits |
 
 ### `scf`
