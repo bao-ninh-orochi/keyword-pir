@@ -303,3 +303,46 @@ fn smoke_wire_hardening() {
         assert!(res.is_ok(), "bind_public panicked on mutation #{i}");
     }
 }
+
+/// A server-supplied `Public` with another LWE dimension or centering than the client's configuration is refused
+/// by every client entry; the realistic route to such a `Public` is tampered wire bytes.
+#[test]
+fn smoke_client_checks_public_params() {
+    const N_AT: usize = 4;
+    const CENTERING_AT: usize = 2;
+    const COUNT_AT: usize = 4 + 16 + 32;
+    let pir = FrodoPir::tiny();
+    let mut s = build(&pir, 6);
+    let (q, st) = pir
+        .query(&s.public, &mut s.client, 3, &mut rng(3))
+        .expect("control query");
+    let a = pir.answer(&s.public, &s.server, &q).expect("answer");
+    pir.recover(&s.public, &mut s.client, st, &a)
+        .expect("control recover");
+    let good = s.public.to_bytes();
+    let omega = (s.public.lanes() * s.public.width()) as usize;
+
+    // n = 1: the hint keeps its first row, so the header stays self-consistent and decodes.
+    let mut small_n = good[..COUNT_AT + 4 + 4 * omega].to_vec();
+    small_n[N_AT..N_AT + 4].copy_from_slice(&1u32.to_le_bytes());
+    small_n[COUNT_AT..COUNT_AT + 4].copy_from_slice(&u32::try_from(omega).unwrap().to_le_bytes());
+    // The other centering, everything else untouched.
+    let mut other = good.clone();
+    other[CENTERING_AT] ^= 1;
+
+    for (name, bytes) in [("lwe_dim", small_n), ("centering", other)] {
+        let bad = LwePublic::from_bytes(&bytes).expect("tampered bytes still decode");
+        let c = &mut s.client;
+        let err = pir.query(&bad, c, 3, &mut rng(4)).expect_err(name).kind();
+        assert_eq!(err, ErrorKind::Mismatch, "query accepted a tampered {name}");
+        let (_, st2) = pir
+            .query(&s.public, c, 3, &mut rng(5))
+            .expect("honest query");
+        let err = pir.recover(&bad, c, st2, &a).expect_err(name).kind();
+        assert_eq!(
+            err,
+            ErrorKind::Mismatch,
+            "recover accepted a tampered {name}"
+        );
+    }
+}

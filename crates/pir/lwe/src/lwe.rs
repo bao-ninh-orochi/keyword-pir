@@ -16,7 +16,7 @@ use keyword_pir_core::rand_core::CryptoRng;
 use keyword_pir_core::{
     AdditivePir, Alignment, AlignmentHint, BuildCtx, Caps, CellArray, CellMatrix, DbShape, Error,
     IndexPir, Limits, LinearAnswerPir, Log2Prob, MatrixShape, PirInfo, PirSetup, PlainSpace, Plan,
-    Profile, QueryVector, Result, Seed, Sizes, Work,
+    Profile, QueryVector, Result, SecurityClaim, Seed, Sizes, Work,
 };
 use zeroize::Zeroizing;
 
@@ -310,6 +310,17 @@ impl<S: LweScheme> LwePir<S> {
         if u32::from(pp.kappa) != self.cfg.space.kappa() {
             return Err(Error::Mismatch {
                 what: "public parameters of another plaintext space",
+            });
+        }
+        // The server must not choose the LWE parameters the client encrypts under (ONR-005).
+        if pp.lwe_dim != self.cfg.lwe_dim {
+            return Err(Error::Mismatch {
+                what: "public parameters with another LWE dimension than the client's",
+            });
+        }
+        if pp.centering != self.cfg.centering {
+            return Err(Error::Mismatch {
+                what: "public parameters with another centering than the client's",
             });
         }
         let lwe = LweParams::from_bits(pp.lwe_dim, u32::from(pp.kappa), pp.centering)?;
@@ -735,7 +746,13 @@ impl<S: LweScheme> IndexPir for LwePir<S> {
                 KernelProfile::Reference => Profile::Reference,
                 KernelProfile::Fast => Profile::Fast,
             },
-            security: None,
+            // LanePIR's docs/parameters.md records the estimate for the default parameters only.
+            security: (self.cfg.lwe_dim == S::DEFAULT_LWE_DIM
+                && self.cfg.centering == S::DEFAULT_CENTERING)
+                .then(|| SecurityClaim {
+                    bits: 128.0,
+                    assumption: "LWE (classical core-SVP, LanePIR docs/parameters.md)",
+                }),
         }
     }
 
