@@ -135,6 +135,9 @@ It is not registered anywhere; yours will be.
    `typed_arms!` table of `crates/tools/zoo/src/arms.rs` and a PIR id in the recipe crate; other
    recipes run through the erased path. Try it with a dev run, then regenerate the generated docs
    (`docs/catalogue.md`, `docs/compat-matrix.md` and the zoo and CLI pages) and check them:
+   For a new PIR, first add its id to `PIRS` in `crates/tools/catalogue/src/matrix.rs`: the
+   compatibility matrix iterates that list (and `ROWS` for adapters), so a PIR left out of it is
+   missing from `docs/compat-matrix.md`.
    ```
    cargo run -p keyword-pir-cli -- run <variant> --m 2000
    cargo run -p keyword-pir-cli -- docs --write
@@ -193,5 +196,9 @@ hash-to-bins adapter that implements `Adapter` and `PickDecode` and runs
    claim page (see step 6 of the PIR guide) if new bounds are proved. If you port code: header,
    `NOTICE.md` entry and `ported.lock` row.
 8. **Recipes.** One recipe per construction it joins (step 7 of the PIR guide, including the
-   `embed!` line and `docs --write`, which makes the compatibility matrix pick up the new
-   combinations).
+   `embed!` line and `docs --write`). The compatibility matrix does not discover a new adapter or PIR:
+   add a row (an adapter or compiler expression) to `ROWS`, or a column to `PIRS`, in
+   `crates/tools/catalogue/src/matrix.rs`, then run `docs --write` to regenerate
+   `docs/compat-matrix.md`. The test `every_catalogue_entry_has_a_matrix_row_or_column` fails,
+   naming `matrix.rs`, if you forget; a plan-only or test entry is excused only through the
+   commented exclusion lists in that test.
