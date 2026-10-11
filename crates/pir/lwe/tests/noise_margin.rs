@@ -1,5 +1,6 @@
 // PORTED-FROM: LanePIR crates/lanepir-lwe/tests/noise_margin.rs @ 13b6a5a4cc3f17970893baf998638be9bd0509ad (Apache-2.0)
 // Changed: `use rand::{RngCore, SeedableRng}` becomes `use rand_core::{Rng, SeedableRng}` (rand 0.10); the doc command names this crate.
+// A doc paragraph notes that the FrodoPIR probes keep LanePIR's canonical cells while this crate's FrodoPIR centers (D116).
 // Self-contained (own samplers), so it stays an integration test; all four tests stay `#[ignore]`.
 
 // PORTED-FROM: IKPIR crates/ikpir-common/src/backend/frodo/backend.rs @ fcfb2b5 (Apache-2.0)
@@ -34,6 +35,12 @@
 //! here rather than calling the crate's `pub(crate)` sampler/kernel,
 //! since an integration test file cannot reach those — this file is
 //! therefore an independent check, not a self-fulfilling one.
+//!
+//! The FrodoPIR probes keep LanePIR's canonical cells (`centered =
+//! false`), so they check LanePIR's claim. This crate's FrodoPIR centers
+//! its cells by default (D116), which divides the variance of each noise
+//! term by 4 (`p²/18` instead of `2p²/9`), so its margin at `κ = 9` is
+//! wider than the one probed here.
 //!
 //! Every test here is `#[ignore]` (paper-scale `ρ`, up to 255,000) and
 //! must be run in `--release`:

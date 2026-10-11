@@ -3,7 +3,8 @@
 // check becomes the crate-private `check_limit` returning `LweError`; its test moves with it.
 // `Seed` becomes a crate-private alias (the engine takes the 32 raw matrix-seed bytes), and
 // `LweParams`, `Shape` and the constants are `pub(crate)`; `Centering` stays public. One new test
-// pins `MAX_PLAINTEXT_BITS == PlainSpace::MAX_KAPPA`.
+// pins `MAX_PLAINTEXT_BITS == PlainSpace::MAX_KAPPA`. `for_scheme_uses_scheme_defaults` expects
+// FrodoPIR's default centering to be `Centered` (D116; LanePIR: `Canonical`).
 
 //! Parameter and shape types for the LA-PIR schemes: `LweParams`, `Shape`,
 //! and the seed and modulus constants (paper notation: `ρ`, `ω`,
@@ -346,7 +347,7 @@ mod tests {
 
         let f = LweParams::for_scheme::<crate::scheme::Frodo>(9).unwrap();
         assert_eq!(f.lwe_dim(), crate::scheme::Frodo::DEFAULT_LWE_DIM);
-        assert_eq!(f.centering(), Centering::Canonical);
+        assert_eq!(f.centering(), Centering::Centered);
     }
 
     #[test]

@@ -11,7 +11,7 @@ schema is in `docs/recipes.md`; the plans and bounds are computed by the crates 
 | `kappa` | Explicit in every recipe (D50): the cell is an element of `Z_p`, `p = 2^kappa`, `kappa` in 1..=16 so `p` divides `q = 2^32`. The paper rows use `kappa = 9`; `kpir-index-s` at 1024 B overrides it to 8 (D46). `LwePir::max_kappa` is a check that warns or fails when the chosen `kappa` misses the recipe's target. |
 | `n` (LWE dimension) | `auto` resolves per flavor: 1566 for `frodo`, 1275 for `simple`. A recipe may give a number. |
 | error and secret | `frodo`: ternary secret and error. `simple`: uniform secret, discrete Gaussian error with `sigma = 6.4`. |
-| centering | Frodo stores canonical cells in `[0, p)`; SimplePIR stores centered cells in `[-p/2, p/2)`. Queries are never centered, and a coefficient `>= p` is rejected rather than reduced. |
+| centering | Both flavors store centered cells in `[-p/2, p/2)`, the representation of SimplePIR's App. C.1; FrodoPIR since D116 (LanePIR stored its cells canonical in `[0, p)`). Decoding is unchanged because `p` divides `q`; the bound's exponent is 4 times the canonical one. Queries are never centered, and a coefficient `>= p` is rejected rather than reduced. |
 | shape (`rho x L`, `omega = L w`) | `auto` is the flavor default: `OnePerRow` for Frodo, `Square` for SimplePIR. A recipe may say `one_per_row`, `square` or `lanes(L)`. A linear adapter (`onelane`, `wholerows`, `anylane`, `hashlane`) fixes the shape itself and bypasses the policy. |
 | tests | Conformance runs at `n = 64`, `kappa = 8` (`FrodoPir::tiny()`, `SimplePir::tiny()`), where the failure bounds are far below `2^-30`. |
 
@@ -73,11 +73,13 @@ Per-column exponent `E`, with `Delta = 2^(32-kappa)`, tail `log2(2 e^-E)`:
 
 `delta` unions the tail over the `w` columns of one record; `delta_lin` unions over all `omega` columns (Def. 7);
 `delta_hom` (Def. 6) uses the stacked rows `sum_j rho_j`. At `kappa = 9` and `N = 1.13e6` stacked rows the Frodo
-bound is `-34.0` (Hoeffding) and `-55.4` (sub-Gaussian) at `w = 235`.
+bound is `-162.5` (Hoeffding) and `-248.2` (sub-Gaussian) at `w = 235` (`-34.0` and `-55.4` with canonical cells).
 
-The tall rows that run Frodo on `rho = N` (`kpir-kvs-f`, `chalamet-layout-f`, `chalamet-f`, `ibff-hom-f`) get about
-`2^-32` to `2^-34` under the paper form and about `2^-53` under the sub-Gaussian form (D69). The author decides which
-form the paper cites; the framework prints both.
+The tall rows that run Frodo on `rho = N` (`kpir-kvs-f`, `chalamet-layout-f`, `chalamet-f`, `ibff-hom-f`) get between
+`2^-158.9` and `2^-168.9` under the paper form at `kappa = 9`, unioned over the `w` columns of a read and the reads
+(D116). With canonical cells they got about `2^-32` to `2^-34`, and about `2^-53` under the sub-Gaussian form (D69, paper
+note N2); centering resolves N2. At `kappa = 10` the centered tall rows fail (paper form vacuous, sub-Gaussian about
+`2^-5`), so `kappa` stays 9. The framework prints both forms.
 
 The adapter terms (`delta_R`, `xi_R`) carry a `Basis`: `Proven(label)` for the any-lane Ribbon (Prop. 4),
 `Derived` for the fingerprint-collision forms of `bins`, `scf` and `pla`, `Empirical` where measured. Constructions

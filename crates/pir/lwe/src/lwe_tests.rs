@@ -614,7 +614,8 @@ fn flavors_defaults_info_and_alignment() {
     assert_eq!(s.config().lwe_dim, 1275);
     assert_eq!(f.config().shape, ShapePolicy::OnePerRow);
     assert_eq!(s.config().shape, ShapePolicy::Square);
-    assert_eq!(f.config().centering, crate::Centering::Canonical);
+    // D116: both flavors store centered cells by default.
+    assert_eq!(f.config().centering, crate::Centering::Centered);
     assert_eq!(s.config().centering, crate::Centering::Centered);
     let (fi, si) = (f.info(), s.info());
     assert_eq!((fi.id, si.id), ("frodo", "simple"));
@@ -623,7 +624,7 @@ fn flavors_defaults_info_and_alignment() {
     assert!(!fi.caps.contains(keyword_pir_core::Caps::SAME_SLOT_MERGE));
     assert!(si.caps.contains(keyword_pir_core::Caps::SAME_SLOT_MERGE));
     assert_eq!(fi.profile, Profile::Reference);
-    // D82(7): a claim only for the default parameters, which LanePIR's docs record an estimate for.
+    // D82(7), D105: a claim only for the default `n` and centering (centered for Frodo since D116).
     for info in [&fi, &si] {
         let claim = info
             .security
@@ -635,7 +636,14 @@ fn flavors_defaults_info_and_alignment() {
     assert!(f.clone().with_lwe_dim(64).info().security.is_none());
     assert!(
         f.clone()
-            .with_centering(crate::Centering::Centered)
+            .with_centering(crate::Centering::Canonical)
+            .info()
+            .security
+            .is_none()
+    );
+    assert!(
+        s.clone()
+            .with_centering(crate::Centering::Canonical)
             .info()
             .security
             .is_none()
@@ -663,6 +671,34 @@ fn flavors_defaults_info_and_alignment() {
     assert_eq!(fast.is_ok(), cfg!(feature = "fast-kernel"));
     if !cfg!(feature = "fast-kernel") {
         assert_eq!(fast.unwrap_err().kind(), ErrorKind::Unsupported);
+    }
+}
+
+/// FrodoPIR's default path stores centered cells (D116) and still decodes: `FrodoPir::new` at
+/// `n = 1566`, `kappa = 9`; hint, query, answer and recover return every probed row, while the
+/// server's cells hold negative representatives and the hint differs from the canonical one.
+#[test]
+fn frodo_default_stores_centered_cells_and_round_trips() {
+    let pir = FrodoPir::new(space(9)).unwrap();
+    let (n_cells, w) = (300u64, 6u32);
+    let db = cells(9, n_cells, w, 11);
+    let s = pir.setup(db.clone(), &mut ctx(21), &mut rng(21)).unwrap();
+    assert_eq!(s.public.centering, crate::Centering::Centered);
+    assert_eq!(s.public.lwe_dim(), 1566);
+    // Reachability: a cell >= p/2 exists and is stored as a negative two's-complement word.
+    assert!(s.server.0.lifted_cells().iter().any(|&c| c >= 1u32 << 31));
+    let canonical = pir.clone().with_centering(crate::Centering::Canonical);
+    let c = canonical
+        .setup(db.clone(), &mut ctx(21), &mut rng(21))
+        .unwrap();
+    assert_eq!(c.public.matrix_seed(), s.public.matrix_seed());
+    assert_ne!(c.public.hint(), s.public.hint());
+    let (pp, mut cp, sdb) = (s.public, s.client, s.server);
+    for (k, i) in [0, 1, n_cells / 2, n_cells - 1].into_iter().enumerate() {
+        let (q, st) = pir.query(&pp, &mut cp, i, &mut rng(k as u8 + 40)).unwrap();
+        let ans = pir.answer(&pp, &sdb, &q).unwrap();
+        let got = pir.recover(&pp, &mut cp, st, &ans).unwrap();
+        assert_eq!(got, db.cell(i).unwrap(), "row {i}");
     }
 }
 
@@ -706,17 +742,25 @@ fn paper_delta(pir: &impl IndexPir, cells: u64, w: u32, kappa: u32) -> (f64, f64
 
 #[test]
 fn tall_table_through_plan() {
+    // N = 1.13e6 rows at kappa = 9: the default (centered cells, D116) and LanePIR's canonical cells.
     let pir = FrodoPir::new(space(9)).unwrap();
+    let canonical = pir.clone().with_centering(crate::Centering::Canonical);
     let n = 1_130_000;
-    for (w, hoeffding, sub) in [
-        (235, -34.0, -55.4),
-        (232, -34.0, -55.4),
-        (918, -32.0, -53.4),
-        (914, -32.0, -53.4),
+    for (w, hoeffding, sub, canonical_hoeffding, canonical_sub) in [
+        (235, -162.5, -248.2, -34.0, -55.4),
+        (232, -162.5, -248.2, -34.0, -55.4),
+        (918, -160.5, -246.2, -32.0, -53.4),
+        (914, -160.5, -246.2, -32.0, -53.4),
     ] {
         let (h, s) = paper_delta(&pir, n, w, 9);
         assert!((h - hoeffding).abs() < 0.05, "w={w}: {h}");
         assert!((s - sub).abs() < 0.05, "w={w}: {s}");
+        let (h, s) = paper_delta(&canonical, n, w, 9);
+        assert!(
+            (h - canonical_hoeffding).abs() < 0.05,
+            "canonical w={w}: {h}"
+        );
+        assert!((s - canonical_sub).abs() < 0.05, "canonical w={w}: {s}");
     }
     let plan = pir
         .plan(&DbShape {
@@ -730,9 +774,34 @@ fn tall_table_through_plan() {
     assert_eq!(plan.arrangement.rows as u64, n);
 }
 
+/// The paper's tall row (`chalamet-f@1024`: `rho = N = 1 130 496`, `w = 914`, `kappa = 9`) on the
+/// default path: centered cells (D116) put the Hoeffding form at -160.45 and the sub-Gaussian form at
+/// -246.09, against -31.98 and -53.40 for LanePIR's canonical cells (paper note N2).
+#[test]
+fn paper_tall_row_default_frodo_bound() {
+    let shape = DbShape {
+        cells: 1_130_496,
+        width: 914,
+        space: space(9),
+    };
+    let pir = FrodoPir::new(space(9)).unwrap();
+    assert_eq!(pir.config().centering, crate::Centering::Centered);
+    let plan = pir.plan(&shape).unwrap();
+    assert_eq!(plan.arrangement.rows, 1_130_496);
+    assert_eq!(plan.bounds.paper.label, "hoeffding");
+    let (h, s) = paper_delta(&pir, shape.cells, shape.width, 9);
+    assert!((h + 160.45).abs() < 0.01, "centered Hoeffding {h}");
+    assert!((s + 246.09).abs() < 0.01, "centered sub-Gaussian {s}");
+    let canonical = pir.with_centering(crate::Centering::Canonical);
+    let (h, s) = paper_delta(&canonical, shape.cells, shape.width, 9);
+    assert!((h + 31.98).abs() < 0.01, "canonical Hoeffding {h}");
+    assert!((s + 53.40).abs() < 0.01, "canonical sub-Gaussian {s}");
+}
+
 #[test]
 fn merged_and_lanepir_f_through_plan() {
-    // Sigma_hom on the tall shape at kappa = 8, w = 1032: -674.4, also as four parts summing to N.
+    // Sigma_hom on the tall shape at kappa = 8, w = 1032: -2730.7 centered (-674.4 canonical), also
+    // as four parts summing to N.
     let pir = FrodoPir::new(space(8)).unwrap();
     let whole = pir
         .plan_sum(&[DbShape {
@@ -741,7 +810,17 @@ fn merged_and_lanepir_f_through_plan() {
             space: space(8),
         }])
         .unwrap();
-    assert!((whole.log2() + 674.4).abs() < 0.05, "{whole:?}");
+    assert!((whole.log2() + 2730.7).abs() < 0.05, "{whole:?}");
+    let canonical = pir
+        .clone()
+        .with_centering(crate::Centering::Canonical)
+        .plan_sum(&[DbShape {
+            cells: 1_130_000,
+            width: 1032,
+            space: space(8),
+        }])
+        .unwrap();
+    assert!((canonical.log2() + 674.4).abs() < 0.05, "{canonical:?}");
     let parts: Vec<DbShape> = (0..4)
         .map(|_| DbShape {
             cells: 282_500,
@@ -750,18 +829,24 @@ fn merged_and_lanepir_f_through_plan() {
         })
         .collect();
     assert_eq!(pir.plan_sum(&parts).unwrap(), whole);
-    // LanePIR-F: kappa = 9, rho = 255 000, L = 4: delta_lin over omega = 3672, delta over w = 918.
+    // LanePIR-F: kappa = 9, rho = 255 000, L = 4: delta_lin over omega = 3672, delta over w = 918;
+    // -746.512 / -748.512 centered, LanePIR's -176.996 / -178.996 canonical.
     let f = FrodoPir::new(space(9))
         .unwrap()
         .with_shape(ShapePolicy::Lanes(4));
-    let plan = f
-        .plan(&DbShape {
-            cells: 1_020_000,
-            width: 918,
-            space: space(9),
-        })
-        .unwrap();
+    let lanepir_f = DbShape {
+        cells: 1_020_000,
+        width: 918,
+        space: space(9),
+    };
+    let plan = f.plan(&lanepir_f).unwrap();
     assert_eq!(plan.arrangement.rows, 255_000);
+    assert!((plan.bounds.paper.delta_lin.log2() + 746.512).abs() < 0.01);
+    assert!((plan.bounds.paper.delta.log2() + 748.512).abs() < 0.01);
+    let plan = f
+        .with_centering(crate::Centering::Canonical)
+        .plan(&lanepir_f)
+        .unwrap();
     assert!((plan.bounds.paper.delta_lin.log2() + 176.996).abs() < 0.01);
     assert!((plan.bounds.paper.delta.log2() + 178.996).abs() < 0.01);
     // The Gaussian flavor has no second form.

@@ -12,7 +12,7 @@ arithmetic (`src/arith.rs`) are verbatim.
 | catalogue id | `frodo` | `simple` |
 | LWE dimension `n` | 1566 | 1275 |
 | secret / error | ternary / ternary | uniform over `Z_q` / discrete Gaussian, sigma = 6.4 |
-| database cells | canonical in `[0, p)` | centered in `[-p/2, p/2)` |
+| database cells | centered in `[-p/2, p/2)` (D116; LanePIR: canonical in `[0, p)`) | centered in `[-p/2, p/2)` |
 | default shape policy | `OnePerRow` | `Square` |
 
 `q = 2^32` is native `u32` wrapping arithmetic, `p = 2^kappa` with `kappa` in 1..=16
@@ -56,9 +56,11 @@ Per-column exponent `E`, with `Delta = 2^(32-kappa)`; the tail is `log2(2 e^-E)`
 
 `delta` unions the tail over the `w` columns of one record, `delta_lin` over all `omega`
 columns. `log2_correctness_sum` (delta_hom) uses the stacked rows `sum_j rho_j`. Values
-checked in the tests (N = 1.13e6 stacked rows, kappa = 9): `-34.0` / `-55.4` at w = 235,
-`-32.0` / `-53.4` at w = 918 (Hoeffding / sub-Gaussian); Sigma_hom at kappa = 8, w = 1032:
-`-674.4`; LanePIR-F: delta_lin `-176.996`, delta `-178.996`.
+checked in the tests for FrodoPIR's centered cells (N = 1.13e6 stacked rows, kappa = 9):
+`-162.5` / `-248.2` at w = 235, `-160.5` / `-246.2` at w = 918 (Hoeffding / sub-Gaussian);
+Sigma_hom at kappa = 8, w = 1032: `-2730.7`; LanePIR-F: delta_lin `-746.512`, delta
+`-748.512`. With canonical cells (LanePIR's, `with_centering(Centering::Canonical)`):
+`-34.0` / `-55.4`, `-32.0` / `-53.4`, `-674.4`, and `-176.996` / `-178.996`.
 
 ## Setup
 

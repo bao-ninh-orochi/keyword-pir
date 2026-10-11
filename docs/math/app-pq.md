@@ -22,8 +22,9 @@ dimension (`1..=8192`).
 ## Proof sketch
 
 `Delta * p = 2^(32 - kappa) * 2^kappa = 2^32`. Hence `Delta x` for `x in Z_p` is independent of the
-representative of `x`, rounding `y -> floor((y + Delta/2) / Delta)` is a right shift, and a query is never
-centered. `kappa` and the record width `w = ceil((f + 8 l) / kappa)` are circular, so `max_kappa` takes the
+representative of `x` (so both flavors may store centered database cells, D116), rounding
+`y -> floor((y + Delta/2) / Delta)` is a right shift, and a query is never centered. `kappa` and the record
+width `w = ceil((f + 8 l) / kappa)` are circular, so `max_kappa` takes the
 geometry as a closure and judges `delta_lin` over `omega = L w`; recipes choose `kappa` explicitly (D50).
 
 ## Enforced by

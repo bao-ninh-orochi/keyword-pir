@@ -17,7 +17,7 @@ canonical sub-Gaussian ternary tail follow interleaved-bff-pir `crates/ibff-frod
 |---|---|---|
 | `src/kernel/matvec.rs` | `src/matvec.rs` | none (verbatim) |
 | `src/arith.rs` | `src/arith.rs` | none (verbatim) |
-| `src/scheme.rs` | `src/scheme.rs` | rand 0.10 paths (`rand_core::CryptoRng`) |
+| `src/scheme.rs` | `src/scheme.rs` | rand 0.10 paths (`rand_core::CryptoRng`); `Frodo::DEFAULT_CENTERING` is `Centered` (D116) |
 | `src/sampler.rs` | `src/sampler.rs` | rand 0.10 renames (`Rng`, `rand_core`); env-var doc line dropped |
 | `src/parallel.rs` | `src/parallel.rs` | environment variable and `setup_threads()` deleted; threads come from `BuildCtx` |
 | `src/params.rs` | `src/params.rs` | `Limits` moves to core (`check_limit` helper); `Seed`, `LweParams`, `Shape` crate-private |
@@ -32,4 +32,5 @@ canonical sub-Gaussian ternary tail follow interleaved-bff-pir `crates/ibff-frod
 Not ported: LanePIR's `README.md` and `CLAUDE.md` (this crate has its own README).
 The golden digests in `src/engine_tests/golden.rs` come from LanePIR @ 13b6a5a and an
 independent Python recomputation (`agents/kpir/prep/s1-golden-digest/` in the
-research repository).
+research repository). LanePIR stored FrodoPIR cells canonical, so the Frodo checks pass
+`Centering::Canonical` explicitly (this crate's FrodoPIR centers by default, D116).

@@ -132,7 +132,7 @@ pub struct LwePir<S: LweScheme> {
     _flavor: PhantomData<fn() -> S>,
 }
 
-/// FrodoPIR: `n = 1566`, ternary secret and error, canonical cells; default [`ShapePolicy::OnePerRow`].
+/// FrodoPIR: `n = 1566`, ternary secret and error, centered cells (D116); default [`ShapePolicy::OnePerRow`].
 pub type FrodoPir = LwePir<Frodo>;
 /// SimplePIR: `n = 1275`, sigma = 6.4 Gaussian error, centered cells; default [`ShapePolicy::Square`].
 pub type SimplePir = LwePir<Simple>;

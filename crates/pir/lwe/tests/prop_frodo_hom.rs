@@ -3,12 +3,15 @@
 //!
 //! Checks: the `Agg`/`Recover*` formula (the aggregate is the wrapping sum of the partials and the
 //! recovered cell is the sum of the cells), independent `A_j` per instance, a fresh secret per keyword
-//! query, the alignment condition, `delta_hom` on the stacked rows (the 2^-32 note N2, D69), and the
-//! empirical failure rate against `log2_correctness_sum` at toy kappa.
+//! query, the alignment condition, `delta_hom` on the stacked rows (FrodoPIR's centered cells, D116,
+//! and LanePIR's canonical cells, whose 2^-32 is note N2, D69), and the empirical failure rate against
+//! `log2_correctness_sum` at toy kappa.
 //!
 //! Statistics: at toy sizes no kappa has both a non-vacuous Hoeffding bound and a measurable rate
-//! (rho = 256, w = 8: kappa = 12 has bound -42, kappa = 13 a vacuous bound with true rate about 3e-5,
-//! kappa = 14 a large rate, measured here at about 70 percent for d = 4, 64 rows each). So the bound is asserted where it is non-vacuous (never refuted by
+//! (rho = 256, w = 8, centered cells: kappa = 12 has bound -181, kappa = 13 bound -7.5 and no failure
+//! in 1000 trials, kappa = 14 a vacuous bound and a large rate, measured here at about 23 percent for
+//! d = 4, 64 rows each; canonical cells had -42, a vacuous bound with true rate about 3e-5, and about
+//! 70 percent). So the bound is asserted where it is non-vacuous (never refuted by
 //! the data, Clopper-Pearson at alpha = 1e-6) and kappa = 14 is the negative control: a rate that is
 //! neither 0 nor 1 proves the trial can fail.
 
@@ -16,7 +19,7 @@ use keyword_pir_core::{
     AdditivePir, Alignment, BuildCtx, CellArray, ErrorKind, IndexPir, Log2Prob, PlainSpace, Seed,
     Wire,
 };
-use keyword_pir_lwe::{FrodoPir, LwePublic, ShapePolicy, SimplePir};
+use keyword_pir_lwe::{Centering, FrodoPir, LwePublic, ShapePolicy, SimplePir};
 use keyword_pir_testkit::stats::{claim_not_refuted, rate_in};
 use rand_chacha::ChaCha20Rng;
 use rand_core::{Rng, SeedableRng};
@@ -131,7 +134,7 @@ fn instances_are_independent_and_secrets_fresh() {
 }
 
 #[test]
-fn delta_hom_is_on_the_stacked_rows_and_the_2_pow_minus_32_note() {
+fn delta_hom_is_on_the_stacked_rows_and_centering_resolves_note_n2() {
     // delta_hom depends on the sum of the rho_j only (D69).
     let pir = FrodoPir::new(space(8)).unwrap().with_lwe_dim(64);
     let mut r = rng(11);
@@ -153,8 +156,8 @@ fn delta_hom_is_on_the_stacked_rows_and_the_2_pow_minus_32_note() {
         pir.log2_correctness_sum(&pps).unwrap(),
         pir.log2_correctness_sum(&[&one.public]).unwrap()
     );
-    // Note N2: on the tall shape at kappa = 9 (N = 1.13e6, w = 918) the paper (Hoeffding) form is
-    // about 2^-32, not 2^-40; the labelled sub-Gaussian form is about 2^-53.
+    // On the tall shape at kappa = 9 (N = 1.13e6, w = 918) the default's centered cells (D116) put the
+    // paper (Hoeffding) form at about 2^-160.5 and the labelled sub-Gaussian form at about 2^-246.2.
     let tall = FrodoPir::new(space(9)).unwrap();
     let shape = keyword_pir_core::DbShape {
         cells: 1_130_000,
@@ -162,19 +165,32 @@ fn delta_hom_is_on_the_stacked_rows_and_the_2_pow_minus_32_note() {
         space: space(9),
     };
     let plan = tall.plan(&shape).unwrap();
-    assert!((plan.bounds.paper.delta.log2() + 32.0).abs() < 0.05);
-    assert!(plan.bounds.paper.delta.log2() > -40.0);
+    assert!((plan.bounds.paper.delta.log2() + 160.5).abs() < 0.05);
+    assert!(plan.bounds.paper.delta.log2() <= -40.0);
     let alt = plan.bounds.alt.unwrap();
     assert_eq!(alt.label, "subgaussian");
-    assert!((alt.delta.log2() + 53.4).abs() < 0.05);
-    // Sigma_hom at kappa = 8, w = 1032 reaches -674.4 (Hoeffding).
+    assert!((alt.delta.log2() + 246.2).abs() < 0.05);
+    // Note N2: LanePIR's canonical cells give about 2^-32 there, not 2^-40, and about 2^-53.4
+    // sub-Gaussian.
+    let plan = tall
+        .with_centering(Centering::Canonical)
+        .plan(&shape)
+        .unwrap();
+    assert!((plan.bounds.paper.delta.log2() + 32.0).abs() < 0.05);
+    assert!(plan.bounds.paper.delta.log2() > -40.0);
+    assert!((plan.bounds.alt.unwrap().delta.log2() + 53.4).abs() < 0.05);
+    // Sigma_hom at kappa = 8, w = 1032 reaches -2730.7 centered and -674.4 canonical (Hoeffding).
     let f8 = FrodoPir::new(space(8)).unwrap();
+    let wide = [keyword_pir_core::DbShape {
+        cells: 1_130_000,
+        width: 1032,
+        space: space(8),
+    }];
+    let hom = f8.plan_sum(&wide).unwrap();
+    assert!((hom.log2() + 2730.7).abs() < 0.05);
     let hom = f8
-        .plan_sum(&[keyword_pir_core::DbShape {
-            cells: 1_130_000,
-            width: 1032,
-            space: space(8),
-        }])
+        .with_centering(Centering::Canonical)
+        .plan_sum(&wide)
         .unwrap();
     assert!((hom.log2() + 674.4).abs() < 0.05);
 }

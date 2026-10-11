@@ -1,6 +1,9 @@
 // PORTED-FROM: LanePIR crates/lanepir-lwe/src/scheme.rs @ 13b6a5a4cc3f17970893baf998638be9bd0509ad (Apache-2.0)
 // Changed: `rand::CryptoRng` becomes `rand_core::CryptoRng` (rand_core 0.10) in the trait, both
-// impls and their docs; the tests import `rand_core::SeedableRng`. No behavioural edit.
+// impls and their docs; the tests import `rand_core::SeedableRng`. One behavioural edit (D116):
+// `Frodo::DEFAULT_CENTERING` is `Centered` (LanePIR: `Canonical`), so FrodoPIR stores its cells
+// in `[-p/2, p/2)` as SimplePIR does; the module and item docs and `frodo_constants_match_appendix_c`
+// say so.
 
 // PORTED-FROM: IKPIR crates/ikpir-common/src/backend/frodo/params.rs @ fcfb2b5 (Apache-2.0)
 // PORTED-FROM: IKPIR crates/ikpir-common/src/backend/simple/params.rs @ fcfb2b5 (Apache-2.0)
@@ -32,7 +35,11 @@
 //!   cells (Appendix C — the tighter tail SimplePIR's own analysis
 //!   assumes).
 //! - **FrodoPIR** (`Frodo`): ternary secret and error, `n = 1566`,
-//!   canonical database cells (Appendix C).
+//!   centered database cells too (D116; LanePIR stored them canonical).
+//!   Centering halves the largest cell magnitude, `‖col‖² ≤ ρ(p/2)²`
+//!   instead of `ρp²`, which multiplies the tail exponent by 4. Decoding is
+//!   unchanged (`p | q`, so `Δ·(v − p) ≡ Δ·v mod q`), and so are the
+//!   query, the LWE instance, the sizes and the Answer kernel.
 //! - Both marker types are zero-sized; every behavioural difference lives
 //!   in the trait's associated constants and the two `sample_*` methods,
 //!   which forward to `sampler.rs`.
@@ -89,7 +96,8 @@ pub trait LweScheme: Copy + Default + Send + Sync + core::fmt::Debug + 'static {
     /// Default LWE dimension `n` (Appendix C: `1275` for SimplePIR,
     /// `1566` for FrodoPIR).
     const DEFAULT_LWE_DIM: u32;
-    /// Default database cell representation (Appendix C).
+    /// Default database cell representation (Appendix C; `Centered` for
+    /// both flavors since D116).
     const DEFAULT_CENTERING: Centering;
     /// The scheme's error distribution (and, for FrodoPIR, its secret
     /// distribution too).
@@ -132,15 +140,15 @@ impl LweScheme for Simple {
     }
 }
 
-/// FrodoPIR: ternary secret and error, `n = 1566`, canonical database
-/// cells.
+/// FrodoPIR: ternary secret and error, `n = 1566`, centered database
+/// cells (D116).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Frodo;
 
 impl LweScheme for Frodo {
     const NAME: &'static str = "frodo";
     const DEFAULT_LWE_DIM: u32 = 1566;
-    const DEFAULT_CENTERING: Centering = Centering::Canonical;
+    const DEFAULT_CENTERING: Centering = Centering::Centered;
     const ERROR: ErrorDist = ErrorDist::Ternary;
 
     fn sample_secret<R: rand_core::CryptoRng + ?Sized>(rng: &mut R, out: &mut [u32]) {
@@ -172,7 +180,8 @@ mod tests {
     fn frodo_constants_match_appendix_c() {
         assert_eq!(Frodo::NAME, "frodo");
         assert_eq!(Frodo::DEFAULT_LWE_DIM, 1566);
-        assert_eq!(Frodo::DEFAULT_CENTERING, Centering::Canonical);
+        // D116: centered as SimplePIR (LanePIR stored FrodoPIR cells canonical).
+        assert_eq!(Frodo::DEFAULT_CENTERING, Centering::Centered);
         assert_eq!(Frodo::ERROR, ErrorDist::Ternary);
     }
 

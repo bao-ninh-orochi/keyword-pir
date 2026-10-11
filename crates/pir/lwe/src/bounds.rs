@@ -8,7 +8,10 @@
 // `PirBounds`), `max_kappa` (replaces `max_plaintext_bits`, geometry closure over `PlainSpace`,
 // judges delta_lin). `log2_add` is deleted (core's `Log2Prob::union` replaces it). Tests: the
 // `log2_add` ones are dropped, the `max_plaintext_bits` ones are ported to `max_kappa`, and the
-// design tables (tall rows, merged, LanePIR-F, sub-Gaussian) are added.
+// design tables (tall rows, merged, LanePIR-F, sub-Gaussian) are added. FrodoPIR's default is
+// centered (D116; LanePIR: canonical), so the Frodo cases that pin LanePIR's numbers pass
+// `Centering::Canonical` instead of `Frodo::DEFAULT_CENTERING`, and `kappa_10_fails_all_four_configs`
+// checks both centerings for Frodo.
 
 //! Appendix C: per-column failure-probability tails, the union bound over
 //! `ω` columns, and plaintext-bit selection.
@@ -377,7 +380,9 @@ mod tests {
     //! pins that one plaintext bit further misses the `2^-41` target
     //! everywhere; `log2_never_underflows_at_huge_exponents` pins that this
     //! module's log-domain-only approach stays finite and informative far
-    //! past where `exp()` would flatten to `0`.
+    //! past where `exp()` would flatten to `0`. LanePIR's FrodoPIR stored
+    //! canonical cells, so its numbers are pinned with `Centering::Canonical`
+    //! (keyword-pir's FrodoPIR centers by default, D116).
 
     use super::*;
     use crate::scheme::{Frodo, LweScheme, Simple};
@@ -402,7 +407,7 @@ mod tests {
 
         let frodo_cases = [(F_256, -178.96), (F_1024, -176.996)];
         for ((rho, omega), expected) in frodo_cases {
-            let got = log2_lapir_failure(Frodo::ERROR, Frodo::DEFAULT_CENTERING, rho, omega, 9);
+            let got = log2_lapir_failure(Frodo::ERROR, Centering::Canonical, rho, omega, 9);
             assert!(
                 (got - expected).abs() < 0.01,
                 "frodo rho={rho} omega={omega}: got {got}, expected {expected}"
@@ -412,7 +417,8 @@ mod tests {
 
     /// At `κ = 10`, every one of the four paper configurations misses the
     /// `δ_Π ≤ 2^{-41}` target Appendix C sets, each evaluated under its
-    /// own scheme's error model.
+    /// own scheme's error model; for Frodo under LanePIR's canonical cells
+    /// and under the centered default (D116), so `κ` stays 9.
     #[test]
     fn kappa_10_fails_all_four_configs() {
         let target = -41.0;
@@ -424,12 +430,14 @@ mod tests {
                 "simple rho={rho} omega={omega}: {simple} <= {target}"
             );
         }
-        for &(rho, omega) in &[F_256, F_1024] {
-            let frodo = log2_lapir_failure(Frodo::ERROR, Frodo::DEFAULT_CENTERING, rho, omega, 10);
-            assert!(
-                frodo > target,
-                "frodo rho={rho} omega={omega}: {frodo} <= {target}"
-            );
+        for centering in [Centering::Canonical, Frodo::DEFAULT_CENTERING] {
+            for &(rho, omega) in &[F_256, F_1024] {
+                let frodo = log2_lapir_failure(Frodo::ERROR, centering, rho, omega, 10);
+                assert!(
+                    frodo > target,
+                    "frodo {centering:?} rho={rho} omega={omega}: {frodo} <= {target}"
+                );
+            }
         }
     }
 
@@ -556,7 +564,8 @@ mod tests {
         assert!(extreme.is_finite());
     }
 
-    /// The tall-row table of design 04 10.4 (N = 1.13e6 stacked rows, κ = 9, Frodo canonical).
+    /// The tall-row table of design 04 10.4 (N = 1.13e6 stacked rows, κ = 9, LanePIR's canonical
+    /// Frodo cells; the centered default is pinned in `lwe_tests.rs`).
     #[test]
     fn tall_table_matches_design() {
         let n = 1_130_000u32;
@@ -567,7 +576,7 @@ mod tests {
             (914, -32.0, -53.4),
         ];
         for (w, hoeffding, sub) in cases {
-            let b = bound_forms(Frodo::ERROR, Frodo::DEFAULT_CENTERING, n, w, 1, 9).unwrap();
+            let b = bound_forms(Frodo::ERROR, Centering::Canonical, n, w, 1, 9).unwrap();
             assert_eq!(b.paper.label, "hoeffding");
             assert!(
                 (b.paper.delta.log2() - hoeffding).abs() < 0.05,
@@ -583,57 +592,43 @@ mod tests {
             assert!((alt.delta.log2() - sub).abs() < 0.05, "w={w}: {alt:?}");
         }
         // kpir-kvs-f: d = 4 probes add at most two bits.
-        let b = bound_forms(Frodo::ERROR, Frodo::DEFAULT_CENTERING, n, 918, 1, 9).unwrap();
+        let b = bound_forms(Frodo::ERROR, Centering::Canonical, n, 918, 1, 9).unwrap();
         let four = b.paper.delta.times(4).log2();
         assert!((four + 30.0).abs() < 0.05, "{four}");
     }
 
-    /// Sigma_hom on the tall shape at κ = 8, w = 1032, rho = N (also as four parts summing to N).
+    /// Sigma_hom on the tall shape at κ = 8, w = 1032, rho = N (also as four parts summing to N),
+    /// canonical cells.
     #[test]
     fn merged_failure_depends_on_the_sum_only() {
-        let whole = log2_merged_failure(
-            Frodo::ERROR,
-            Frodo::DEFAULT_CENTERING,
-            &[1_130_000],
-            1032,
-            8,
-        )
-        .unwrap();
+        let whole =
+            log2_merged_failure(Frodo::ERROR, Centering::Canonical, &[1_130_000], 1032, 8).unwrap();
         assert!((whole.log2() + 674.4).abs() < 0.05, "{whole:?}");
         let parts = log2_merged_failure(
             Frodo::ERROR,
-            Frodo::DEFAULT_CENTERING,
+            Centering::Canonical,
             &[282_500, 282_500, 282_500, 282_500],
             1032,
             8,
         )
         .unwrap();
         assert_eq!(whole, parts);
-        let uneven = log2_merged_failure(
-            Frodo::ERROR,
-            Frodo::DEFAULT_CENTERING,
-            &[1, 1_129_999],
-            1032,
-            8,
-        )
-        .unwrap();
+        let uneven =
+            log2_merged_failure(Frodo::ERROR, Centering::Canonical, &[1, 1_129_999], 1032, 8)
+                .unwrap();
         assert_eq!(whole, uneven);
-        let alt = log2_merged_failure_alt(
-            Frodo::ERROR,
-            Frodo::DEFAULT_CENTERING,
-            &[1_130_000],
-            1032,
-            8,
-        )
-        .unwrap()
-        .unwrap();
+        let alt =
+            log2_merged_failure_alt(Frodo::ERROR, Centering::Canonical, &[1_130_000], 1032, 8)
+                .unwrap()
+                .unwrap();
         assert!(alt < whole);
     }
 
-    /// LanePIR-F: delta_lin over omega = 3672 and delta over w = 918 at rho = 255 000, kappa = 9.
+    /// LanePIR-F: delta_lin over omega = 3672 and delta over w = 918 at rho = 255 000, kappa = 9,
+    /// canonical cells (LanePIR's).
     #[test]
     fn lanepir_f_values() {
-        let b = bound_forms(Frodo::ERROR, Frodo::DEFAULT_CENTERING, 255_000, 918, 4, 9).unwrap();
+        let b = bound_forms(Frodo::ERROR, Centering::Canonical, 255_000, 918, 4, 9).unwrap();
         assert!((b.paper.delta_lin.log2() + 176.996).abs() < 0.01);
         assert!((b.paper.delta.log2() + 178.996).abs() < 0.01);
     }
