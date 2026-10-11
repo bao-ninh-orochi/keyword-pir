@@ -440,12 +440,19 @@ fn the_audit_passes_when_the_numbers_equal_the_papers() {
         "APPB-COUNT",
         "SETUP-RANGE",
         "E-KPI",
+        "BFF-3E",
+        "RISE-E-APPROX",
+        "APPB-EXPECT",
     ] {
         let a = audit(&r, id);
         assert_eq!(a.result, AuditResult::Pass, "{id}: {a:?}");
     }
     assert_eq!(audit(&r, "LANE-S-COMM").result, AuditResult::Prose);
     assert_eq!(audit(&r, "T2-F-HOM-AGG").result, AuditResult::New);
+    // The paper prints only "about 15 000" rows for LanePIR-S at 256 B and no
+    // other row count since the 2026-10-11 read.
+    assert_eq!(audit(&r, "S-RHO-S256").result, AuditResult::Prose);
+    assert_eq!(audit(&r, "S-RHO-F").result, AuditResult::New);
     assert_eq!(
         audit(&r, "KPIR-HASH-E").result,
         AuditResult::Prose,

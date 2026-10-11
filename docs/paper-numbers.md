@@ -9,7 +9,8 @@ audits each recomputed value against what the paper prints today. Where this
 document and the code disagree on meaning, the document wins.
 
 **This document never carries a measured value.** The *Current* column is the
-string the paper prints today (the 2293-line `main.tex` read of 2026-10-10); the
+string the paper prints today (the 2438-line `main.tex` read of 2026-10-11, sha256
+`d0af804de90cd4c6509c740d014b45e895946da609d86a5c76c6bf0fde64246f`); the
 prose audit reports PASS if the recomputed string equals it and DIFFERS
 otherwise. A *Current* that is a phrase ("half") is compared by eye (`PROSE`);
 `none (new)` marks an ID the paper does not print yet. The line numbers go stale
@@ -172,34 +173,34 @@ arity (`,d3`).
 <!-- BEGIN ids:S -->
 | ID | Current | main.tex | Variants | Bench and column or derivation | Status |
 |---|---|---|---|---|---|
-| `S-M` | 10^6 | 1610, 2159, 2199, 2231 | all paper recipes | `params`: `m` | analytic |
-| `S-VAL` | 256, 1024 | 1610 | all | `params`: `value_bytes` | analytic |
-| `S-N-SQ` | 1275 | 1620, 1669, 1767 | `lanepir-s@256` | `params`: `n` | analytic |
-| `S-N-TALL` | 1566 | 1620, 1621, 1676, 1773 | `lanepir-f@256` | `params`: `n` | analytic |
-| `S-Q` | 2^32 | 1612 | all | `params`: fixed constant of `LwePir` | analytic |
-| `S-P` | 2^9 | 1612 | `lanepir-s@256` | `params`: `p` (= 2^kappa) | analytic |
-| `S-P-KPI-1K` | 2^8 | 1612-1613, 1789 | `kpir-index-s@1024` | `params`: `p` (kappa = 8, D46) | analytic |
-| `S-KAPPA` | 9 (8 for KPIR-index at 1 kB) | 1612 | `lanepir-s@256`, `kpir-index-s@1024` | `params`: `kappa` | analytic |
-| `S-SIGMA` | 6.4 | 1615 | `lanepir-s@256` | `params`: `sigma` (blank on Frodo rows) | analytic |
-| `S-BETA` | 128 | 1626 | `lanepir-s@256` | `params`: `beta` | analytic |
-| `S-ETA` | 4 | 1626 | `lanepir-s@256` | `params`: `eta` | analytic |
-| `S-F` | 64 (32 Chalamet) | 1626, 1621, 1803 | `lanepir-s@256`, `chalamet-f@256` | `params`: `f` | analytic |
-| `S-L0` | 0 (S), 4 (F) | 1630-1633 | `lanepir-s@256`, `lanepir-f@256` | `params`: `l0` | analytic |
-| `S-W-256` | 235 | 1627 | `lanepir-s@256` | `params`: `w` | analytic |
-| `S-W-1K` | 918 | 1627, 1788 | `lanepir-s@1024` | `params`: `w` | analytic |
-| `S-L-S256` | 66 | 1628 | `lanepir-s@256` | `answer`: `lanes` (pinned) | measured |
-| `S-L-S1K` | 33 | 1628 | `lanepir-s@1024` | `answer`: `lanes` | measured |
-| `S-L-F` | 4 | 1629, 1863 | `lanepir-f@256` | `answer`: `lanes` | measured |
-| `S-DLIN` | below 2^-40 | 1634 | `lanepir-*` | `params`: `log2_delta_col` | analytic |
-| `S-FPTERM` | below 2^-57 | 1635 | `lanepir-*` | `params`: `log2_fp_present`, `log2_fp_absent` | analytic |
-| `S-E-BFF` | 1.13, N = 1130496 | 1623-1624, 1568, 1856 | `kpir-kvs-s@256,d3` | `answer`: `expansion`, `cells_total` | measured |
-| `S-RHO-S256` | 15282 | 2231 | `lanepir-s@256` | `answer`: `rho` (pin) | measured |
-| `S-RHO-S1K` | 30550 | 2231 | `lanepir-s@1024` | `answer`: `rho` (pin) | measured |
-| `S-RHO-F` | 252526 | 2231 | `lanepir-f@256` | `answer`: `rho` (pin) | measured |
-| `S-PPR` | two seeds and six integers | 1442, 1793-1794 | `lanepir-s@256` | `answer`: `public_bytes` plus the formula | analytic |
-| `S-NRUNS` | 100 | 1639 | all | `answer`: `sample_size` | measured |
-| `S-CHECK` | 16 | 1637-1638 | all | `answer`: `selfcheck_absent`, `selfcheck_present` | measured |
-| `S-BYTES` | 4 | 1640 | all | fixed: 4 B per element of Z_q | analytic |
+| `S-M` | 10^6 | 291, 1755, 1988, 2304, 2344 | all paper recipes | `params`: `m` | analytic |
+| `S-VAL` | 256, 1024 | 1755 | all | `params`: `value_bytes` | analytic |
+| `S-N-SQ` | 1275 | 1765, 1814, 1912 | `lanepir-s@256` | `params`: `n` | analytic |
+| `S-N-TALL` | 1566 | 1765-1766, 1821, 1918 | `lanepir-f@256` | `params`: `n` | analytic |
+| `S-Q` | 2^32 | 1757, 2273 | all | `params`: fixed constant of `LwePir` | analytic |
+| `S-P` | 2^9 | 1757 | `lanepir-s@256` | `params`: `p` (= 2^kappa) | analytic |
+| `S-P-KPI-1K` | 2^8 | 1757-1758, 1934 | `kpir-index-s@1024` | `params`: `p` (kappa = 8, D46) | analytic |
+| `S-KAPPA` | 9 (8 for KPIR-index at 1 kB) | 1757-1758 | `lanepir-s@256`, `kpir-index-s@1024` | `params`: `kappa` | analytic |
+| `S-SIGMA` | 6.4 | 1760 | `lanepir-s@256` | `params`: `sigma` (blank on Frodo rows) | analytic |
+| `S-BETA` | 128 | 1771, 1989 | `lanepir-s@256` | `params`: `beta` | analytic |
+| `S-ETA` | 4 | 1771, 1989 | `lanepir-s@256` | `params`: `eta` | analytic |
+| `S-F` | 64 (32 Chalamet) | 1771, 1766, 1839, 1841, 1948 | `lanepir-s@256`, `chalamet-f@256` | `params`: `f` | analytic |
+| `S-L0` | 0 (S), 4 (F) | 1775-1778 | `lanepir-s@256`, `lanepir-f@256` | `params`: `l0` | analytic |
+| `S-W-256` | 235 | 1772 | `lanepir-s@256` | `params`: `w` | analytic |
+| `S-W-1K` | 918 | 1772, 1933 | `lanepir-s@1024` | `params`: `w` | analytic |
+| `S-L-S256` | 66 | 1773, 2008, 2376 | `lanepir-s@256` | `answer`: `lanes` (pinned) | measured |
+| `S-L-S1K` | 33 | 1773 | `lanepir-s@1024` | `answer`: `lanes` | measured |
+| `S-L-F` | 4 | 1702, 1774, 1874, 1947, 2008 | `lanepir-f@256` | `answer`: `lanes` | measured |
+| `S-DLIN` | below 2^-40 | 1779 | `lanepir-*` | `params`: `log2_delta_col` | analytic |
+| `S-FPTERM` | below 2^-57 | 1780 | `lanepir-*` | `params`: `log2_fp_present`, `log2_fp_absent` | analytic |
+| `S-E-BFF` | 1.13, N = 1130496 | 259, 1713, 1768-1769, 2001, 2303 | `kpir-kvs-s@256,d3` | `answer`: `expansion`, `cells_total` | measured |
+| `S-RHO-S256` | about 15 000 rows | 2376 | `lanepir-s@256` | `answer`: `rho` (pin) | measured |
+| `S-RHO-S1K` | none (new) | none (new) | `lanepir-s@1024` | `answer`: `rho` (pin) | measured |
+| `S-RHO-F` | none (new) | none (new) | `lanepir-f@256` | `answer`: `rho` (pin) | measured |
+| `S-PPR` | two seeds and six integers | 1587, 1938-1939 | `lanepir-s@256` | `answer`: `public_bytes` plus the formula | analytic |
+| `S-NRUNS` | 100 | 1784 | all | `answer`: `sample_size` | measured |
+| `S-CHECK` | 16 | 1782-1783 | all | `answer`: `selfcheck_absent`, `selfcheck_present` | measured |
+| `S-BYTES` | 4 | 1785 | all | fixed: 4 B per element of Z_q | analytic |
 <!-- END ids:S -->
 
 ### Group T2: Table II (`tab:steps`)
@@ -228,16 +229,16 @@ repeats these cells (audited under the same IDs): lines 1703 (148.8, 50.4),
 <!-- BEGIN ids:T2 -->
 | ID | Current | main.tex | Variants | Bench and column or derivation | Status |
 |---|---|---|---|---|---|
-| `T2-S-GEN-{WORK,Q,A,CELLS,QRY,ANS,HINT,TIME}` | 3 / 3 / 3 / 3.39 / 196.6 / 194.6 / 82.7 / 148.8 | 1670 | `kpir-kvs-s@256,d3` | `answer`, step `table2` | measured |
-| `T2-S-PART-{WORK,Q,A,CELLS,QRY,ANS,HINT,TIME}` | 1 / 3 / 3 / 1.13 / 113.1 / 112.8 / 143.8 / 50.4 | 1671-1672 | `ibff-s@256,d3` | `answer`, step `table2` | measured |
-| `T2-S-LANE-{WORK,Q,A,CELLS,QRY,ANS,HINT,TIME}` | 1 / 1 / 1 / 1.01 / 61.1 / 62.0 / 79.1 / 44.4 | 1673-1674 | `lanepir-s@256` | `answer`, step `table2` | measured |
-| `T2-F-GEN-{WORK,Q,A,CELLS,QRY,ANS,HINT,TIME}` | 3 / 3 / 3 / 3.39 / 13566 / 2.82 / 1.47 / 223.4 | 1677-1678 | `kpir-kvs-f@256,d3` | `answer`, step `table2` | measured |
-| `T2-F-PART-{WORK,Q,A,CELLS,QRY,ANS,HINT,TIME}` | 1 / 3 / 3 / 1.13 / 4522 / 2.82 / 4.42 / 71.1 | 1679-1680 | `ibff-f@256,d3` | `answer`, step `table2` | measured |
-| `T2-F-HOM-{WORK,Q,A,CELLS,QRY,ANS,HINT,TIME}` | 1 / 3 / 1 / 1.13 / 4522 / 0.94 / 4.42 / 71.1 | 1681-1682 | `ibff-hom-f@256,d3` | `answer`, step `table2` (time = answer_partial x d + aggregate, N10) | measured |
-| `T2-F-CHL-{WORK,Q,A,CELLS,QRY,ANS,HINT,TIME}` | 1 / 1 / 1 / 1.13 / 4522 / 0.94 / 1.47 / 74.1 | 1683-1684 | `chalamet-layout-f@256` | `answer`, step `table2` | measured |
-| `T2-F-LANE-{WORK,Q,A,CELLS,QRY,ANS,HINT,TIME}` | 1 / 1 / 1 / 1.01 / 1010 / 3.76 / 5.89 / 65.3 | 1685-1686 | `lanepir-f@256` | `answer`, step `table2` | measured |
-| `T2-F-HOM-AGG` | none (new) | 1691-1692 | `ibff-hom-f@256,d3` | `answer`: `agg_mean_ns` (the 2w additions alone) | measured |
-| `T2-F-HOM-VS-PART` | equal to the Sigma_part time (dagger) | 1682, 1691-1692 | `ibff-hom-f@256,d3`, `ibff-f@256,d3` | `answer_mean_ns(hom) / answer_mean_ns(part)` | derived |
+| `T2-S-GEN-{WORK,Q,A,CELLS,QRY,ANS,HINT,TIME}` | 3 / 3 / 3 / 3.39 / 196.6 / 194.6 / 82.7 / 148.8 | 1815 | `kpir-kvs-s@256,d3` | `answer`, step `table2` | measured |
+| `T2-S-PART-{WORK,Q,A,CELLS,QRY,ANS,HINT,TIME}` | 1 / 3 / 3 / 1.13 / 113.1 / 112.8 / 143.8 / 50.4 | 1816-1817 | `ibff-s@256,d3` | `answer`, step `table2` | measured |
+| `T2-S-LANE-{WORK,Q,A,CELLS,QRY,ANS,HINT,TIME}` | 1 / 1 / 1 / 1.01 / 61.1 / 62.0 / 79.1 / 44.4 | 1818-1819 | `lanepir-s@256` | `answer`, step `table2` | measured |
+| `T2-F-GEN-{WORK,Q,A,CELLS,QRY,ANS,HINT,TIME}` | 3 / 3 / 3 / 3.39 / 13566 / 2.82 / 1.47 / 223.4 | 1822-1823 | `kpir-kvs-f@256,d3` | `answer`, step `table2` | measured |
+| `T2-F-PART-{WORK,Q,A,CELLS,QRY,ANS,HINT,TIME}` | 1 / 3 / 3 / 1.13 / 4522 / 2.82 / 4.42 / 71.1 | 1824-1825 | `ibff-f@256,d3` | `answer`, step `table2` | measured |
+| `T2-F-HOM-{WORK,Q,A,CELLS,QRY,ANS,HINT,TIME}` | 1 / 3 / 1 / 1.13 / 4522 / 0.94 / 4.42 / 71.1 | 1826-1827 | `ibff-hom-f@256,d3` | `answer`, step `table2` (time = answer_partial x d + aggregate, N10) | measured |
+| `T2-F-CHL-{WORK,Q,A,CELLS,QRY,ANS,HINT,TIME}` | 1 / 1 / 1 / 1.13 / 4522 / 0.94 / 1.47 / 74.1 | 1828-1829 | `chalamet-layout-f@256` | `answer`, step `table2` | measured |
+| `T2-F-LANE-{WORK,Q,A,CELLS,QRY,ANS,HINT,TIME}` | 1 / 1 / 1 / 1.01 / 1010 / 3.76 / 5.89 / 65.3 | 1830-1831 | `lanepir-f@256` | `answer`, step `table2` | measured |
+| `T2-F-HOM-AGG` | none (new) | 1836-1837, 1860 | `ibff-hom-f@256,d3` | `answer`: `agg_mean_ns` (the 2w additions alone) | measured |
+| `T2-F-HOM-VS-PART` | equal to the Sigma_part time (dagger) | 1827, 1836-1837 | `ibff-hom-f@256,d3`, `ibff-f@256,d3` | `answer_mean_ns(hom) / answer_mean_ns(part)` | derived |
 <!-- END ids:T2 -->
 
 ### Group T3: Table III (`tab:sota`)
@@ -262,13 +263,13 @@ a variant measured in both tables.
 <!-- BEGIN ids:T3 -->
 | ID | Current | main.tex | Variants | Bench and column or derivation | Status |
 |---|---|---|---|---|---|
-| `T3-KPI-S-{QRY,ANS,HINT,MAP,E,T256,T1K}` | 61.3 / 72.4 / 92.3 / 311 / 1.180 / 49.9 / 253.9 | 1768 | `kpir-index-s@256`, `@1024` | `answer`, step `table3` | measured |
-| `T3-RISE-S-{QRY,ANS,HINT,MAP,E,T256,T1K}` | 127.1 / 124.1 / 158.2 / 0 / 1.049 / 46.0 / 175.7 | 1769 | `risepir-s@256`, `@1024` | `answer`, step `table3` | measured |
-| `T3-LANE-S-{QRY,ANS,HINT,MAP,E,T256,T1K}` | 61.1 / 62.0 / 79.1 / 0 / 1.009 / 42.9 / 165.0 | 1770-1771 | `lanepir-s@256`, `@1024` | `answer`, step `table3` | measured |
-| `T3-CHAL-F-{QRY,ANS,HINT,MAP,E,T256,T1K}` | 4522 / 0.92 / 1.44 / 0 / 1.130 / 70.1 / 282.5 | 1774-1775 | `chalamet-f@256`, `@1024` (native, f = 32) | `answer`, step `table3`; external twin under `baselines/chalamet` | measured |
-| `T3-RISE-F-{QRY,ANS,HINT,MAP,E,T256,T1K}` | 4194 / 3.77 / 5.91 / 0 / 1.049 / 62.3 / 247.5 | 1776 | `risepir-f@256`, `@1024` | `answer`, step `table3` | measured |
-| `T3-LANE-F-{QRY,ANS,HINT,MAP,E,T256,T1K}` | 1010 / 3.76 / 5.89 / 0 / 1.010 / 57.8 / 230.7 | 1777-1778 | `lanepir-f@256`, `@1024` | `answer`, step `table3` | measured |
-| `T3-SESSION-VAR` | none (new) | 1649-1651, 1804-1805 | all T2 and T3 pairs | worst relative difference of a recipe in both tables | derived |
+| `T3-KPI-S-{QRY,ANS,HINT,MAP,E,T256,T1K}` | 61.3 / 72.4 / 92.3 / 311 / 1.180 / 49.9 / 253.9 | 1913 | `kpir-index-s@256`, `@1024` | `answer`, step `table3` | measured |
+| `T3-RISE-S-{QRY,ANS,HINT,MAP,E,T256,T1K}` | 127.1 / 124.1 / 158.2 / 0 / 1.049 / 46.0 / 175.7 | 1914 | `risepir-s@256`, `@1024` | `answer`, step `table3` | measured |
+| `T3-LANE-S-{QRY,ANS,HINT,MAP,E,T256,T1K}` | 61.1 / 62.0 / 79.1 / 0 / 1.009 / 42.9 / 165.0 | 1915-1916 | `lanepir-s@256`, `@1024` | `answer`, step `table3` | measured |
+| `T3-CHAL-F-{QRY,ANS,HINT,MAP,E,T256,T1K}` | 4522 / 0.92 / 1.44 / 0 / 1.130 / 70.1 / 282.5 | 1919-1920 | `chalamet-f@256`, `@1024` (native, f = 32) | `answer`, step `table3`; external twin under `baselines/chalamet` | measured |
+| `T3-RISE-F-{QRY,ANS,HINT,MAP,E,T256,T1K}` | 4194 / 3.77 / 5.91 / 0 / 1.049 / 62.3 / 247.5 | 1921 | `risepir-f@256`, `@1024` | `answer`, step `table3` | measured |
+| `T3-LANE-F-{QRY,ANS,HINT,MAP,E,T256,T1K}` | 1010 / 3.76 / 5.89 / 0 / 1.010 / 57.8 / 230.7 | 1922-1923 | `lanepir-f@256`, `@1024` | `answer`, step `table3` | measured |
+| `T3-SESSION-VAR` | none (new) | 1794-1796, 1949-1950 | all T2 and T3 pairs | worst relative difference of a recipe in both tables | derived |
 <!-- END ids:T3 -->
 
 ### Group P-STEPS: prose of Sec. VII-B
@@ -280,26 +281,26 @@ settings that were measured (the cut table of the plan may drop some).
 <!-- BEGIN ids:P-STEPS -->
 | ID | Current | main.tex | Variants | Bench and column or derivation | Status |
 |---|---|---|---|---|---|
-| `GEN-OVER-PART` | 2.94–4.11 | 1706 | `kpir-kvs-{s,f}@{256,1024},d{3,4}` over `ibff-*` | min and max of the time ratio over the settings measured | derived |
-| `WITHIN5` | yes | 1707 | same | ratio / d within 5 percent in every setting measured | derived |
-| `QSHRINK-S` | 1.74 | 1708 | `kpir-kvs-s@256,d3`, `ibff-s@256,d3` | `query_bytes` ratio | derived |
-| `QSHRINK-F` | 3 | 1708 | `kpir-kvs-f@256,d3`, `ibff-f@256,d3` | `query_bytes` ratio | derived |
-| `HINT-S` | 143.8 | 1710 | `ibff-s@256,d3` | `hint_bytes` / 1e6 | measured |
-| `HINT-F` | 4.42 | 1710 | `ibff-f@256,d3` | `hint_bytes` / 1e6 | measured |
-| `HOM-ANS` | 0.94 against 2.82 | 1714 | `ibff-hom-f@256,d3`, `ibff-f@256,d3` | `answer_bytes` / 1e3 | measured |
-| `CHL-VS-PART` | 74.1, within 5 percent | 1716-1717 | `chalamet-layout-f@256`, `ibff-f@256,d3` | time, and its ratio to the Sigma_part time | derived |
-| `CHL-HINT` | 1.47 | 1719 | `chalamet-layout-f@256` | `hint_bytes` / 1e6 | measured |
-| `LANE-S-TIME` | 70 | 1726 | `lanepir-s@256`, `kpir-kvs-s@256,d3` | `1 - t_lane / t_gen`, percent | derived |
-| `LANE-S-COMM` | a third | 1726 | same | `query_bytes` and `answer_bytes` ratios | derived |
-| `LANE-F-QRY` | 4.5 | 1727 | `lanepir-f@256`, `ibff-f@256,d3` | `query_bytes` ratio | derived |
-| `LANE-F-QRY-SPLIT` | 4, 1.12 | 1729 | same | `lanes`, expansion ratio | derived |
-| `LANE-F-ANS-HINT` | four times | 1730 | `lanepir-f@256`, `chalamet-layout-f@256` | `answer_bytes` and `hint_bytes` ratios | derived |
-| `LANE-F-FASTER` | 1.01, 1.13 | 1731-1732 | `lanepir-f@256`, `ibff-f@256,d3` | `cells_touched` / 1e6 | measured |
-| `1K-LANE-S-TIME` | 172.1 | 1734 | `lanepir-s@1024` | `answer_mean_ns` / 1e6 | measured |
-| `1K-KVS-S-TIME` | 583.4 | 1735 | `kpir-kvs-s@1024,d3` | `answer_mean_ns` / 1e6 | measured |
-| `1K-PART-S-TIME` | 194.1 | 1735 | `ibff-s@1024,d3` | `answer_mean_ns` / 1e6 | measured |
-| `1K-COMM` | 3.2 | 1735-1736 | `lanepir-s@1024`, `kpir-kvs-s@1024,d3` | `(query + answer)` bytes ratio | derived |
-| `BFF-NO-SIMPLE` | almost none of its keys | 1737-1739 | see `APPB-COUNT` | share of keys with three probes in one lane | derived |
+| `GEN-OVER-PART` | 2.94–4.11 | 293, 1851 | `kpir-kvs-{s,f}@{256,1024},d{3,4}` over `ibff-*` | min and max of the time ratio over the settings measured | derived |
+| `WITHIN5` | yes | 293, 1852 | same | ratio / d within 5 percent in every setting measured | derived |
+| `QSHRINK-S` | 1.74 | 1853 | `kpir-kvs-s@256,d3`, `ibff-s@256,d3` | `query_bytes` ratio | derived |
+| `QSHRINK-F` | 3 | 1853 | `kpir-kvs-f@256,d3`, `ibff-f@256,d3` | `query_bytes` ratio | derived |
+| `HINT-S` | 143.8 | 1855 | `ibff-s@256,d3` | `hint_bytes` / 1e6 | measured |
+| `HINT-F` | 4.42 | 1855 | `ibff-f@256,d3` | `hint_bytes` / 1e6 | measured |
+| `HOM-ANS` | 0.94 against 2.82 | 1859 | `ibff-hom-f@256,d3`, `ibff-f@256,d3` | `answer_bytes` / 1e3 | measured |
+| `CHL-VS-PART` | 74.1, within 5 percent | 1861-1862 | `chalamet-layout-f@256`, `ibff-f@256,d3` | time, and its ratio to the Sigma_part time | derived |
+| `CHL-HINT` | 1.47 | 1841, 1864 | `chalamet-layout-f@256` | `hint_bytes` / 1e6 | measured |
+| `LANE-S-TIME` | 70 | 1871 | `lanepir-s@256`, `kpir-kvs-s@256,d3` | `1 - t_lane / t_gen`, percent | derived |
+| `LANE-S-COMM` | a third | 1871 | same | `query_bytes` and `answer_bytes` ratios | derived |
+| `LANE-F-QRY` | 4.5 | 296, 1872 | `lanepir-f@256`, `ibff-f@256,d3` | `query_bytes` ratio | derived |
+| `LANE-F-QRY-SPLIT` | 4, 1.12 | 1873-1874 | same | `lanes`, expansion ratio | derived |
+| `LANE-F-ANS-HINT` | four times | 297, 1875 | `lanepir-f@256`, `chalamet-layout-f@256` | `answer_bytes` and `hint_bytes` ratios | derived |
+| `LANE-F-FASTER` | 1.01, 1.13 | 1876-1877 | `lanepir-f@256`, `ibff-f@256,d3` | `cells_touched` / 1e6 | measured |
+| `1K-LANE-S-TIME` | 172.1 | 1879 | `lanepir-s@1024` | `answer_mean_ns` / 1e6 | measured |
+| `1K-KVS-S-TIME` | 583.4 | 1880 | `kpir-kvs-s@1024,d3` | `answer_mean_ns` / 1e6 | measured |
+| `1K-PART-S-TIME` | 194.1 | 1880 | `ibff-s@1024,d3` | `answer_mean_ns` / 1e6 | measured |
+| `1K-COMM` | 3.2 | 1880-1881 | `lanepir-s@1024`, `kpir-kvs-s@1024,d3` | `(query + answer)` bytes ratio | derived |
+| `BFF-NO-SIMPLE` | almost none of its keys | 1882-1884, 2306 | see `APPB-COUNT` | share of keys with three probes in one lane | derived |
 <!-- END ids:P-STEPS -->
 
 ### Group P-SOTA: prose of Sec. VII-C
@@ -310,21 +311,21 @@ that mentions it), and from the `@1024` answer rows for the hint and `e` claims.
 <!-- BEGIN ids:P-SOTA -->
 | ID | Current | main.tex | Variants | Bench and column or derivation | Status |
 |---|---|---|---|---|---|
-| `S-TIME-256` | 14 | 1784, 1130 | `lanepir-s@256`, `kpir-index-s@256` | `1 - t_lane / t_kpi`, percent | derived |
-| `S-TIME-1K` | 35 | 1784-1785, 1130 | `@1024` | same | derived |
-| `S-HINT-256` | 14 | 1785 | `@256` | `1 - hint_lane / hint_kpi`, percent | derived |
-| `S-HINT-1K` | 32 | 1785 | `@1024` | same | derived |
-| `E-KPI` | 1.180 / 1.381 against 1.009 / 1.008 | 1786-1787, 599, 2185 | `kpir-index-s`, `lanepir-s`, both sizes | `expansion` | measured |
-| `W-KPI` | 918 against 1032 | 1788 | `lanepir-s@1024`, `kpir-index-s@1024` | `w` | measured |
-| `MAP-KPI` | 311 | 1790, 1768, 2183 | `kpir-index-s@256` | `map_bytes` / 1e3 | measured |
-| `RISE-COMM` | half | 1795 | `lanepir-s@256`, `risepir-s@256` | `(query + answer)` ratio | derived |
-| `RISE-HINT` | half | 1795 | same | `hint_bytes` ratio | derived |
-| `RISE-TIME` | 6–7 | 1797 | same, `@256` and `@1024` | `1 - t_lane / t_rise`, percent, range | derived |
-| `F-CHAL-TIME` | 18 | 1800, 1130 | `lanepir-f`, `chalamet-f` (or authors' code) | `1 - t_lane / t_chal`, percent, both sizes | derived |
-| `F-CHAL-QRY` | 4.5 | 1801 | same | `query_bytes` ratio | derived |
-| `F-LANE-ANSHINT` | about four times | 1802 | same | answer and hint ratios, `lanes` | derived |
-| `F-RISE-QRY` | 4.2 | 1807-1808 | `risepir-f@256`, `lanepir-f@256` | `query_bytes` ratio | derived |
-| `F-RISE-ANSHINT` | about the same | 1807 | same | answer and hint ratios | derived |
+| `S-TIME-256` | 14 | 294, 1275, 1929 | `lanepir-s@256`, `kpir-index-s@256` | `1 - t_lane / t_kpi`, percent | derived |
+| `S-TIME-1K` | 35 | 294, 1275, 1929 | `@1024` | same | derived |
+| `S-HINT-256` | 14 | 1930 | `@256` | `1 - hint_lane / hint_kpi`, percent | derived |
+| `S-HINT-1K` | 32 | 1930 | `@1024` | same | derived |
+| `E-KPI` | 1.180 / 1.381 against 1.009 / 1.008 | 1913, 1916, 1931-1932, 2330 | `kpir-index-s`, `lanepir-s`, both sizes | `expansion` | measured |
+| `W-KPI` | 918 against 1032 | 1933 | `lanepir-s@1024`, `kpir-index-s@1024` | `w` | measured |
+| `MAP-KPI` | 311 | 1913, 1935, 2328 | `kpir-index-s@256` | `map_bytes` / 1e3 | measured |
+| `RISE-COMM` | half | 1940 | `lanepir-s@256`, `risepir-s@256` | `(query + answer)` ratio | derived |
+| `RISE-HINT` | half | 1940 | same | `hint_bytes` ratio | derived |
+| `RISE-TIME` | 6–7 | 1942 | same, `@256` and `@1024` | `1 - t_lane / t_rise`, percent, range | derived |
+| `F-CHAL-TIME` | 18 | 1275, 1945 | `lanepir-f`, `chalamet-f` (or authors' code) | `1 - t_lane / t_chal`, percent, both sizes | derived |
+| `F-CHAL-QRY` | 4.5 | 296, 1946 | same | `query_bytes` ratio | derived |
+| `F-LANE-ANSHINT` | about four times | 297, 1947 | same | answer and hint ratios, `lanes` | derived |
+| `F-RISE-QRY` | 4.2 | 1952-1953 | `risepir-f@256`, `lanepir-f@256` | `query_bytes` ratio | derived |
+| `F-RISE-ANSHINT` | about the same | 1952 | same | answer and hint ratios | derived |
 <!-- END ids:P-SOTA -->
 
 ### Group EXP: expansion (Fig. expansion, Table I, App. B and C)
@@ -342,34 +343,37 @@ five-seed means differ by up to about 0.01 between streams). A failure fails
 <!-- BEGIN ids:EXP -->
 | ID | Current | main.tex | Variants | Bench and column or derivation | Status |
 |---|---|---|---|---|---|
-| `EXP-ANY-L1-{MEAN,MIN,MAX}` | 1.036543 / 1.025612 / 1.046405 | 1825, 1830, 1843-1849 | `any-lane`, L = 1 | `expand`: `expansion` over 5 seeds | measured |
-| `EXP-ANY-L2-{MEAN,MIN,MAX}` | 1.017116 / 1.014976 / 1.021508 | 1825, 1830 | `any-lane`, L = 2 | same | measured |
-| `EXP-ANY-L4-{MEAN,MIN,MAX}` | 1.012792 / 1.007820 / 1.018416 | 1825, 1830 | `any-lane`, L = 4 | same | measured |
-| `EXP-ANY-L8-{MEAN,MIN,MAX}` | 1.010474 / 1.008928 / 1.012792 | 1825, 1830 | `any-lane`, L = 8 | same | measured |
-| `EXP-ANY-L16-{MEAN,MIN,MAX}` | 1.009475 / 1.006592 / 1.012288 | 1825, 1830 | `any-lane`, L = 16 | same | measured |
-| `EXP-ANY-L33-{MEAN,MIN,MAX}` | 1.009087 / 1.008018 / 1.010394 | 1825, 1830 | `any-lane`, L = 33 | same | measured |
-| `EXP-ANY-L66-{MEAN,MIN,MAX}` | 1.008876 / 1.008216 / 1.009404 | 1825, 1830 | `any-lane`, L = 66 | same | measured |
-| `EXP-ANY-L128-{MEAN,MIN,MAX}` | 1.009357 / 1.008512 / 1.009792 | 1825, 1830 | `any-lane`, L = 128 | same | measured |
-| `EXP-HASH-L1-{MEAN,MIN,MAX}` | 1.036543 / 1.025612 / 1.046405 | 1825, 1830 | `hash-lane`, L = 1 | same | measured |
-| `EXP-HASH-L2-{MEAN,MIN,MAX}` | 1.029776 / 1.023226 / 1.036468 | 1825, 1830 | `hash-lane`, L = 2 | same | measured |
-| `EXP-HASH-L4-{MEAN,MIN,MAX}` | 1.036686 / 1.025488 / 1.056056 | 1825, 1830 | `hash-lane`, L = 4 | same | measured |
-| `EXP-HASH-L8-{MEAN,MIN,MAX}` | 1.032446 / 1.028544 / 1.037432 | 1825, 1830 | `hash-lane`, L = 8 | same | measured |
-| `EXP-HASH-L16-{MEAN,MIN,MAX}` | 1.035322 / 1.028704 / 1.041520 | 1825, 1830 | `hash-lane`, L = 16 | same | measured |
-| `EXP-HASH-L33-{MEAN,MIN,MAX}` | 1.038543 / 1.034418 / 1.051281 | 1825, 1830 | `hash-lane`, L = 33 | same | measured |
-| `EXP-HASH-L66-{MEAN,MIN,MAX}` | 1.042589 / 1.032240 / 1.053030 | 1825, 1830 | `hash-lane`, L = 66 | same | measured |
-| `EXP-HASH-L128-{MEAN,MIN,MAX}` | 1.050445 / 1.043840 / 1.058688 | 1825, 1830 | `hash-lane`, L = 128 | same | measured |
-| `EXP-SINGLE-L1-{MEAN,MIN,MAX}` | 1.036543 / 1.025612 / 1.046405 | 1825, 1830 | `single`, L = 1 only (D70) | same | measured |
-| `ONE-RIBBON` | 1.037 | 1840, 1446, 1855 | `any-lane`, L = 1 | `e_mean` at L = 1 | derived |
-| `ANY-RANGE` | 1.009–1.013 | 1857-1858, 1599, 584, 600, 1441, 1447, 1553, 1569 | `any-lane` | range of `e_mean` for L >= 4 | derived |
-| `HASH-RANGE` | 1.03–1.05 | 1859, 1447, 2200 | `hash-lane` | range of `e_mean`, two decimals | derived |
-| `HASH-128` | 1.05 | 1859 | `hash-lane`, L = 128 | `e_mean`, two decimals | derived |
-| `HASH-ANALYTIC` | 1.02–1.04 | 2196-2199 | formula, L = 66 to 128 | `1 + sqrt(2 L ln L / m)` | analytic |
-| `BFF-E-RANGE` | 1.125–1.156 | 569, 594, 598, 861 | `kpir-kvs-*`, `ibff-*` | range of `expansion` over the settings measured (Table I) | derived |
-| `BFF-E-LINE` | 1.13 | 1832-1834, 1568, 1624 | `kpir-kvs-*@256,d3` | `expansion`, two decimals | measured |
-| `ANYLANE-FULL` | over 99 percent | 2216 | `any-lane` | mean fill of the closed lanes, `(m / rho - last_lane_fill) / (lanes_used - 1)` | derived |
-| `PLA-E-RANGE` | 1.18–1.38 | 599, 2185 | `kpir-index-s` | range of `expansion`, two decimals | derived |
-| `KPIR-HASH-E` | 1.142 to 1.873 | 564, 593 | literature (Hao et al.) | quoted; no pipeline value | literature |
-| `MPHF-BITS` | 1.44 bits; 1.56 to 1.8; 0.2 MB | 577-579, 595 | literature (N5) | quoted; no pipeline value | literature |
+| `EXP-ANY-L1-{MEAN,MIN,MAX}` | 1.036543 / 1.025612 / 1.046405 | 1970, 1975, 1988-1993 | `any-lane`, L = 1 | `expand`: `expansion` over 5 seeds | measured |
+| `EXP-ANY-L2-{MEAN,MIN,MAX}` | 1.017116 / 1.014976 / 1.021508 | 1970, 1975 | `any-lane`, L = 2 | same | measured |
+| `EXP-ANY-L4-{MEAN,MIN,MAX}` | 1.012792 / 1.007820 / 1.018416 | 1970, 1975 | `any-lane`, L = 4 | same | measured |
+| `EXP-ANY-L8-{MEAN,MIN,MAX}` | 1.010474 / 1.008928 / 1.012792 | 1970, 1975 | `any-lane`, L = 8 | same | measured |
+| `EXP-ANY-L16-{MEAN,MIN,MAX}` | 1.009475 / 1.006592 / 1.012288 | 1970, 1975 | `any-lane`, L = 16 | same | measured |
+| `EXP-ANY-L33-{MEAN,MIN,MAX}` | 1.009087 / 1.008018 / 1.010394 | 1970, 1975 | `any-lane`, L = 33 | same | measured |
+| `EXP-ANY-L66-{MEAN,MIN,MAX}` | 1.008876 / 1.008216 / 1.009404 | 1970, 1975 | `any-lane`, L = 66 | same | measured |
+| `EXP-ANY-L128-{MEAN,MIN,MAX}` | 1.009357 / 1.008512 / 1.009792 | 1970, 1975 | `any-lane`, L = 128 | same | measured |
+| `EXP-HASH-L1-{MEAN,MIN,MAX}` | 1.036543 / 1.025612 / 1.046405 | 1970, 1975 | `hash-lane`, L = 1 | same | measured |
+| `EXP-HASH-L2-{MEAN,MIN,MAX}` | 1.029776 / 1.023226 / 1.036468 | 1970, 1975 | `hash-lane`, L = 2 | same | measured |
+| `EXP-HASH-L4-{MEAN,MIN,MAX}` | 1.036686 / 1.025488 / 1.056056 | 1970, 1975 | `hash-lane`, L = 4 | same | measured |
+| `EXP-HASH-L8-{MEAN,MIN,MAX}` | 1.032446 / 1.028544 / 1.037432 | 1970, 1975 | `hash-lane`, L = 8 | same | measured |
+| `EXP-HASH-L16-{MEAN,MIN,MAX}` | 1.035322 / 1.028704 / 1.041520 | 1970, 1975 | `hash-lane`, L = 16 | same | measured |
+| `EXP-HASH-L33-{MEAN,MIN,MAX}` | 1.038543 / 1.034418 / 1.051281 | 1970, 1975 | `hash-lane`, L = 33 | same | measured |
+| `EXP-HASH-L66-{MEAN,MIN,MAX}` | 1.042589 / 1.032240 / 1.053030 | 1970, 1975 | `hash-lane`, L = 66 | same | measured |
+| `EXP-HASH-L128-{MEAN,MIN,MAX}` | 1.050445 / 1.043840 / 1.058688 | 1970, 1975 | `hash-lane`, L = 128 | same | measured |
+| `EXP-SINGLE-L1-{MEAN,MIN,MAX}` | 1.036543 / 1.025612 / 1.046405 | 1970, 1975 | `single`, L = 1 only (D70) | same | measured |
+| `ONE-RIBBON` | 1.037 | 1591, 1985, 2000 | `any-lane`, L = 1 | `e_mean` at L = 1 | derived |
+| `ANY-RANGE` | 1.009–1.013 | 288, 729, 745, 1586, 1592, 1698, 1714, 1744, 1991, 2002-2003, 2345 | `any-lane` | range of `e_mean` for L >= 4 | derived |
+| `HASH-RANGE` | 1.03–1.05 | 1592, 1992, 2004, 2345 | `hash-lane` | range of `e_mean`, two decimals | derived |
+| `HASH-128` | 1.05 | 2004 | `hash-lane`, L = 128 | `e_mean`, two decimals | derived |
+| `HASH-ANALYTIC` | 1.02–1.04 | 2344 | formula, L = 66 to 128 | `1 + sqrt(2 L ln L / m)` | analytic |
+| `BFF-E-RANGE` | 1.125–1.156 | 192, 714, 739, 743, 1006 | `kpir-kvs-*`, `ibff-*` | range of `expansion` over the settings measured (Table I) | derived |
+| `BFF-E-LINE` | 1.13 | 259, 1713, 1769, 1977-1979, 2001 | `kpir-kvs-*@256,d3` | `expansion`, two decimals | measured |
+| `ANYLANE-FULL` | over 99 percent | 2361 | `any-lane` | mean fill of the closed lanes, `(m / rho - last_lane_fill) / (lanes_used - 1)` | derived |
+| `PLA-E-RANGE` | 1.18–1.38 | 744, 2330 | `kpir-index-s` | range of `expansion`, two decimals | derived |
+| `BFF-3E` | 3.4 | 718 | `kpir-kvs-s@256,d3` | `3 x expansion`, one decimal | derived |
+| `RISE-E-APPROX` | 1.05 | 742 | `risepir-s@256`, `risepir-f@256` | `expansion`, two decimals | derived |
+| `KPIR-HASH-E` | 1.142 to 1.873 | 709, 738 | literature (Hao et al.) | quoted; no pipeline value | literature |
+| `MPHF-BITS` | 1.44 bits; 1.56 to 1.8; 0.2 MB | 722-724, 740 | literature (N5) | quoted; no pipeline value | literature |
+| `BFF-SEGMENT` | 4.8 m^0.58 cells | 893 | literature (binary fuse filter) | quoted; no pipeline value | literature |
 <!-- END ids:EXP -->
 
 ### Group APPB: Appendix B count
@@ -381,8 +385,9 @@ array is laid out row-major (lane of cell `i` is `i mod L`) at L = 69,
 <!-- BEGIN ids:APPB -->
 | ID | Current | main.tex | Variants | Bench and column or derivation | Status |
 |---|---|---|---|---|---|
-| `APPB-COUNT` | 178–219 | 2158-2160, 1737-1739 | BFF, m = 10^6, L = 69, seeds 1 to 3 | `appb`: `count` over the seeds | measured |
-| `APPB-LANES` | 69 | 2158 | BFF, m = 10^6 | `appb`: `lanes` | measured |
+| `APPB-COUNT` | 178–219 | 2303-2305, 1882-1884 | BFF, m = 10^6, L = 69, seeds 1 to 3 | `appb`: `count` over the seeds | measured |
+| `APPB-LANES` | 69 | 2303 | BFF, m = 10^6 | `appb`: `lanes` | measured |
+| `APPB-EXPECT` | 210 | 2304 | BFF, m = 10^6, L = 69 | `appb`: `expected_same_lane` (= m / L^(d-1)) | analytic |
 <!-- END ids:APPB -->
 
 ### Group SETUP: setup times (Sec. VII-D)
@@ -397,11 +402,11 @@ trials. A setup run with other than three reference trials fails `--verify`.
 <!-- BEGIN ids:SETUP -->
 | ID | Current | main.tex | Variants | Bench and column or derivation | Status |
 |---|---|---|---|---|---|
-| `SETUP-RANGE` | 119–449 | 1867-1868 | `lanepir-{s,f}@{256,1024}` | min and max over the four variants of the mean `total_s` | derived |
+| `SETUP-RANGE` | 119–449 | 2012-2013 | `lanepir-{s,f}@{256,1024}` | min and max over the four variants of the mean `total_s` | derived |
 | `SETUP-{S,F}-{256,1K}-{FIT,PLACE,SOLVE,HINT,TOTAL}` | none (new) | none (new) | `lanepir-{s,f}@{256,1024}` | `setup`: `fit_s`, `place_s`, `solve_s`, `hint_s`, `total_s` (mean of 3 trials) | measured |
-| `SETUP-HINT-SHARE` | half of it or more | 1869-1870 | same | `hint_s / total_s`, range | derived |
-| `SETUP-SOLVE-OVER-HINT` | 0.16–0.36 | 1871 | same | `solve_s / hint_s`, range | derived |
-| `SETUP-PLACE-SHARE` | up to a third (LanePIR-F at 256 B) | 1872-1873 | same | `(fit_s + place_s) / total_s`, range (D70) | derived |
+| `SETUP-HINT-SHARE` | half of it or more | 2014-2015 | same | `hint_s / total_s`, range | derived |
+| `SETUP-SOLVE-OVER-HINT` | 0.16–0.36 | 2016 | same | `solve_s / hint_s`, range | derived |
+| `SETUP-PLACE-SHARE` | up to a third (LanePIR-F at 256 B) | 2017-2018 | same | `(fit_s + place_s) / total_s`, range (D70) | derived |
 | `SETUP-DET` | none (new) | none (new) | same | `db_digest` and `hint_digest` equal across the trials | measured |
 <!-- END ids:SETUP -->
 
@@ -421,8 +426,12 @@ carry none).
 
 ## 4. Numbers in the paper that no ID covers
 
-Checked against the read of `main.tex` (S4 prep): lines 151-155 (introduction, no
-numbers yet), 1130 (duplicates `P-SOTA`), 1441, 1446-1447, 1553, 1568-1569
-(duplicate `EXP`), 748 (a property of the BFF construction from the literature,
-no pipeline value), 861 (`BFF-E-RANGE`) and the constants quoted in the
-related-work prose (578-579). To audit any of them, add an ID to `SPECS`.
+Checked against the 2438-line read of `main.tex` of 2026-10-11 (sha256
+`d0af804de90cd4c6509c740d014b45e895946da609d86a5c76c6bf0fde64246f`): the
+introduction (151-299), the cost analyses and instantiations (684-1020, 1180-1262,
+1585-1594, 1690-1731), Evaluation (1734-2018) and Appendices B to D (2276-2378).
+Numbers still without an ID are parameters or bounds that the pipeline does not
+produce: the arity `d = 3` of the BFF and `d = 4` of RisePIR (lines 1768, 1895),
+the 128-bit core-SVP target and the 31 GiB machine (1754, 1763), and the
+analytic forms `1/L^2` and `1/L^(d-1)` (249, 2302). To audit any of them, add an
+ID to `SPECS`.
