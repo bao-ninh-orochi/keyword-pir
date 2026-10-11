@@ -168,6 +168,12 @@ pub trait AdditivePir: IndexPir {
             .delta)
     }
 
+    /// The labelled sub-Gaussian form next to [`AdditivePir::plan_sum`], before setup, from the same shapes; the
+    /// planned twin of [`AdditivePir::log2_correctness_sum_alt`]. `None` when the PIR has no second form.
+    fn plan_sum_alt(&self, _shapes: &[DbShape]) -> Result<Option<(&'static str, Log2Prob)>> {
+        Ok(None)
+    }
+
     /// `Pi.Answer` without the final modulus switch.
     fn answer_partial(
         &self,

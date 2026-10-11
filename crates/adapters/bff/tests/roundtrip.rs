@@ -402,3 +402,25 @@ fn reseed_is_reached() {
         );
     }
 }
+
+#[test]
+fn a_public_with_another_fingerprint_width_decodes_and_checks_to_none() {
+    let a = Bff::new(3, 32).unwrap();
+    let enc = a
+        .encode(
+            &kv(500, 8),
+            &codec(32, 8),
+            &mut BuildCtx::new(Seed::from_u64(4)),
+        )
+        .unwrap();
+    let key = 7u64.to_le_bytes();
+    assert!(lookup(&a, &enc.public, &enc.db, &key).is_some());
+    // f = 31 keeps the cell width (96 bits over 9-bit cells), so only the f check can refuse it.
+    let other = codec(31, 8);
+    assert_eq!(other.width(), enc.public.codec.width());
+    let mut bad = enc.public.clone();
+    bad.codec = other;
+    assert_eq!(lookup(&a, &bad, &enc.db, &key), None);
+    let merged = vec![0u16; bad.codec.width() as usize];
+    assert_eq!(a.check(&bad, &key, &merged), None);
+}

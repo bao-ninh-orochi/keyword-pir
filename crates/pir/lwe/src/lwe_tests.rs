@@ -308,6 +308,12 @@ fn aggregate_and_recover_sum_with_unequal_row_counts() {
         );
         let alt = pir.log2_correctness_sum_alt(&pps).unwrap().unwrap();
         assert_eq!(alt.0, "subgaussian");
+        // R4: the planned alt form (from the shapes) is the built one (from the Publics).
+        assert_eq!(
+            pir.plan_sum_alt(&shapes).unwrap(),
+            Some(alt),
+            "plan_sum_alt_equals_the_built_alt, d = {d}"
+        );
     }
 }
 
@@ -617,7 +623,23 @@ fn flavors_defaults_info_and_alignment() {
     assert!(!fi.caps.contains(keyword_pir_core::Caps::SAME_SLOT_MERGE));
     assert!(si.caps.contains(keyword_pir_core::Caps::SAME_SLOT_MERGE));
     assert_eq!(fi.profile, Profile::Reference);
-    assert!(fi.security.is_none());
+    // D82(7): a claim only for the default parameters, which LanePIR's docs record an estimate for.
+    for info in [&fi, &si] {
+        let claim = info
+            .security
+            .as_ref()
+            .expect("default parameters carry a claim");
+        assert_eq!(claim.bits, 128.0);
+        assert!(claim.assumption.contains("core-SVP"));
+    }
+    assert!(f.clone().with_lwe_dim(64).info().security.is_none());
+    assert!(
+        f.clone()
+            .with_centering(crate::Centering::Centered)
+            .info()
+            .security
+            .is_none()
+    );
     assert_eq!(f.alignment_hint(), AlignmentHint::OneRecordPerAnswer);
     assert_eq!(s.alignment_hint(), AlignmentHint::MayPack);
     let l1 = f.clone().with_shape(ShapePolicy::Lanes(1));

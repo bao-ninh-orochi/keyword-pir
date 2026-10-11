@@ -434,3 +434,16 @@ fn sum_decode_laws_on_random_bins() {
     // f = 8 and b_max slots: random cells are accepted at a rate near b_max / 256.
     assert!(hits > 0 && hits < 6000 / 4, "hits {hits}");
 }
+
+#[test]
+fn limits_are_checked_before_any_working_array_is_allocated() {
+    let a = HashBins::new(4.0, 16).unwrap();
+    let c = codec(16, 4, 9);
+    let mut ctx = BuildCtx::new(Seed::from_u64(1)).with_limits(keyword_pir_core::Limits {
+        max_buffer_words: 8,
+    });
+    let err = a.encode(&store(100, 4), &c, &mut ctx).err().unwrap();
+    assert_eq!(err.kind(), ErrorKind::TooLarge);
+    // The placement phase, which allocates `bins`, `fps`, `seen` and `loads`, never started.
+    assert!(ctx.phases().is_empty(), "{:?}", ctx.phases());
+}

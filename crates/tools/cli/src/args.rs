@@ -215,15 +215,21 @@ pub struct EstimateArgs {
     pub format: EstimateFormat,
 }
 
+/// The most pairs `run` and `trace` build (`--m`): 2^27. The commands build the whole composition in memory.
+pub const MAX_RUN_M: u64 = 1 << 27;
+
+/// The most present keys (and as many absent keys) `run` checks (`--keys`): 2^20.
+pub const MAX_RUN_KEYS: u32 = 1 << 20;
+
 /// `run`.
 #[derive(Args, Debug)]
 pub struct RunArgs {
     /// A recipe variant (`lanepir-s@256`; a base id means its default variant)
     pub variant: String,
-    /// The number of pairs (default: the recipe's own scale)
+    /// The number of pairs (default: the recipe's own scale; at most 2^27)
     #[arg(long, value_parser = parse_count)]
     pub m: Option<u64>,
-    /// Present keys and absent keys to check
+    /// Present keys and absent keys to check (1 to 2^20)
     #[arg(long, default_value_t = 16)]
     pub keys: u32,
     /// Run an INSECURE entry (MockPir)
@@ -251,7 +257,7 @@ pub struct TraceArgs {
     /// The key: text, or `0x` and hex digits
     #[arg(long)]
     pub key: String,
-    /// The number of pairs (default: the recipe's own scale)
+    /// The number of pairs (default: the recipe's own scale; at most 2^27)
     #[arg(long, value_parser = parse_count)]
     pub m: Option<u64>,
     /// Also show the server's view of the database

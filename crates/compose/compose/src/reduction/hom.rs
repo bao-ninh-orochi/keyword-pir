@@ -195,7 +195,7 @@ impl<P: AdditivePir, A: Adapter + Partite + Mergeable> KeywordPir for Homomorphi
             .collect::<Result<Vec<_>>>()?;
         let sum = SumInputs {
             delta_hom: self.pir.plan_sum(&shapes)?,
-            alt: None,
+            alt: self.pir.plan_sum_alt(&shapes)?,
         };
         let basis = ap.basis;
         let i = self.inputs(
