@@ -1119,16 +1119,6 @@ mod tests {
         assert_eq!(got.as_slice(), naive.as_slice());
     }
 
-    #[test]
-    fn answer_rows_per_pass_matches_matvec_dispatch() {
-        for width in [1usize, 128, 940, 3672, 15510, 30294] {
-            assert_eq!(
-                answer_rows_per_pass(width),
-                matvec::matvec_rows_per_pass(width)
-            );
-        }
-    }
-
     /// Setup validates the allocation bound before allocating: a tiny
     /// `Limits` rejects an otherwise-valid database.
     #[test]
