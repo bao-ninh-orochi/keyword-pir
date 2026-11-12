@@ -157,3 +157,19 @@ fn bad_keys_and_values_are_refused() {
     assert!(read_pins("[expect.\"x\"]\n").is_err());
     assert!(read_pins("[expect.\"256\"]\nrho = [1]\n").is_err());
 }
+
+/// F-TOOLB-30: a NaN pin is refused up front (it never equals itself), not as an "internal check failed".
+#[test]
+fn a_nan_pin_is_refused_with_its_name() {
+    use keyword_pir_recipe::{PinTable, PinValue};
+    let mut pins = PinTable::new();
+    pins.insert("expansion".into(), PinValue::Float(f64::NAN));
+    let text = "[recipe]\nid = \"x\"\n";
+    let e = keyword_pir_recipe::pins::write_pins(text, "256", &pins)
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("`expansion` is NaN"), "{e}");
+    assert!(!e.contains("internal check"), "{e}");
+    pins.insert("expansion".into(), PinValue::Float(f64::INFINITY));
+    assert!(keyword_pir_recipe::pins::write_pins(text, "256", &pins).is_ok());
+}

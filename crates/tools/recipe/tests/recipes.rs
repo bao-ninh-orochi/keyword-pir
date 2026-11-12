@@ -146,7 +146,8 @@ fn bare_base_id_means_the_default_variant() {
     );
 }
 
-/// `delta_target = -40` on exactly the 13 recipes of the AWS run (D119), none elsewhere; `kappa` is explicit.
+/// `delta_target = -40` on exactly the 13 recipes of the AWS run (D119), none elsewhere. (`kappa` is a required
+/// field, so parsing already makes it explicit; `the_aws_recipes_carry_their_per_variant_kappa` checks the values.)
 #[test]
 fn delta_target_on_the_aws_recipes_and_kappa_is_explicit() {
     for r in all_recipes() {
@@ -158,9 +159,6 @@ fn delta_target_on_the_aws_recipes_and_kappa_is_explicit() {
                 assert!(x.tags.iter().any(|t| t == "paper" || t == "f1"), "{v}");
             } else {
                 assert_eq!(x.checks.delta_target, DeltaTarget::None, "{v}");
-            }
-            if let Some(p) = &x.pir {
-                assert!((1..=16).contains(&p.kappa));
             }
         }
     }
@@ -511,6 +509,124 @@ fn schema_rejections() {
     bad(format!(
         "{base}[[variants.override]]\nwhen = {{ value_bytes = 1024 }}\nset = {{ \"pir.bogus\" = 8 }}\n"
     ));
+}
+
+/// F-TOOLB-22/-19: unknown keys are rejected in every table, the inline workload table included, and the
+/// untagged fields name themselves in their errors.
+#[test]
+fn unknown_keys_are_rejected_in_every_table_and_field_errors_name_the_field() {
+    let base = minimal("");
+    let err = |t: String| Recipe::parse(&t).unwrap_err().to_string();
+    for (from, to, what) in [
+        ("[recipe]\n", "[recipe]\nextra = 1\n", "recipe"),
+        ("[adapter]\n", "[adapter]\nextra = 1\n", "adapter"),
+        ("[store]\n", "[store]\nextra = 1\n", "store"),
+        ("[seeds]\n", "[seeds]\nextra = 1\n", "seeds"),
+        ("[profile]\n", "[profile]\nextra = 1\n", "profile"),
+        ("[checks]\n", "[checks]\nextra = 1\n", "checks"),
+        ("[variants]\n", "[variants]\nextra = 1\n", "variants"),
+    ] {
+        let e = err(base.replace(from, to));
+        assert!(e.contains("extra"), "[{what}]: {e}");
+    }
+    // the inline workload table
+    let w =
+        |inline: &str| base.replace("workload = \"synthetic\"", &format!("workload = {inline}"));
+    let e = err(w("{ file = \"x\", extra = 1 }"));
+    assert!(e.contains("store.workload") && e.contains("extra"), "{e}");
+    let e = err(w("{ file = \"x\", format = \"csv\" }"));
+    assert!(e.contains("format"), "{e}");
+    let e = err(w("{ extra = 1 }"));
+    assert!(e.contains("extra"), "{e}");
+    let e = err(w("{}"));
+    assert!(e.contains("needs `file`"), "{e}");
+    let e = err(w("{ file = 3 }"));
+    assert!(e.contains("store.workload.file must be a string"), "{e}");
+    let e = err(w("7"));
+    assert!(e.contains("store.workload") && e.contains("integer"), "{e}");
+    // the one accepted table form is still refused as a file workload
+    let e = err(w("{ file = \"x\" }"));
+    assert!(e.contains("not supported"), "{e}");
+    // wrong types of delta_target and n name the field and the type, not an untagged enum
+    for (text, field, found) in [
+        (
+            base.replace("delta_target = \"none\"", "delta_target = -40.0"),
+            "checks.delta_target",
+            "float",
+        ),
+        (
+            base.replace("delta_target = \"none\"", "delta_target = true"),
+            "checks.delta_target",
+            "boolean",
+        ),
+        (
+            base.replace("kappa = 9", "kappa = 9\nn = 1566.0"),
+            "pir.n",
+            "float",
+        ),
+        (
+            base.replace("kappa = 9", "kappa = 9\nn = [1]"),
+            "pir.n",
+            "array",
+        ),
+    ] {
+        let e = err(text);
+        assert!(e.contains(field) && e.contains(found), "{e}");
+        assert!(!e.contains("untagged"), "{e}");
+    }
+    let e = err(base.replace("kappa = 9", "kappa = 9\nn = -5"));
+    assert!(e.contains("pir.n must be in 1..=8192"), "{e}");
+    let e = err(base.replace("delta_target = \"none\"", "delta_target = -99999999999"));
+    assert!(e.contains("out of range"), "{e}");
+    // sweep tables
+    let sweep = |driver: &str, extra: &str| {
+        format!(
+            "schema = \"keyword-pir/recipe/v1\"\n[recipe]\nid = \"t-sweep\"\ntitle = \"T\"\nkind = \"sweep\"\ntables = []\npaper = \"none\"\ntags = []\n[store]\nm = 1000\nworkload = \"synthetic\"\n[seeds]\nmaster = \"label:t\"\n[checks]\ndelta_target = \"none\"\n[sweep]\ndriver = \"{driver}\"\n{extra}"
+        )
+    };
+    let ok = sweep(
+        "appb",
+        "lanes = [69]\nseeds = [1]\nlayout = \"row-major\"\ncount = \"probes_share_a_lane\"\n",
+    );
+    assert!(Recipe::parse(&ok).is_ok());
+    let e = err(format!("{ok}extra = 1\n"));
+    assert!(e.contains("extra"), "{e}");
+}
+
+/// F-TOOLB-30: a hex seed hashes the same in either case; an empty `when` or an undeclared axis is named.
+#[test]
+fn recipe_nits_seed_case_when_and_axis() {
+    let hex = "ab12".repeat(16);
+    let with_seed = |s: &str| minimal("").replace("label:keyword-pir/t-one", s);
+    let lower = Recipe::parse(&with_seed(&format!("0x{hex}"))).unwrap();
+    let upper = Recipe::parse(&with_seed(&format!("0x{}", hex.to_uppercase()))).unwrap();
+    let (l, u) = (
+        lower.resolve_default().unwrap(),
+        upper.resolve_default().unwrap(),
+    );
+    assert_eq!(l.seed, u.seed);
+    assert_eq!(l.hash(), u.hash());
+    assert_eq!(u.seed_source, format!("0x{hex}"));
+    // an empty `when` would match every variant
+    let base = minimal("");
+    let e = Recipe::parse(&format!(
+        "{base}[[variants.override]]\nwhen = {{}}\nset = {{ \"pir.kappa\" = 8 }}\n"
+    ))
+    .unwrap_err()
+    .to_string();
+    assert!(e.contains("empty table would match every variant"), "{e}");
+    // an axis the recipe does not declare is named as such, not as a bad value
+    let no_arity = base
+        .replace("arity = [3, 4]\n", "")
+        .replace("bff{{arity=${arity},f=64}}", "bff{f=64}")
+        .replace("bff{arity=${arity},f=64}", "bff{f=64}");
+    assert!(Recipe::parse(&no_arity).is_ok(), "{no_arity}");
+    let e = Recipe::parse(&format!(
+        "{no_arity}[[variants.override]]\nwhen = {{ arity = 4 }}\nset = {{ \"pir.kappa\" = 8 }}\n"
+    ))
+    .unwrap_err()
+    .to_string();
+    assert!(e.contains("`arity` is not an axis of this recipe"), "{e}");
 }
 
 /// F-TOOLB-16: the bench's default selection is the `paper` tag; the non-sweep recipes that carry it are exactly

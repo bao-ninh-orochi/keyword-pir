@@ -153,12 +153,20 @@ fn is_header(line: &str) -> bool {
 /// every other key must be unchanged, or the write is refused.
 ///
 /// # Errors
-/// [`RecipeError::Pins`] for a bad key, a duplicate block or a failed self-check;
+/// [`RecipeError::Pins`] for a bad key, a NaN pin, a duplicate block or a failed self-check;
 /// [`RecipeError::Toml`] when `text` or the result is not valid TOML.
 pub fn write_pins(text: &str, key: &str, pins: &PinTable) -> Result<String> {
     if !valid_pin_key(key) {
         return Err(RecipeError::Pins(format!(
             "`{key}` is not a pin key (<value_bytes> or <value_bytes>,d<arity>)"
+        )));
+    }
+    if let Some((name, _)) = pins
+        .iter()
+        .find(|(_, v)| matches!(v, PinValue::Float(x) if x.is_nan()))
+    {
+        return Err(RecipeError::Pins(format!(
+            "pin `{name}` is NaN: a NaN never equals itself, so it can be neither written nor checked"
         )));
     }
     let before = read_pins(text)?;

@@ -485,21 +485,28 @@ impl Sweep {
                 ));
             }
         };
+        sweep
+            .body()
+            .map_err(|e| schema_err(base, format!("[sweep] ({driver}): cannot serialize: {e}")))?;
         Ok(sweep)
     }
 
-    fn canonical(&self) -> String {
-        let body = match self {
+    fn body(&self) -> std::result::Result<String, toml::ser::Error> {
+        match self {
             Sweep::Expand(s) => toml::to_string(s),
             Sweep::Setup(s) => toml::to_string(s),
             Sweep::Appb(s) => toml::to_string(s),
             Sweep::Plan(s) => toml::to_string(s),
-        };
-        format!(
-            "sweep.driver = \"{}\"\n{}",
-            self.driver(),
-            body.unwrap_or_default()
-        )
+        }
+    }
+
+    fn canonical(&self) -> String {
+        // `from_table` serialized the body once, so the error arm is unreachable for a parsed sweep; a distinct
+        // text (not an empty body) keeps a failure from hashing like a different sweep.
+        let body = self
+            .body()
+            .unwrap_or_else(|e| format!("unserializable = {e:?}\n"));
+        format!("sweep.driver = \"{}\"\n{}", self.driver(), body)
     }
 }
 
@@ -539,15 +546,9 @@ struct RawMeta {
 struct RawPir {
     id: String,
     kappa: u32,
-    n: Option<RawN>,
+    /// A number or `"auto"`; read by hand so a wrong type names the field.
+    n: Option<toml::Value>,
     shape: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum RawN {
-    Num(u32),
-    Auto(String),
 }
 
 #[derive(Deserialize)]
@@ -560,14 +561,8 @@ struct RawAdapter {
 #[serde(deny_unknown_fields)]
 struct RawStore {
     m: u64,
-    workload: RawWorkload,
-}
-
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum RawWorkload {
-    Name(String),
-    File { file: String },
+    /// `"synthetic"`, or the refused `{ file = ".." }` table; read by hand so unknown keys are rejected.
+    workload: toml::Value,
 }
 
 #[derive(Deserialize)]
@@ -587,14 +582,8 @@ struct RawProfile {
 struct RawChecks {
     present: Option<u32>,
     absent: Option<u32>,
-    delta_target: RawDelta,
-}
-
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum RawDelta {
-    Int(i32),
-    Name(String),
+    /// A negative integer or `"none"`; read by hand so a wrong type names the field.
+    delta_target: toml::Value,
 }
 
 #[derive(Deserialize)]
@@ -644,6 +633,12 @@ struct Override {
 
 fn int_map(base: &str, what: &str, t: &toml::Table, axes: &Axes) -> Result<BTreeMap<String, i64>> {
     let mut m = BTreeMap::new();
+    if t.is_empty() {
+        return Err(schema_err(
+            base,
+            format!("{what}: an empty table would match every variant; name an axis"),
+        ));
+    }
     for (k, v) in t {
         let toml::Value::Integer(i) = v else {
             return Err(schema_err(
@@ -653,10 +648,17 @@ fn int_map(base: &str, what: &str, t: &toml::Table, axes: &Axes) -> Result<BTree
         };
         let ok = match k.as_str() {
             "value_bytes" => axes.value_bytes.iter().any(|x| i64::from(*x) == *i),
-            "arity" => axes
-                .arity
-                .as_ref()
-                .is_some_and(|a| a.iter().any(|x| i64::from(*x) == *i)),
+            "arity" => match &axes.arity {
+                Some(a) => a.iter().any(|x| i64::from(*x) == *i),
+                None => {
+                    return Err(schema_err(
+                        base,
+                        format!(
+                            "{what}: `arity` is not an axis of this recipe (no [variants] arity)"
+                        ),
+                    ));
+                }
+            },
             _ => {
                 return Err(schema_err(
                     base,
@@ -1263,14 +1265,20 @@ fn build(base: &str, variant: &VariantId, raw: RawFile) -> Result<ResolvedRecipe
             }
             let n = match p.n {
                 None => kind.default_n(),
-                Some(RawN::Num(0)) => return Err(e("pir.n must be positive".into())),
-                Some(RawN::Num(n)) if n > PIR_N_MAX => {
-                    return Err(e(format!("pir.n must be at most {PIR_N_MAX}")));
-                }
-                Some(RawN::Num(n)) => Some(n),
-                Some(RawN::Auto(s)) if s == "auto" => kind.default_n(),
-                Some(RawN::Auto(s)) => {
+                Some(toml::Value::Integer(0)) => return Err(e("pir.n must be positive".into())),
+                Some(toml::Value::Integer(n)) => match u32::try_from(n) {
+                    Ok(n) if n <= PIR_N_MAX => Some(n),
+                    _ => return Err(e(format!("pir.n must be in 1..={PIR_N_MAX}, not {n}"))),
+                },
+                Some(toml::Value::String(s)) if s == "auto" => kind.default_n(),
+                Some(toml::Value::String(s)) => {
                     return Err(e(format!("pir.n must be a number or \"auto\", not `{s}`")));
+                }
+                Some(other) => {
+                    return Err(e(format!(
+                        "pir.n must be an integer or \"auto\", not a {}",
+                        other.type_str()
+                    )));
                 }
             };
             let shape = match &p.shape {
@@ -1303,15 +1311,37 @@ fn build(base: &str, variant: &VariantId, raw: RawFile) -> Result<ResolvedRecipe
         return Err(e("store.m must be positive".into()));
     }
     let workload = match raw.store.workload {
-        RawWorkload::Name(s) if s == "synthetic" => Workload::Synthetic,
-        RawWorkload::Name(s) => {
+        toml::Value::String(s) if s == "synthetic" => Workload::Synthetic,
+        toml::Value::String(s) => {
             return Err(e(format!(
                 "store.workload must be \"synthetic\", not `{s}`"
             )));
         }
-        RawWorkload::File { file } => {
+        toml::Value::Table(t) => {
+            if let Some(k) = t.keys().find(|k| k.as_str() != "file") {
+                return Err(e(format!(
+                    "store.workload: unknown key `{k}` (the table form has only `file`)"
+                )));
+            }
+            match t.get("file") {
+                Some(toml::Value::String(file)) => {
+                    return Err(e(format!(
+                        "store.workload = {{ file = {file:?} }} is not supported in v1: only \"synthetic\" (no bench or CLI reads a key-value file)"
+                    )));
+                }
+                Some(other) => {
+                    return Err(e(format!(
+                        "store.workload.file must be a string, not a {}",
+                        other.type_str()
+                    )));
+                }
+                None => return Err(e("store.workload: the table form needs `file`".into())),
+            }
+        }
+        other => {
             return Err(e(format!(
-                "store.workload = {{ file = {file:?} }} is not supported in v1: only \"synthetic\" (no bench or CLI reads a key-value file)"
+                "store.workload must be \"synthetic\", not a {}",
+                other.type_str()
             )));
         }
     };
@@ -1328,16 +1358,27 @@ fn build(base: &str, variant: &VariantId, raw: RawFile) -> Result<ResolvedRecipe
         }
     };
     let delta_target = match raw.checks.delta_target {
-        RawDelta::Int(d) if d >= 0 => {
+        toml::Value::Integer(d) if d >= 0 => {
             return Err(e(format!(
                 "checks.delta_target = {d} is not a log2 of a probability below 1: use a negative integer or \"none\""
             )));
         }
-        RawDelta::Int(d) => DeltaTarget::Log2(d),
-        RawDelta::Name(s) if s == "none" => DeltaTarget::None,
-        RawDelta::Name(s) => {
+        toml::Value::Integer(d) => match i32::try_from(d) {
+            Ok(d) => DeltaTarget::Log2(d),
+            Err(_) => {
+                return Err(e(format!("checks.delta_target = {d} is out of range")));
+            }
+        },
+        toml::Value::String(s) if s == "none" => DeltaTarget::None,
+        toml::Value::String(s) => {
             return Err(e(format!(
                 "checks.delta_target must be \"none\" or an integer, not `{s}`"
+            )));
+        }
+        other => {
+            return Err(e(format!(
+                "checks.delta_target must be \"none\" or a negative integer, not a {}",
+                other.type_str()
             )));
         }
     };
@@ -1393,7 +1434,12 @@ fn build(base: &str, variant: &VariantId, raw: RawFile) -> Result<ResolvedRecipe
             value_bytes: variant.value_bytes,
             workload,
         },
-        seed_source: raw.seeds.master,
+        // Hex digits are case-insensitive for the seed, so they must be for the hash too.
+        seed_source: if raw.seeds.master.starts_with("0x") {
+            raw.seeds.master.to_ascii_lowercase()
+        } else {
+            raw.seeds.master
+        },
         seed,
         profile,
         checks: ResolvedChecks {
