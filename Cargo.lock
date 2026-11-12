@@ -520,7 +520,6 @@ dependencies = [
  "keyword-pir-bins",
  "keyword-pir-compose",
  "keyword-pir-core",
- "keyword-pir-hash",
  "keyword-pir-lwe",
  "keyword-pir-mphf",
  "keyword-pir-pla",
@@ -538,19 +537,10 @@ dependencies = [
  "clap",
  "criterion",
  "keyword-pir-bff",
- "keyword-pir-bins",
- "keyword-pir-compose",
  "keyword-pir-core",
- "keyword-pir-hash",
- "keyword-pir-lwe",
- "keyword-pir-mphf",
- "keyword-pir-pla",
  "keyword-pir-recipe",
  "keyword-pir-ribbon",
- "keyword-pir-scf",
- "keyword-pir-testkit",
  "keyword-pir-zoo",
- "proptest",
  "rand_chacha 0.10.0",
  "serde",
  "serde_json",
@@ -568,9 +558,6 @@ dependencies = [
  "keyword-pir-hash",
  "keyword-pir-lwe",
  "keyword-pir-testkit",
- "proptest",
- "rand 0.10.3",
- "rand_chacha 0.10.0",
 ]
 
 [[package]]
@@ -581,9 +568,6 @@ dependencies = [
  "keyword-pir-core",
  "keyword-pir-hash",
  "keyword-pir-testkit",
- "proptest",
- "rand 0.10.3",
- "rand_chacha 0.10.0",
 ]
 
 [[package]]
@@ -621,7 +605,6 @@ dependencies = [
  "keyword-pir-registry",
  "keyword-pir-zoo",
  "rand_chacha 0.10.0",
- "serde",
  "serde_json",
  "sha2",
  "tempfile",
@@ -657,14 +640,12 @@ dependencies = [
  "keyword-pir-core",
  "keyword-pir-testkit",
  "rand_chacha 0.10.0",
- "rand_core 0.10.1",
 ]
 
 [[package]]
 name = "keyword-pir-hash"
 version = "0.1.0"
 dependencies = [
- "proptest",
  "shake",
 ]
 
@@ -674,7 +655,6 @@ version = "0.1.0"
 dependencies = [
  "keyword-pir-core",
  "keyword-pir-erased",
- "keyword-pir-hash",
  "keyword-pir-testkit",
  "proptest",
  "rand 0.10.3",
@@ -693,9 +673,6 @@ dependencies = [
  "keyword-pir-hash",
  "keyword-pir-testkit",
  "ph",
- "proptest",
- "rand 0.10.3",
- "rand_chacha 0.10.0",
 ]
 
 [[package]]
@@ -707,7 +684,6 @@ dependencies = [
  "keyword-pir-hash",
  "keyword-pir-testkit",
  "proptest",
- "rand 0.10.3",
  "rand_chacha 0.10.0",
 ]
 
@@ -756,8 +732,6 @@ dependencies = [
  "keyword-pir-core",
  "keyword-pir-hash",
  "keyword-pir-testkit",
- "proptest",
- "rand 0.10.3",
  "rand_chacha 0.10.0",
 ]
 
@@ -784,8 +758,6 @@ version = "0.1.0"
 dependencies = [
  "keyword-pir-core",
  "keyword-pir-hash",
- "proptest",
- "rand 0.10.3",
  "rand_chacha 0.10.0",
 ]
 

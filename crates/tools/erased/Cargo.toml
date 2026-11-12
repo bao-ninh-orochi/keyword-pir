@@ -15,7 +15,6 @@ workspace = true
 
 [dependencies]
 keyword-pir-core = { workspace = true }
-rand_core = { workspace = true }
 
 [dev-dependencies]
 keyword-pir-testkit = { workspace = true }

@@ -21,6 +21,3 @@ keyword-pir-hash = { workspace = true }
 keyword-pir-compose = { workspace = true }
 keyword-pir-lwe = { workspace = true }
 keyword-pir-testkit = { workspace = true }
-proptest = { workspace = true }
-rand = { workspace = true }
-rand_chacha = { workspace = true }
