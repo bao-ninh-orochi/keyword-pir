@@ -1,12 +1,20 @@
 //! Setup phases (09 section 6, D13, D55): the records adapters and PIRs log through `BuildCtx::phase` mapped to the
 //! columns of `setup.csv`.
 //!
-//! `fit` is every rho candidate of the fit, `place` the placement at the chosen rho, `solve` the fingerprints,
-//! the record encoding and the kappa-pass solve, `peel` the BFF peeling, and `hint` the PIR's database lift, its
-//! public-matrix expansion and the product `A . D` (the three records `lift`, `expand`, `hint`). `encode_s` is
-//! `fit + place + solve + peel`; `total_s` is one `Instant` around the whole call and is measured by the caller.
-//! A phase an adapter logs under another name (`interleave`, `assemble`, `digest`, ...) is summed into `other_s`
-//! and stays visible in the sidecar, so `total_s` can be compared to the sum.
+//! `fit` is every rho candidate of the fit, `place` the placement at the chosen rho, `solve` what an adapter logs
+//! under that name (the Ribbon solve; for `LanePlacement` the kappa-pass solve of the lanes only, because its
+//! fingerprints and record encoding run before it, outside every phase; the cell fill of `HashBins` and `Mphf`),
+//! `peel` the BFF peeling, and `hint` the PIR's database lift, its public-matrix expansion and the product
+//! `A . D` (the three records `lift`, `expand`, `hint`). `encode_s` is `fit + place + solve + peel`; `total_s` is
+//! one `Instant` around the whole call and is measured by the caller (D121: the phase names and what they cover
+//! are the published ones).
+//!
+//! Time that no phase covers is not in a column: it is `total_s` minus the named phases (the paper's "other"
+//! column). A phase an adapter logs under another name (`interleave`, `assemble`, `digest`, ...) is summed into
+//! [`PhaseSeconds::other`], which `setup.csv` has no column for (schema v1 is frozen); the setup bench writes it,
+//! per trial, as `other_s` of the run's record in `run.json`, so for an `ibff-*` row the named phases plus
+//! `other_s` account for `total_s` up to the work outside every phase (the fingerprints and record encoding, the
+//! duplicate-key pass).
 
 use keyword_pir_core::SetupReport;
 
@@ -17,13 +25,13 @@ pub struct PhaseSeconds {
     pub fit: f64,
     /// Placement at the chosen rho.
     pub place: f64,
-    /// Fingerprints, record encoding and the solve.
+    /// What the adapter logs as `solve` (see the module docs).
     pub solve: f64,
     /// BFF peeling.
     pub peel: f64,
     /// PIR: lift, matrix expansion and hint.
     pub hint: f64,
-    /// Any other phase.
+    /// Any phase under another name; written to `run.json` as `other_s`, not to `setup.csv`.
     pub other: f64,
 }
 
