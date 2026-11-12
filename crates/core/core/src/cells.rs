@@ -146,10 +146,14 @@ impl CellArray {
     }
 
     /// Reshape without copying the payload: cell `i` goes to row `i / lanes`, lane `i % lanes`. The tail is padded
-    /// with zero cells to a whole number of rows.
+    /// with zero cells to a whole number of rows. An empty array and `lanes == 0` are
+    /// [`Error::InvalidParams`], as for [`CellMatrix::new`] (a matrix has at least one row).
     pub fn into_matrix(mut self, lanes: u32) -> Result<CellMatrix> {
         if lanes == 0 {
             return Err(Error::invalid("lanes must be positive"));
+        }
+        if self.data.is_empty() {
+            return Err(Error::invalid("cannot reshape an empty cell array"));
         }
         let rows = self.len().div_ceil(u64::from(lanes));
         let rows32 = u32::try_from(rows).map_err(|_| Error::TooLarge {

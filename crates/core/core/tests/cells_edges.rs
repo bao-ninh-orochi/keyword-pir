@@ -190,3 +190,21 @@ fn limits_check_is_inclusive_and_checked_before_allocating() {
     assert!(Limits::DEFAULT.check("a", 1 << 31).is_ok());
     assert!(Limits::DEFAULT.check("a", (1 << 31) + 1).is_err());
 }
+
+#[test]
+fn into_matrix_rejects_empty_array_and_zero_lanes() {
+    // a zero-row matrix would make `lane(mu)` slice past the end (review #115)
+    let empty = CellArray::new(sp(4), 2, vec![]).unwrap();
+    assert!(matches!(
+        empty.clone().into_matrix(3),
+        Err(Error::InvalidParams { .. })
+    ));
+    assert!(empty.into_matrix(0).is_err());
+    let one = CellArray::new(sp(4), 2, vec![1, 2]).unwrap();
+    let mut m = one.into_matrix(3).unwrap();
+    assert_eq!((m.rows(), m.lanes()), (1, 3));
+    for mu in 0..3 {
+        assert_eq!(m.lane(mu).unwrap().rows(), 1);
+        assert_eq!(m.lane_mut(mu).unwrap().rows(), 1);
+    }
+}
