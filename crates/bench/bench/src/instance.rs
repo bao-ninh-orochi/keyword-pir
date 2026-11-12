@@ -541,11 +541,6 @@ impl KeywordVisitor for SetupVisitor {
                 what: "setup needs at least one trial".into(),
             });
         }
-        // Untimed, before the first trial: one digest of the relaxed database per trial, each from its own
-        // encode. The database is a pure function of (config, store, seed), so SETUP-DET compares them, and the
-        // hint digests of the timed trials, across trials (F-BENA-04). The digested object is the adapter's
-        // relaxed database re-encoded for that trial, not the timed trial's own server state (which has no
-        // digest hook); the timed trial is covered by `hint_digest`.
         // The store the trials set up on has its values built here, untimed (see `MaterializedKv`): the bytes
         // are those of `kv`, so Setup, its digests and its pins are unchanged; only the generation of the
         // synthetic values is no longer inside the timed Setup.
@@ -556,12 +551,12 @@ impl KeywordVisitor for SetupVisitor {
             mat.value_total_bytes() / 1_000_000,
             t_mat.elapsed().as_secs_f64()
         );
-        let mut db_digests = Vec::new();
-        for _ in 0..spec.trials {
-            let probe: ShapeProbe =
-                k.probe_shape(&mat as &dyn KvSource, &mut BuildCtx::new(r.seed.clone()))?;
-            db_digests.push(hex(&probe.db_digest));
-        }
+        // Untimed, once: the digest of the relaxed database of one encode, a pure function of (config, store,
+        // seed). It is the same string in every row of the run by construction; the determinism of the timed
+        // trials is checked on `hint_digest`, which each trial computes from its own public parameters.
+        let probe: ShapeProbe =
+            k.probe_shape(&mat as &dyn KvSource, &mut BuildCtx::new(r.seed.clone()))?;
+        let db_digest = hex(&probe.db_digest);
 
         let mut rows_out = Vec::new();
         let mut facts_out = None;
@@ -662,7 +657,7 @@ impl KeywordVisitor for SetupVisitor {
             row.set("hint_s", ph.hint)?;
             row.set("encode_s", ph.encode())?;
             row.set("total_s", total)?;
-            row.set("db_digest", &db_digests[(trial - 1) as usize])?;
+            row.set("db_digest", &db_digest)?;
             row.set("hint_digest", hint_digest)?;
             row.set("attempts", s.report.attempts)?;
             row.set("selfcheck", spec.selfcheck)?;

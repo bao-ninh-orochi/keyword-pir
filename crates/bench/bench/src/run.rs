@@ -366,8 +366,13 @@ pub fn write_setup_rows(
     Ok(contract)
 }
 
-/// SETUP-DET: the `db_digest` and the `hint_digest` of every trial equal those of the first. `db_digest` is
-/// compared as each trial's row carries it, so a trial whose database differs fails on `db_digest`.
+/// SETUP-DET: the `db_digest` and the `hint_digest` of every row equal those of the first.
+///
+/// `db_digest` is the digest of one untimed encode of the relaxed database for (config, store, seed), written
+/// into every row of a run, so it is equal across the rows by construction and this comparison can only fail
+/// for rows that were not made by one run. `hint_digest` is computed per trial from that trial's own public
+/// parameters (which contain the hint `A * DB~`), so it is the determinism check of the timed trials: a trial
+/// whose database or setup differs fails on it.
 ///
 /// # Errors
 /// [`BenchError::Invariant`] naming the column and the trial that differ.

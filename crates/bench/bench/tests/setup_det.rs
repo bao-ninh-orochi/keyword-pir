@@ -1,5 +1,6 @@
-//! SETUP-DET and the delta target of the `setup` bench (F-BENA-04, F-BENA-18): a scheme whose relaxed database
-//! differs from one trial to the next fails on `db_digest`, and a failed run writes no row.
+//! SETUP-DET and the delta target of the `setup` bench (F-BENA-04, F-BENA-18): a scheme whose timed Setup differs
+//! from one trial to the next fails on `hint_digest` (the per-trial determinism check; `db_digest` is one untimed
+//! encode, equal on every row by construction), and a failed run writes no row.
 mod support;
 
 use std::cell::Cell;
@@ -13,14 +14,14 @@ use keyword_pir_bench::run;
 use keyword_pir_core::rand_core::CryptoRng;
 use keyword_pir_core::{
     Bounds, BuildCtx, ConstructionKind, CostReport, KeywordPir, KeywordPlan, KeywordSetup,
-    KvSource, Result as CoreResult, StoreShape,
+    KvSource, Result as CoreResult, Seed, StoreShape,
 };
 use keyword_pir_recipe::{DeltaTarget, ResolvedRecipe};
 use keyword_pir_zoo::{ArmInfo, BenchKeyword, KeywordVisitor, ShapeProbe, dispatch};
 use support::*;
 
-/// A scheme that behaves like `K` but whose adapter reports a different database digest on every encode (a
-/// non-deterministic encode), when `flaky`.
+/// A scheme that behaves like `K` but, when `flaky`, runs its second and later Setups under a different
+/// seed, so the public parameters of the trials differ (a non-deterministic setup).
 struct Flaky<K> {
     inner: K,
     flaky: bool,
@@ -50,7 +51,14 @@ impl<K: KeywordPir> KeywordPir for Flaky<K> {
         ctx: &mut BuildCtx,
         rng: &mut R,
     ) -> CoreResult<KeywordSetup<Self>> {
-        let s = self.inner.setup(kv, ctx, rng)?;
+        let n = self.calls.get();
+        self.calls.set(n.saturating_add(1));
+        let s = if self.flaky && n >= 1 {
+            let mut other = BuildCtx::new(Seed::from_u64(u64::from(n))).with_threads(ctx.threads());
+            self.inner.setup(kv, &mut other, rng)?
+        } else {
+            self.inner.setup(kv, ctx, rng)?
+        };
         Ok(KeywordSetup {
             public: s.public,
             client: s.client,
@@ -97,13 +105,7 @@ impl<K: KeywordPir> KeywordPir for Flaky<K> {
 
 impl<K: BenchKeyword> BenchKeyword for Flaky<K> {
     fn probe_shape(&self, kv: &dyn KvSource, ctx: &mut BuildCtx) -> CoreResult<ShapeProbe> {
-        let mut p = self.inner.probe_shape(kv, ctx)?;
-        if self.flaky {
-            // the encode of call n differs from that of call n - 1
-            self.calls.set(self.calls.get() + 1);
-            p.db_digest[0] ^= self.calls.get();
-        }
-        Ok(p)
+        self.inner.probe_shape(kv, ctx)
     }
 }
 
@@ -166,23 +168,19 @@ fn setup_rows(r: &ResolvedRecipe, flaky: bool, trials: u32) -> Vec<RowBuilder> {
 }
 
 #[test]
-fn a_non_deterministic_database_fails_setup_det_on_db_digest_and_writes_no_row() {
+fn a_non_deterministic_setup_fails_setup_det_on_hint_digest_and_writes_no_row() {
     let r = recipe("dev-s", 1_200);
-    // Control: the digests come from separate encodes of each trial and agree.
+    // Control: db_digest is one encode, the same on every row; the hint digests of the timed trials agree.
     let good = setup_rows(&r, false, 3);
     let digests: Vec<_> = good.iter().map(|x| x.get("db_digest").unwrap()).collect();
     assert!(digests[0].starts_with("sha256:") && digests.iter().all(|d| *d == digests[0]));
     run::check_setup_det(&r.variant.to_string(), &good).unwrap();
 
     let bad = setup_rows(&r, true, 3);
-    assert_ne!(bad[0].get("db_digest"), bad[1].get("db_digest"));
-    assert_eq!(
-        bad[0].get("hint_digest"),
-        bad[2].get("hint_digest"),
-        "only the database differs: db_digest is the column that fails"
-    );
+    assert_eq!(bad[0].get("db_digest"), bad[1].get("db_digest"));
+    assert_ne!(bad[0].get("hint_digest"), bad[1].get("hint_digest"));
     let err = run::check_setup_det(&r.variant.to_string(), &bad).unwrap_err();
-    assert!(err.to_string().contains("db_digest of trial 2"), "{err}");
+    assert!(err.to_string().contains("hint_digest of trial 2"), "{err}");
 
     let dir = tempfile::tempdir().unwrap();
     assert!(run::write_setup_rows(dir.path(), "dev-s@32", &bad).is_err());

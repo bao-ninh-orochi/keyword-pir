@@ -424,7 +424,8 @@ fn setup_writes_one_row_per_trial_with_equal_digests() {
         );
         assert!(col(&h, r, "hint_s").parse::<f64>().unwrap() > 0.0);
     }
-    // Each trial's db_digest comes from its own encode (tests/setup_det.rs injects a flaky one that fails).
+    // db_digest is one untimed encode, the same on every row; hint_digest is per trial (tests/setup_det.rs
+    // injects a trial whose hint digest differs and shows that no row is written).
     assert_eq!(
         col(&h, &rows[0], "db_digest"),
         col(&h, &rows[2], "db_digest")
