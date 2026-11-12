@@ -12,10 +12,10 @@ The final paper's Appendix C explains two choices of the placement of Section VI
 
 1. Filling the lanes. Offering each key to the `eta` newest lanes, newest first, bounds the work per key and fills
    the lanes one after another, so a lane that leaves the `eta` newest is almost full. In the placements of the
-   evaluation, all lanes together are 99.0 to 99.2 percent full, the inverse of their expansion
-   `e = 1.008` to `1.010`. The paper's number comes from the timed placements (the pins and `docs/paper-numbers.md`
-   `S-E-LANE`), not from a test; the test asserts the mechanism at test scale: closed lanes hold at least 98.5 percent
-   (D80 (8)).
+   evaluation, all lanes together are 99.0 to 99.2 percent full, the inverse of their expansion `e = 1.008` to
+   `1.010`. The paper's number comes from the timed placements (the `expansion` column of the answer rows, IDs
+   `T2-LANE-S` and `KPI-E` of `docs/paper-numbers.md`), not from a test; the test asserts the mechanism at test scale:
+   closed lanes hold at least 98.5 percent (D80 (8)).
 2. Why a Ribbon in each lane. A lane is short (about 15 000 rows for the 66 lanes of LanePIR-S), and the expansion
    of a BFF grows as the array shrinks, while that of a Ribbon does not.
 
