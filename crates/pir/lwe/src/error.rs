@@ -7,7 +7,7 @@
 //!
 //! # Purpose
 //!
-//! Every fallible entry point in `lanepir-lwe` returns `Result<_, LweError>`
+//! Every fallible entry point in `keyword-pir-lwe` returns `Result<_, LweError>`
 //! rather than panicking, because a query, a database, or a hint may cross a
 //! trust boundary (chosen by a network peer, or loaded from untrusted
 //! storage) before it reaches this crate. Internal invariants that a caller
@@ -30,7 +30,7 @@ use std::fmt;
 
 use keyword_pir_core::Error;
 
-/// Errors returned by `lanepir-lwe`'s fallible entry points.
+/// Errors returned by `keyword-pir-lwe`'s fallible entry points.
 ///
 /// All variants are recoverable in the sense that they leave no partial
 /// state: every function that can return an `LweError` validates its
@@ -50,6 +50,10 @@ pub(crate) enum LweError {
     /// The plaintext modulus `p` must be a power of two, i.e. `p = 2^κ`:
     /// the LA-PIR correctness lemma needs `p | q`, and this workspace only
     /// ever selects `q = 2^32`.
+    ///
+    /// Constructed only by the test-only `LweParams::new`: `PlainSpace::pow2` makes a modulus
+    /// that is not a power of two unrepresentable on the production path.
+    #[cfg_attr(not(test), allow(dead_code))]
     PlaintextModulusNotPowerOfTwo {
         /// The value that was rejected.
         got: u32,

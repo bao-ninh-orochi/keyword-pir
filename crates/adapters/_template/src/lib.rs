@@ -30,7 +30,7 @@ use keyword_pir_core::ct::ct_eq_u64_mask;
 use keyword_pir_core::{
     Adapter, AdapterBounds, AdapterPlan, Basis, BuildCtx, CellArray, EncodeReport, Encoded, Error,
     Geometry, KvSource, Log2Prob, PayloadCodec, PickDecode, PlanBasis, Probe, RelaxedDb, Result,
-    Seed, StoreShape, wire_struct,
+    Seed, StoreShape, Wire,
 };
 use keyword_pir_hash::{fingerprint, hash_below};
 use std::collections::HashSet;
@@ -47,7 +47,7 @@ const POSITION: &str = "template-adapter/position";
 /// Label of the fingerprint seed.
 const FINGERPRINT: &str = "template-adapter/fingerprint";
 /// Label of the per-attempt seed.
-const ATTEMPT: &str = "template-adapter";
+const ATTEMPT: &str = "template-adapter/attempt";
 
 /// Hash-to-bins with bins of `capacity` slots and `f`-bit fingerprints.
 #[derive(Clone, Debug, PartialEq)]
@@ -88,12 +88,50 @@ pub struct TemplatePublic {
     capacity: u32,
     codec: PayloadCodec,
 }
-wire_struct!(TemplatePublic {
-    seed,
-    n_bins,
-    capacity,
-    codec
-});
+
+/// Wire form: seed 32, `n_bins` 8, `capacity` 4, codec 16 (60 bytes). `decode` is where a `Public` from an
+/// untrusted server is validated, once: a field set that `encode` could never produce is an `Error::Wire`, so
+/// `locate`, `decode` and `geometry` never see it. `wire_struct!` writes the field-by-field encoding for you but
+/// adds no such check, so keep the checks here whenever a field has a range.
+impl Wire for TemplatePublic {
+    fn payload_len(&self) -> usize {
+        PUBLIC_BYTES as usize
+    }
+
+    fn encoded_len(&self) -> usize {
+        PUBLIC_BYTES as usize
+    }
+
+    fn encode_into(&self, out: &mut Vec<u8>) {
+        self.seed.encode_into(out);
+        self.n_bins.encode_into(out);
+        self.capacity.encode_into(out);
+        self.codec.encode_into(out);
+    }
+
+    fn decode(input: &mut &[u8]) -> Result<Self> {
+        let seed = <[u8; 32]>::decode(input)?;
+        let n_bins = u64::decode(input)?;
+        let capacity = u32::decode(input)?;
+        let codec = PayloadCodec::decode(input)?;
+        if n_bins == 0 || !(1..=MAX_CAPACITY).contains(&capacity) {
+            return Err(Error::Wire {
+                what: "template adapter bin geometry",
+            });
+        }
+        if codec.width().checked_mul(capacity).is_none() {
+            return Err(Error::Wire {
+                what: "template adapter cell width overflows u32",
+            });
+        }
+        Ok(TemplatePublic {
+            seed,
+            n_bins,
+            capacity,
+            codec,
+        })
+    }
+}
 
 fn log2_bound(count: u32, f: u32) -> Log2Prob {
     if count == 0 {
@@ -150,18 +188,32 @@ impl Adapter for TemplateAdapter {
                 "codec fingerprint bits differ from the adapter's",
             ));
         }
-        if kv.value_len() != codec.value_bytes() as usize {
-            return Err(Error::invalid("codec value bytes differ from the store's"));
+        let value_len = u64::try_from(kv.value_len()).unwrap_or(u64::MAX);
+        if u64::from(codec.value_bytes()) != value_len {
+            return Err(Error::ShapeMismatch {
+                what: "value length",
+                expected: u64::from(codec.value_bytes()),
+                got: value_len,
+            });
         }
         let m = kv.len();
-        let n_bins = self.n_bins(u64::try_from(m).unwrap_or(u64::MAX));
+        let m64 = u64::try_from(m).unwrap_or(u64::MAX);
+        let n_bins = self.n_bins(m64);
         let cell_w = self.cell_width(codec);
         let total = n_bins.saturating_mul(u64::from(cell_w));
-        ctx.limits().check("template adapter cells", total)?;
+        // `Limits` counts `u32` words and the cells are `u16` elements: two elements per word. Check
+        // every allocation before making it, the duplicate set included (about eight words per key).
+        ctx.limits()
+            .check("template adapter cells", total.div_ceil(2))?;
+        ctx.limits().check(
+            "template adapter duplicate-key set",
+            u64::try_from(8 * u128::from(m64)).unwrap_or(u64::MAX),
+        )?;
         let w = codec.width() as usize;
         let cell_len = to_usize(u64::from(cell_w), "bin width")?;
 
-        // Keys must be distinct; a duplicate is invalid input, not a reason to retry.
+        // Keys must be distinct; a duplicate is invalid input, not a reason to retry. The pass runs outside any
+        // phase, as in Scf and Pla, so that `place_s` of the setup report keeps meaning the placement itself.
         let mut seen: HashSet<Vec<u8>> = HashSet::with_capacity(m);
         let mut key = Vec::new();
         for i in 0..m {

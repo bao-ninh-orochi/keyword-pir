@@ -61,9 +61,11 @@ pub struct Scf {
 }
 
 impl Scf {
-    /// `arity` in `2..=8`, `bucket` in `1..=4`, `fingerprint_bits` in `1..=64` and at least
-    /// `floor(log2(arity * bucket)) + 1` (so that the false-positive bound is below one), and
-    /// a segment-sizing `rule` (there is no default, D66).
+    /// `arity` in `2..=8`, `bucket` in `1..=4`, `fingerprint_bits` in `1..=64` and large enough
+    /// that the false-positive bound `arity * bucket * (2^f + 2) / 4^f` is below one (for
+    /// example `f = 3` at `(3, 1)`, while `f = 2` gives 1.125 and is rejected), and a
+    /// segment-sizing `rule` (there is no default, D66). The `f` check is a cross-parameter
+    /// rule that the recipe grammar does not repeat.
     pub fn new(arity: u32, bucket: u32, fingerprint_bits: u32, rule: SegmentRule) -> Result<Self> {
         if !(2..=MAX_ARITY_U32).contains(&arity) {
             return Err(Error::invalid("scf arity must be in 2..=8"));
@@ -71,9 +73,11 @@ impl Scf {
         if !(1..=MAX_BUCKET).contains(&bucket) {
             return Err(Error::invalid("scf bucket must be in 1..=4"));
         }
-        if !(1..=64).contains(&fingerprint_bits) || fingerprint_bits <= (arity * bucket).ilog2() {
+        if !(1..=64).contains(&fingerprint_bits)
+            || log2_slot_hit(u64::from(arity * bucket), fingerprint_bits) >= 0.0
+        {
             return Err(Error::invalid(
-                "scf fingerprint bits must be in 1..=64 and above log2(arity * bucket)",
+                "scf fingerprint bits must be in 1..=64 and keep arity * bucket * (2^f + 2) / 4^f below one",
             ));
         }
         rule.validate()?;
@@ -275,10 +279,17 @@ impl Adapter for Scf {
         if m == 0 {
             return Err(Error::invalid("scf needs at least one key"));
         }
-        reject_duplicates(kv)?;
-
+        // Sizes are validated before anything is allocated: the sizing, the base table and the
+        // duplicate set (D106), then the duplicate pass.
         let base = self.segment_for(m)?;
         let w = codec.width();
+        check_alloc(
+            ctx.limits(),
+            u64::from(self.arity) * base * u64::from(self.bucket),
+            w,
+        )?;
+        check_dup_set(ctx.limits(), m)?;
+        reject_duplicates(kv)?;
         let w_us = w as usize;
         let arity = self.arity as usize;
         let mut rng: ChaCha20Rng = ctx.seed().derive(LABEL_KICK).expand();
@@ -315,13 +326,7 @@ impl Adapter for Scf {
                     segment: seg,
                     seed: *seed.as_bytes(),
                 };
-                let db = split_parts(
-                    table.into_cells(),
-                    self.arity,
-                    seg,
-                    self.cell_width(codec),
-                    codec,
-                )?;
+                let db = into_db(table.into_parts(), self.cell_width(codec), codec)?;
                 let mut metrics = vec![
                     ("load", m as f64 / slots as f64),
                     ("kicks", total_kicks as f64),
@@ -341,10 +346,7 @@ impl Adapter for Scf {
                 });
             }
         }
-        Err(Error::Build {
-            what: "scf insertion",
-            attempts: MAX_ATTEMPTS,
-        })
+        Err(build_exhausted(attempt, self.grow))
     }
 
     fn codec(&self, pp: &ScfPublic) -> PayloadCodec {
@@ -396,20 +398,24 @@ impl Adapter for Scf {
             return None;
         }
         let (fp, _) = self.hasher(pp).digest(key);
-        // read every slot: which one matched must not shorten the work
-        let mut found: Option<&[u16]> = None;
+        // Every slot is read and decoded, and the first match is selected with masks (no branch
+        // on the comparison): which one matched must not shorten the work.
+        let value_bytes = codec.value_bytes() as usize;
+        let mut found = 0u64;
+        let mut out = vec![0u8; value_bytes];
+        let mut tmp = vec![0u8; value_bytes];
         for cell in cells {
             for slot in cell.chunks_exact(w) {
                 let hit = ct_eq_u64_mask(codec.fingerprint(slot), fp);
-                if found.is_none() && hit != 0 {
-                    found = Some(slot);
+                let take_it = u8::try_from(hit & !found & 0xFF).unwrap_or(0);
+                codec.value_into(slot, &mut tmp);
+                for (o, t) in out.iter_mut().zip(&tmp) {
+                    *o |= *t & take_it;
                 }
+                found |= hit;
             }
         }
-        let slot = found?;
-        let mut value = vec![0u8; codec.value_bytes() as usize];
-        codec.value_into(slot, &mut value);
-        Some(value)
+        (found != 0).then_some(out)
     }
 
     fn bounds(&self, pp: &ScfPublic) -> AdapterBounds {
@@ -423,15 +429,22 @@ impl Adapter for Scf {
     }
 
     fn plan(&self, shape: StoreShape, codec: &PayloadCodec) -> AdapterPlan {
-        let seg = self.segment_for(shape.m).unwrap_or(MAX_SEGMENT);
-        let slots = u64::from(self.arity) * seg * u64::from(self.bucket);
-        let slots_f = slots as f64;
+        // A store the rule cannot size is an unbuildable layout: empty parts, which every PIR's
+        // `plan` refuses (the convention of `WholeRows::plan`, D107), and an infinite expansion
+        // instead of a capped table with an impossible `e < 1`.
+        let (seg, expansion) = match self.segment_for(shape.m) {
+            Ok(seg) => {
+                let slots = u64::from(self.arity) * seg * u64::from(self.bucket);
+                (seg, slots as f64 / (shape.m.max(1) as f64))
+            }
+            Err(_) => (0, f64::INFINITY),
+        };
         let slot_count = u64::from(self.arity) * u64::from(self.bucket);
         AdapterPlan {
             d: self.arity,
             parts: vec![seg; self.arity as usize],
             cell_width: self.cell_width(codec),
-            expansion: slots_f / (shape.m.max(1) as f64),
+            expansion,
             bounds: AdapterBounds {
                 log2_delta: prob(log2_slot_hit(slot_count - 1, self.f)),
                 log2_xi: prob(log2_slot_hit(slot_count, self.f)),
@@ -454,6 +467,18 @@ impl PickDecode for Scf {
     }
 }
 
+/// The error after every attempt failed: the true attempt count, and whether growth ran.
+fn build_exhausted(attempts: u32, grow: bool) -> Error {
+    Error::Build {
+        what: if grow {
+            "scf insertion (after growth)"
+        } else {
+            "scf insertion"
+        },
+        attempts,
+    }
+}
+
 /// Distinct keys (A7): the source never checked.
 fn reject_duplicates(kv: &dyn KvSource) -> Result<()> {
     let mut seen: HashSet<Vec<u8>> = HashSet::with_capacity(kv.len());
@@ -465,6 +490,15 @@ fn reject_duplicates(kv: &dyn KvSource) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Check the duplicate-key set against the allocation ceiling before allocating it: about
+/// eight `u32` words per key (a `Vec<u8>` header plus table overhead), as `HashBins` counts it.
+fn check_dup_set(limits: &Limits, m: u64) -> Result<()> {
+    limits.check(
+        "scf duplicate-key set",
+        u64::try_from(8 * u128::from(m)).unwrap_or(u64::MAX),
+    )
 }
 
 /// Check the table size against the allocation ceiling before allocating: `u32` words of the
@@ -499,24 +533,35 @@ fn place_all(
     Ok(true)
 }
 
-/// Cut the flat bucket array into `arity` parts of `seg` buckets.
-fn split_parts(
-    mut cells: Vec<u16>,
-    arity: u32,
-    seg: u64,
-    cell_width: u32,
-    codec: &PayloadCodec,
-) -> Result<RelaxedDb> {
-    let part_elems = usize::try_from(seg)
-        .ok()
-        .and_then(|s| s.checked_mul(cell_width as usize))
-        .ok_or(Error::invariant("part size overflows"))?;
-    let mut parts = Vec::with_capacity(arity as usize);
-    for _ in 0..arity {
-        let at = cells.len().saturating_sub(part_elems);
-        let tail = cells.split_off(at);
-        parts.push(CellArray::new(codec.space(), cell_width, tail)?);
-    }
-    parts.reverse();
+/// The segment vectors of the table become the parts of the database, without a copy.
+fn into_db(parts: Vec<Vec<u16>>, cell_width: u32, codec: &PayloadCodec) -> Result<RelaxedDb> {
+    let parts = parts
+        .into_iter()
+        .map(|cells| CellArray::new(codec.space(), cell_width, cells))
+        .collect::<Result<Vec<_>>>()?;
     RelaxedDb::new(parts)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// F-ADPB-11: the error carries the number of attempts that ran, and says when growth ran.
+    #[test]
+    fn exhausted_build_reports_the_true_attempt_count() {
+        match build_exhausted(MAX_ATTEMPTS, false) {
+            Error::Build { what, attempts } => {
+                assert_eq!((what, attempts), ("scf insertion", MAX_ATTEMPTS));
+            }
+            e => panic!("{e}"),
+        }
+        let all = MAX_ATTEMPTS * (MAX_GROWTHS + 1);
+        match build_exhausted(all, true) {
+            Error::Build { what, attempts } => {
+                assert_eq!(attempts, 64);
+                assert!(what.contains("growth"), "{what}");
+            }
+            e => panic!("{e}"),
+        }
+    }
 }

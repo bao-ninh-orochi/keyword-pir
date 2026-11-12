@@ -98,6 +98,29 @@ fn bad_inputs_are_errors() {
             .kind(),
         ErrorKind::TooLarge
     );
+    // the ceiling is checked before the duplicate-key set is allocated: a store with a repeated key is refused
+    // for its size and no phase has run
+    let mut tiny = BuildCtx::new(Seed::from_u64(1)).with_limits(Limits {
+        max_buffer_words: 8,
+    });
+    assert_eq!(
+        a.encode(&DupKv(store(100, 4), 3), &c, &mut tiny)
+            .err()
+            .unwrap()
+            .kind(),
+        ErrorKind::TooLarge
+    );
+    assert!(tiny.phases().is_empty(), "{:?}", tiny.phases());
+    // the set alone can exceed the ceiling while the cells and rows fit: 100 keys take 800 words of set
+    let mut tight = BuildCtx::new(Seed::from_u64(1)).with_limits(Limits {
+        max_buffer_words: 700,
+    });
+    let err = a
+        .encode(&DupKv(store(100, 4), 3), &c, &mut tight)
+        .err()
+        .unwrap();
+    assert_eq!(err.kind(), ErrorKind::TooLarge, "{err}");
+    assert!(tight.phases().is_empty(), "{:?}", tight.phases());
     assert!(Pla::new(4097, 32).is_err());
     assert!(Pla::new(4, 0).is_err());
     assert!(Pla::new(4, 65).is_err());
@@ -365,3 +388,58 @@ fn zeroed_fingerprints_decode_to_none() {
 }
 
 use keyword_pir_core::{PickDecode, Windowed};
+
+/// Decoding picks the first matching cell of the window (K1): the branch-free selection of F-SEC-06 returns what
+/// the first-match branch returned, also when later cells repeat the fingerprint.
+#[test]
+fn decode_returns_the_first_of_several_matching_cells() {
+    let (eps, vb) = (2u32, 4usize);
+    let a = Pla::new(eps, 32).unwrap();
+    let c = codec(32, vb as u32);
+    let kv = store(300, vb);
+    let enc = a.encode(&kv, &c, &mut ctx(5)).unwrap();
+    let w = c.width() as usize;
+    let key = b"key-17".to_vec();
+    let mut probes = Vec::new();
+    a.locate(&enc.public, &key, &mut probes);
+    let cells: Vec<Vec<u16>> = probes
+        .iter()
+        .map(|p| enc.db.cell(p).unwrap().to_vec())
+        .collect();
+    assert_eq!(cells.len(), (2 * eps + 3) as usize);
+    let own = cells
+        .iter()
+        .find(|cell| {
+            let mut v = vec![0u8; vb];
+            c.value_into(cell, &mut v);
+            v == value_of(&kv, 17)
+        })
+        .expect("the key is stored in its window");
+    let fp = c.fingerprint(own);
+    let decode = |owned: &[Vec<u16>]| {
+        let refs: Vec<&[u16]> = owned.iter().map(Vec::as_slice).collect();
+        a.decode(&enc.public, &key, &refs)
+    };
+    assert_eq!(decode(&cells), Some(value_of(&kv, 17)));
+    // every cell gets the key's fingerprint and a distinct value: the first cell wins
+    let mut all = cells.clone();
+    for (i, cell) in all.iter_mut().enumerate() {
+        c.encode(fp, &[u8::try_from(i + 1).unwrap(); 4], cell)
+            .unwrap();
+    }
+    assert_eq!(decode(&all), Some(vec![1u8; vb]));
+    // only the last cell matches
+    let mut last = cells.clone();
+    for cell in &mut last {
+        c.encode(fp ^ 1, &[9u8; 4], cell).unwrap();
+    }
+    let l = last.len() - 1;
+    c.encode(fp, &[7u8; 4], &mut last[l]).unwrap();
+    assert_eq!(decode(&last), Some(vec![7u8; vb]));
+    // no cell matches
+    c.encode(fp ^ 1, &[9u8; 4], &mut last[l]).unwrap();
+    assert_eq!(decode(&last), None);
+    // a cell count other than the window size is refused
+    assert_eq!(decode(&cells[..cells.len() - 1]), None);
+    assert_eq!(all[0].len(), w);
+}

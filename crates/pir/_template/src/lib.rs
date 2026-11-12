@@ -56,7 +56,11 @@ impl TemplatePir {
             return Err(Error::invalid("empty database shape"));
         }
         // Sizes that came from a server-supplied `Public` are bounded before anything allocates (ONR-005).
-        Limits::DEFAULT.check("template pir cells", cells.saturating_mul(u64::from(width)))?;
+        // `Limits` counts `u32` words and the cells are `u16` elements: two elements per word.
+        Limits::DEFAULT.check(
+            "template pir cells",
+            cells.saturating_mul(u64::from(width)).div_ceil(2),
+        )?;
         let rows = u32::try_from(cells).map_err(|_| Error::TooLarge {
             what: "template pir rows",
             words: cells,
@@ -252,11 +256,18 @@ impl IndexPir for TemplatePir {
     ) -> Result<Vec<u16>> {
         let width = u64::from(pp.width);
         let got = u64::try_from(answer.cell.len()).unwrap_or(u64::MAX);
-        if got != width || state.index >= pp.cells {
+        if got != width {
             return Err(Error::ShapeMismatch {
                 what: "template answer",
                 expected: width,
                 got,
+            });
+        }
+        if state.index >= pp.cells {
+            return Err(Error::IndexOutOfRange {
+                what: "template query state cell",
+                index: state.index,
+                bound: pp.cells,
             });
         }
         let mask = self.space.mask();

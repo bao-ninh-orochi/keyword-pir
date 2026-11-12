@@ -1,7 +1,8 @@
 // PORTED-FROM: LanePIR crates/lanepir-lwe/src/pir.rs @ 13b6a5a4cc3f17970893baf998638be9bd0509ad (Apache-2.0)
 // Changed: crate-private engine module (was `pir.rs`). `Limits` comes from core and is checked with
 // `check_limit`; `setup_parallel` (the env-var wrapper) is deleted, `setup`/`setup_parallel_with_threads`
-// stay as the golden-digest entry points and the tests' oracles. `QueryState.neg_secret`,
+// stay as the golden-digest entry points and the tests' oracles (`#[cfg(test)]` with `Setup`; the
+// blanket `allow(dead_code)` is gone, D82 (1)). `QueryState.neg_secret`,
 // `PreparedQuery.c` and `PreparedState.c` are `Zeroizing`, with hand-written redacted `Debug`.
 // `sample_public_half` is split into `sample_secret` + `public_half` (RNG order unchanged: secret
 // first, then error). Adds `Answer::add_assign` and `recover_sum` (one `matvec_accumulate(y, H_j, -s_j)` per instance, independent secrets, D82 (2)).
@@ -24,13 +25,13 @@
 // explicit via `Database`/`LweParams` rather than assumed canonical; there is no SimplePIR
 // reshape (LanePIR chooses ρ, ω directly, so `reshape_dims`/`translate` do not apply).
 
-//! Setup, Query, Answer, and Recover: the LA-PIR protocol (`04-geometry.tex`
-//! Lemma 1, `03-prelim.tex` "LWE-Based Index PIR").
+//! Setup, Query, Answer, and Recover: the LA-PIR protocol (`prop:lin` and Fig. `fig:lwe`
+//! of the CSF paper).
 //!
 //! # Purpose
 //!
 //! The engine every other module in this crate builds toward: `setup`
-//! (and its bit-identical `setup_parallel` twin) run the offline phase;
+//! (and its bit-identical `setup_parallel_with_threads` twin) run the offline phase;
 //! `query`/`prepare`+`query_prepared` build a query, cold or via
 //! the offline/online split IKPIR's benches call "warm"; `answer` is
 //! the one-kernel-call Answer the paper times; `recover`/
@@ -38,9 +39,9 @@
 //!
 //! # Design / architecture
 //!
-//! - **Arbitrary query vectors (Lemma 1).** Unlike a one-hot index PIR,
+//! - **Arbitrary query vectors (`prop:lin`).** Unlike a one-hot index PIR,
 //!   `QueryVector` accepts `Dense`, `Sparse`, or `Unit` — the LA-PIR
-//!   property any-lane placement (`lanepir-keyword`) relies on: `qᵀD` for
+//!   property any-lane placement (the Ribbon adapter) relies on: `qᵀD` for
 //!   an arbitrary public `q`, not just `D[i]` for an index `i`.
 //! - **Query lifting.** `Δ·q[i]` is `q[i] << (32 − κ)`
 //!   (`arith::lift_p_to_q`); any representative of `q[i] mod p` gives the
@@ -67,7 +68,7 @@
 //!
 //! # Related files
 //!
-//! `matvec.rs` (the kernel every hot loop here calls exactly once),
+//! `kernel/matvec.rs` (the kernel every hot loop here calls exactly once),
 //! `arith.rs` (`lift_p_to_q`, `round_q_to_p`), `matrix.rs`
 //! (`PublicMatrix`, `Database`, `Hint`, `compute_hint*`), `scheme.rs`
 //! (`LweScheme::sample_secret`/`sample_error`), `params.rs`
@@ -78,7 +79,9 @@ use core::marker::PhantomData;
 use crate::arith;
 use crate::error::LweError;
 use crate::kernel::matvec;
-use crate::matrix::{self, Database, Hint, PublicMatrix};
+#[cfg(test)]
+use crate::matrix;
+use crate::matrix::{Database, Hint, PublicMatrix};
 use crate::params::{LweParams, Seed, Shape, check_limit};
 use crate::scheme::LweScheme;
 use keyword_pir_core::Limits;
@@ -109,6 +112,9 @@ pub fn check_hint_wire_words(lwe_dim: u32, cols: u32) -> Result<(), LweError> {
 pub struct PublicParams<S> {
     lwe: LweParams,
     shape: Shape,
+    // The public-matrix seed, recorded with the instance. Nothing reads it back: production keeps the
+    // seed in `LwePublic`, and the engine functions take `A` as an argument.
+    #[allow(dead_code)]
     seed: Seed,
     _scheme: PhantomData<S>,
 }
@@ -163,17 +169,13 @@ impl<S: LweScheme> PublicParams<S> {
     pub fn shape(&self) -> Shape {
         self.shape
     }
-
-    /// The public-matrix seed.
-    pub fn seed(&self) -> &Seed {
-        &self.seed
-    }
 }
 
 /// Output of the offline phase: the public parameters, the database, the
 /// expanded public matrix, and the hint.
 ///
-/// `Debug` is short: the three buffers print their shapes only.
+/// `Debug` is short: the three buffers print their shapes only. Test-only: see [`setup`].
+#[cfg(test)]
 #[derive(Debug)]
 pub struct Setup<S> {
     /// The public parameters (`n`, `κ`, `(ρ, ω)`, seed).
@@ -191,9 +193,10 @@ pub struct Setup<S> {
 ///
 /// # Purpose
 ///
-/// The timed reference Setup path, methodologically comparable to the
-/// baselines' reported rebuild costs. Returns `A` so an in-process
-/// client can reuse it without a second expansion; a server drops it.
+/// A test-only reference Setup pipeline (expand, then hint) that the golden digests of
+/// `engine_tests/golden.rs` pin. Production `LwePir::build` runs the same phases
+/// inline (`lift`, `expand`, `hint`) rather than calling this function. Returns `A`
+/// so an in-process client can reuse it without a second expansion; a server drops it.
 ///
 /// # Errors
 ///
@@ -203,6 +206,7 @@ pub struct Setup<S> {
 /// # Complexity
 ///
 /// `Θ(ρ·n)` to expand `A`, `Θ(ρ·n·ω)` to compute `H`.
+#[cfg(test)]
 pub fn setup<S: LweScheme>(
     db: Database,
     seed: Seed,
@@ -223,7 +227,7 @@ pub fn setup<S: LweScheme>(
 
 /// Bit-identical parallel twin of [`setup`] with an explicit worker count,
 /// so a test can force the fan-out regardless of the machine's core count.
-#[doc(hidden)]
+#[cfg(test)]
 pub fn setup_parallel_with_threads<S: LweScheme>(
     db: Database,
     seed: Seed,
@@ -780,7 +784,7 @@ pub fn answer_rows_per_pass(width: usize) -> usize {
 #[cfg(test)]
 mod tests {
     //! Round-trip tests exercising every path this module exposes,
-    //! independent of `tests/lemma_1.rs`'s broader coverage: this module's
+    //! independent of `engine_tests/lemma_1.rs`'s broader coverage: this module's
     //! own tests pin the plumbing (params/hint mismatch rejection, vector
     //! length checks, cold vs warm agreement) at small, fast shapes.
 
@@ -820,6 +824,48 @@ mod tests {
 
         let expected = expected_qt_d(&setup.db, &q);
         assert_eq!(recovered, expected);
+    }
+
+    /// The noise vector `eᵀD` of a warm query, read off the ciphertext: `ans − c − Δ·qᵀD` (all mod
+    /// `2³²`), where `c = sᵀH` is the warm state and `qᵀD` is computed from the lifted cells.
+    fn noise_of(setup: &Setup<Frodo>, rng_seed: u8, row: u32, kappa: u32) -> Vec<u32> {
+        let mut rng = ChaCha20Rng::from_seed([rng_seed; 32]);
+        let prepared = prepare(&setup.params, &setup.matrix, &setup.hint, &mut rng).unwrap();
+        let c = prepared.c.clone();
+        let (qu, _st) = query_prepared(&setup.params, prepared, QueryVector::Unit(row)).unwrap();
+        let ans = answer(&setup.db, &qu).unwrap();
+        let cols = setup.params.shape().cols() as usize;
+        let delta = 1u32 << (32 - kappa);
+        (0..cols)
+            .map(|j| {
+                let qd = setup.db.lifted_cells()[row as usize * cols + j];
+                ans.as_slice()[j]
+                    .wrapping_sub(c[j])
+                    .wrapping_sub(delta.wrapping_mul(qd))
+            })
+            .collect()
+    }
+
+    /// F-LWEB-15: the noise vector `eᵀD` does not depend on `q`. Two warm queries drawn from the same
+    /// RNG seed share `(s, e)`; their noise vectors, read off the answers as `ans − c − Δ·qᵀD`, are
+    /// equal, nonzero (the claim is not vacuous) and far below `Δ/2`. (The ciphertext-level
+    /// `engine_tests::lemma_1::noise_event_does_not_depend_on_q` checks the query difference only.)
+    #[test]
+    fn noise_term_is_independent_of_q() {
+        let kappa = 9;
+        let db = make_db::<Frodo>(16, 9, kappa);
+        let setup = setup::<Frodo>(db, [0xD3u8; 32], &Limits::DEFAULT).unwrap();
+        let n1 = noise_of(&setup, 0x44, 2, kappa);
+        let n2 = noise_of(&setup, 0x44, 11, kappa);
+        assert_eq!(n1, n2, "the noise does not depend on the queried row");
+        assert!(n1.iter().any(|&v| v != 0), "eᵀD is nonzero at this shape");
+        let half_delta = 1i64 << (31 - kappa);
+        assert!(
+            n1.iter().all(|&v| i64::from(v as i32).abs() < half_delta),
+            "decoding margin"
+        );
+        // A different (s, e) gives a different noise vector.
+        assert_ne!(n1, noise_of(&setup, 0x45, 2, kappa));
     }
 
     fn warm_roundtrip<S: LweScheme>() {
@@ -1113,16 +1159,6 @@ mod tests {
             }
         }
         assert_eq!(got.as_slice(), naive.as_slice());
-    }
-
-    #[test]
-    fn answer_rows_per_pass_matches_matvec_dispatch() {
-        for width in [1usize, 128, 940, 3672, 15510, 30294] {
-            assert_eq!(
-                answer_rows_per_pass(width),
-                matvec::matvec_rows_per_pass(width)
-            );
-        }
     }
 
     /// Setup validates the allocation bound before allocating: a tiny

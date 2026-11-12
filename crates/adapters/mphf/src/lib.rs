@@ -46,7 +46,8 @@
 //!
 //! `delta_R = 0` (the function is exact on the stored keys) and `xi_R = 2^-f`, both `Derived`.
 //! `plan.map_bytes` models the serialized size as `bits_per_key * m / 8` (2.12 for PHast, 2.16 for FMPHGO;
-//! `PlanBasis::Model`); after a build [`MphfPublic::map_bytes`] is the measured size.
+//! `PlanBasis::Model`); after a build [`MphfPublic::map_bytes`] is the measured size. The compose cost report of
+//! a built instance still takes the plan's modelled size (D96).
 use keyword_pir_core::ct::ct_eq_u64_mask;
 use keyword_pir_core::wire::take;
 use keyword_pir_core::{
@@ -410,8 +411,13 @@ impl Adapter for Mphf {
                 "codec fingerprint bits differ from the adapter's",
             ));
         }
-        if kv.value_len() != codec.value_bytes() as usize {
-            return Err(Error::invalid("codec value bytes differ from the store's"));
+        let value_len = u64::try_from(kv.value_len()).unwrap_or(u64::MAX);
+        if u64::from(codec.value_bytes()) != value_len {
+            return Err(Error::ShapeMismatch {
+                what: "value length",
+                expected: u64::from(codec.value_bytes()),
+                got: value_len,
+            });
         }
         let m = kv.len();
         if m == 0 {
@@ -427,6 +433,11 @@ impl Adapter for Mphf {
                 max: ctx.limits().max_buffer_words,
             })?;
         ctx.limits().check("mphf cells", total)?;
+        // The duplicate set is counted before it is allocated: about eight `u32` words per key (D106).
+        ctx.limits().check(
+            "mphf duplicate-key set",
+            u64::try_from(8 * u128::from(m64)).unwrap_or(u64::MAX),
+        )?;
 
         // Exact duplicate keys are an error, not a reseed.
         ctx.phase("place", || -> Result<()> {
