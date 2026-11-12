@@ -53,11 +53,19 @@ unknown-git       = "deny"
 # allow-git list to maintain.
 
 [advisories]
-# Defaults: deny yanked crates and known-vulnerable versions (RUSTSEC
-# advisory DB); nothing overridden here yet.
+# cargo-deny (0.16 and later) denies known-vulnerable versions (RUSTSEC advisory
+# DB) by default, but its default for yanked crates is only "warn", so a yanked
+# entry in Cargo.lock would not fail the `deny` job. Deny it explicitly.
+yanked = "deny"
 
 [bans]
 # A routine version bump on one side of a shared dependency shouldn't fail
 # CI before it is this workspace's turn to bump the other side; warn rather
 # than deny.
 multiple-versions = "warn"
+
+# A `*` or an open-ended version requirement lets cargo resolve any release, so
+# the lockfile alone would carry the version. Path dependencies carry no version
+# requirement and are exempt.
+wildcards = "deny"
+allow-wildcard-paths = true

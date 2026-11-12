@@ -1,0 +1,13 @@
+setup-256 ibff-s@256,d3
+setup-256 ibff-f@256,d3
+setup-256 ibff-hom-f@256,d3
+setup-256 kpir-kvs-s@256,d3
+setup-256 kpir-kvs-f@256,d3
+setup-256 kpir-hash-s@256
+setup-256 kpir-hash-f@256
+setup-256 risepir-s@256
+setup-256 risepir-f@256
+setup-256 chalamet-layout-f@256
+setup-256 kpir-index-s@256
+setup-256 lanepir-s@256
+setup-256 lanepir-f@256

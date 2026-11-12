@@ -39,8 +39,10 @@
 # Before the first variant: machine.md and toolchain.txt (as the machine and
 # toolchain steps of reproduce-paper.sh) and one release build plus
 # `cargo bench --no-run`; then every variant of the set is checked to exist in
-# the recipe registry (`keyword-pir-bench list`). Pins must already be in the
-# recipes (a paper-scale recipe without pins refuses to run).
+# the recipe registry (`keyword-pir-bench list`). The list of 26 variants below is
+# still written by hand (no recipe tag or `list` array names the AWS set yet), so
+# the count guard (EXPECT_COUNT) is what catches drift. Pins must already be in
+# the recipes (a paper-scale recipe without pins refuses to run).
 #
 # Usage:
 #   scripts/cloud/run-set.sh --set <answer|setup-256|setup-1024>
@@ -137,9 +139,11 @@ esac
   || die "run-set: set $SET has ${#VARIANTS[@]} variants, expected $EXPECT_COUNT (the list in this script is out of step)"
 
 cd "$ROOT"
+# The codegen guard also runs under --dry-run: the commands it prints are only
+# valid for an environment the guard accepts.
+check_rustflags
 if [ "$DRY_RUN" -eq 0 ]; then
   check_toolchain
-  check_rustflags
   check_idle
 fi
 
@@ -163,13 +167,26 @@ if [ -z "${KWPIR_RUN_ID:-}" ]; then
 fi
 export KWPIR_RUN_ID
 
-# A fresh run must not append to the CSVs of the same set a second time.
+# A fresh run must not append to the CSVs of the same set a second time. The
+# bookkeeping files catch a run that finished or failed a variant; the CSV
+# itself also catches one killed before its first variant was recorded. setup.csv
+# is shared by setup-256 and setup-1024 in one directory, so it counts only when
+# no setup set has been recorded yet.
 if [ "$RESUME" -eq 0 ] && [ "$DRY_RUN" -eq 0 ]; then
   for f in "$DONE_FILE" "$FAILED_FILE"; do
     if [ -f "$f" ] && grep -q "^$SET " "$f"; then
       die "run-set: $f already lists variants of set $SET -- pass --resume to continue, or use a new --results-dir"
     fi
   done
+  case "$SET" in
+    answer) _csv="$RESULTS_DIR/answer.csv"; _recorded="^answer " ;;
+    *) _csv="$RESULTS_DIR/setup.csv"; _recorded="^setup-" ;;
+  esac
+  if [ -f "$_csv" ] && [ "$(wc -l <"$_csv")" -gt 1 ] \
+    && ! { [ -f "$DONE_FILE" ] && grep -q "$_recorded" "$DONE_FILE"; } \
+    && ! { [ -f "$FAILED_FILE" ] && grep -q "$_recorded" "$FAILED_FILE"; }; then
+    die "run-set: $_csv already holds rows (a run that was killed before its first variant finished?) -- pass --resume, or use a new --results-dir"
+  fi
 fi
 
 export KWPIR_RESULTS_DIR="$RESULTS_DIR"
@@ -178,7 +195,8 @@ export KWPIR_TABLE="$TABLE"
 export_provenance
 # run_step prints "<prefix> --resume-from <step>" on a failure; this driver has
 # no such flag, so the trailing '#' keeps the printed line a pasteable command.
-export KWPIR_RESUME_PREFIX="scripts/cloud/run-set.sh --set $SET --results-dir $RESULTS_DIR --resume #"
+KWPIR_RESUME_PREFIX="scripts/cloud/run-set.sh --set $SET --results-dir $(printf '%q' "$RESULTS_DIR") --resume #"
+export KWPIR_RESUME_PREFIX
 
 # /usr/bin/time (run_step) execs its command directly and cannot see this
 # shell's functions or redirections, so a step that needs either runs through a
@@ -194,6 +212,9 @@ _TOOLCHAIN_RECORD='out="$1"
   (shasum -a 256 Cargo.lock 2>/dev/null || sha256sum Cargo.lock) | cut -d" " -f1
   printf "git describe: "
   git describe --tags --always --dirty 2>/dev/null || echo unknown
+  printf "codegen environment (empty on a contract run): "
+  env | grep -E "$KWPIR_CONTRACT_ENV_RE" | tr "\n" " " || true
+  echo
 } >"$out"
 cargo build --release --locked -p keyword-pir-bench
 cargo bench --no-run --locked -p keyword-pir-bench'

@@ -1,0 +1,9 @@
+# scripts/check-claims.sh --paper: labels of the paper that need no row in
+# docs/math.md. One entry per line: <label>|<reason>. Keep it short; a claim
+# with a test belongs in the index, not here.
+app:proofs|container of the proofs of the indexed claims, not a claim (D71)
+app:lanepir|alias of cor:lanepir (D95), recorded on its page
+app:eval|the evaluation appendix: measurements, not a claim
+app:framework|the framework appendix: definitions, not a claim
+app:interleave|the appendix proving Proposition 1; the claim is prop:interleave
+prop:rect|deliberately untested (the paper says so, main.tex around the claim count)
