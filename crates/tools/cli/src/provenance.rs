@@ -10,13 +10,31 @@ pub fn from_env(catalogue_hash: String) -> Provenance {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    from_lookup(|k| std::env::var(k).ok(), secs, catalogue_hash)
+    from_lookup_pid(
+        |k| std::env::var(k).ok(),
+        secs,
+        std::process::id(),
+        catalogue_hash,
+    )
 }
 
-/// The provenance from an arbitrary lookup of `KWPIR_*` variables and a time in Unix seconds.
+/// The provenance from an arbitrary lookup of `KWPIR_*` variables and a time in Unix seconds (process id 0).
 pub fn from_lookup(
     get: impl Fn(&str) -> Option<String>,
     unix_secs: u64,
+    catalogue_hash: String,
+) -> Provenance {
+    from_lookup_pid(get, unix_secs, 0, catalogue_hash)
+}
+
+/// [`from_lookup`] with the process id of the fallback run id. Without `KWPIR_RUN_ID` the id is
+/// `YYYYmmddTHHMMSSZ-manual-<pid>`, the format of the scripts' ids and of the bench's fallback, because a report
+/// takes the latest run of a group by comparing run ids as text, and `manual-<secs>` sorts above every
+/// `20261011T...` id (F-BENA-15).
+pub fn from_lookup_pid(
+    get: impl Fn(&str) -> Option<String>,
+    unix_secs: u64,
+    pid: u32,
     catalogue_hash: String,
 ) -> Provenance {
     let or = |key: &str, fallback: &str| match get(key) {
@@ -24,7 +42,13 @@ pub fn from_lookup(
         _ => fallback.to_string(),
     };
     Provenance {
-        run_id: or("KWPIR_RUN_ID", &format!("manual-{unix_secs}")),
+        run_id: or(
+            "KWPIR_RUN_ID",
+            &format!(
+                "{}-manual-{pid}",
+                utc_string(unix_secs).replace(['-', ':'], "")
+            ),
+        ),
         framework_version: env!("CARGO_PKG_VERSION").to_string(),
         git_commit: or("KWPIR_GIT_COMMIT", "unknown"),
         catalogue_hash,
@@ -105,7 +129,29 @@ mod tests {
         assert_eq!(p.utc, "2026-10-10T08:00:00Z");
         assert_eq!(p.git_commit, "unknown");
         assert_eq!(p.cpu, "unknown");
-        assert_eq!(p.run_id, "manual-1791619200");
+        assert_eq!(p.run_id, "20261010T080000Z-manual-0");
+    }
+
+    /// F-BENA-15: a fallback id sorts by its time among the script ids (`manual-<secs>` sorted above them all),
+    /// and the pid keeps two runs of one second apart.
+    #[test]
+    fn the_fallback_run_id_sorts_between_an_older_and_a_newer_script_id() {
+        let older = "20261011T083155Z-ip-172-31-38-195";
+        let newer = "20261012T000000Z-ip-172-31-38-195";
+        let at = |pid| from_lookup_pid(|_| None, 1_791_720_000, pid, "sha256:x".into()).run_id;
+        let manual = at(99);
+        assert!(
+            older < manual.as_str() && manual.as_str() < newer,
+            "{manual}"
+        );
+        assert_ne!(manual, at(100));
+        let set = from_lookup_pid(
+            |k| (k == "KWPIR_RUN_ID").then(|| "RID".to_string()),
+            0,
+            1,
+            "sha256:x".into(),
+        );
+        assert_eq!(set.run_id, "RID");
     }
 
     #[test]
