@@ -6,11 +6,14 @@ use keyword_pir_testkit::*;
 index_pir_conformance!(mock8, MockPir::new(8));
 index_pir_conformance!(mock16_lanes4, MockPir::new(16).with_lanes(4));
 index_pir_conformance!(mock9_stateful, MockPir::new(9).stateful(40), stateful = 40);
+// A failure model is present so that `log2_correctness` is not zero, but `roundtrip` and the other exact laws
+// need a PIR that essentially never fails: at 0.01 per recovered cell about 150 queries fail at least once with
+// probability 0.78, and the suite passed only because the old random stream happened to miss (review #203).
 index_pir_conformance!(
     mock8_lwe_like,
     MockPir::new(8)
         .sizes(SizeModel::LweLike { n: 64 })
-        .with_failure(FailureModel::Constant(0.01))
+        .with_failure(FailureModel::Constant(1e-9))
 );
 additive_conformance!(mock8_add, MockPir::new(8));
 additive_conformance!(mock9_lanes4_add, MockPir::new(9).with_lanes(4));

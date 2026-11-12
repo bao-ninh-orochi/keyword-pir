@@ -62,8 +62,16 @@ pub enum Flaw {
     ImpureSetup,
     /// The query nonce is derived from the public salt (`client_secrets_from_rng_only`).
     SecretReuse,
+    /// The query nonce is a hash of the public salt and a per-client counter, not of the rng
+    /// (`client_secrets_from_rng_only`): two queries of one client differ, two fresh clients repeat.
+    SecretFromCounter,
+    /// `recover` reads the lane of the client's last query instead of the one in its state
+    /// (`state_single_use`, on a packing mock).
+    RecoverUsesLastQuery,
     /// The plan understates the answer size (`wire`).
     WireLenLiar,
+    /// `answer` indexes the query without checking its length (`edge_errors`).
+    UncheckedQuery,
     /// `answer` is not a function of the query (`server_pure`).
     NondetAnswer,
     /// The query length leaks the index parity (`query_shape_independent`).
@@ -349,10 +357,20 @@ impl MockPir {
         self.consume(cp)?;
         let nonce = if self.has(Flaw::SecretReuse) {
             pp.salt.to_le_bytes()
+        } else if self.has(Flaw::SecretFromCounter) {
+            hash_u64(
+                "testkit/mock-counter",
+                &[0u8; 32],
+                cp.counter,
+                &pp.salt.to_le_bytes(),
+            )
+            .to_le_bytes()
         } else {
             rng.next_u64().to_le_bytes()
         };
         let broken = cp.broken;
+        cp.counter += 1;
+        cp.last_lane = state.lane;
         Ok((
             MockQuery {
                 nonce,
@@ -369,6 +387,22 @@ impl MockPir {
 
     fn product(&self, pp: &MockPublic, db: &MockDb, q: &MockQuery) -> Result<MockPartial> {
         let s = self.arrangement(pp)?;
+        if self.has(Flaw::UncheckedQuery) {
+            // The flaw: trust the query length, so a short query panics on the index.
+            let omega = usize::try_from(s.omega()).map_err(|_| Error::invalid("omega"))?;
+            let mut acc = vec![0u32; omega];
+            for r in 0..s.rows as usize {
+                let c = q.x[r];
+                let row = u32::try_from(r)
+                    .ok()
+                    .and_then(|r| db.0.row(r))
+                    .ok_or(Error::invariant("mock row"))?;
+                for (a, &v) in acc.iter_mut().zip(row) {
+                    *a = a.wrapping_add(c.wrapping_mul(u32::from(v)));
+                }
+            }
+            return Ok(MockPartial(acc));
+        }
         if q.x.len() != s.rows as usize {
             return Err(Error::ShapeMismatch {
                 what: "mock query",
@@ -443,6 +477,10 @@ pub struct MockDb(pub CellMatrix);
 pub struct MockClient {
     remaining: Option<u64>,
     broken: bool,
+    /// Queries made so far (read only by [`Flaw::SecretFromCounter`]).
+    counter: u64,
+    /// Lane of the last query (read only by [`Flaw::RecoverUsesLastQuery`]).
+    last_lane: u32,
 }
 
 /// A query: 8 bytes of client randomness, the dense selector in the clear, and padding (empty unless a
@@ -618,6 +656,8 @@ impl IndexPir for MockPir {
         Ok(MockClient {
             remaining: (pp.budget > 0).then_some(pp.budget),
             broken: self.has(Flaw::ClientNeedsSetupState),
+            counter: 0,
+            last_lane: 0,
         })
     }
 
@@ -663,7 +703,7 @@ impl IndexPir for MockPir {
     fn recover(
         &self,
         pp: &MockPublic,
-        _cpriv: &mut MockClient,
+        cpriv: &mut MockClient,
         state: MockState,
         answer: &MockAnswer,
     ) -> Result<Vec<u16>> {
@@ -674,7 +714,12 @@ impl IndexPir for MockPir {
             });
         }
         let w = s.width as usize;
-        let lo = state.lane as usize * w;
+        let lane = if self.has(Flaw::RecoverUsesLastQuery) {
+            cpriv.last_lane
+        } else {
+            state.lane
+        };
+        let lo = lane as usize * w;
         let raw = answer
             .0
             .get(lo..lo + w)
@@ -909,6 +954,8 @@ impl LinearAnswerPir for MockPir {
             client: MockClient {
                 remaining: self.stateful,
                 broken: false,
+                counter: 0,
+                last_lane: 0,
             },
             server: MockDb(db),
         })

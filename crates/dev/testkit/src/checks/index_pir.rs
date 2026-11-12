@@ -4,79 +4,90 @@ use crate::data::{const_cells, hex};
 use crate::{kp_ensure, kp_try};
 use keyword_pir_core::rand_core::SeedableRng;
 
-fn dbs_of<R: CryptoRng + ?Sized>(space: PlainSpace, n: u64, rng: &mut R) -> Result<Vec<CellArray>> {
-    Ok(vec![
-        random_cells(space, W, n, rng)?,
-        const_cells(space, W, n, 0)?,
-        const_cells(space, W, n, space.mask())?,
-    ])
+/// The three databases of a size: random, all-zero and all-max cells. Kind `0` draws from `rng`.
+fn db_of<R: CryptoRng + ?Sized>(
+    space: PlainSpace,
+    kind: u32,
+    n: u64,
+    rng: &mut R,
+) -> Result<CellArray> {
+    match kind {
+        0 => random_cells(space, W, n, rng),
+        1 => const_cells(space, W, n, 0),
+        _ => const_cells(space, W, n, space.mask()),
+    }
 }
 
 /// PIR-I1: `recover(answer(query(i))) == DB[i]` for sampled indices, row boundaries included, on random,
-/// all-zero and all-max databases of every size of the profile.
+/// all-zero and all-max databases of every size of the profile. Case `3s + j` is database `j` of size `s`, and
+/// everything it does comes from that case's seed, so `KWPIR_TESTKIT_SEED` with `KWPIR_TESTKIT_CASE` replays it.
 pub fn roundtrip<P: IndexPir>(p: &P, k: &Knobs) -> Check {
     const PROP: &str = "roundtrip";
     let space = p.plain_space();
-    let mut case = 0;
-    for n in k.pir_sizes() {
+    let cases = k
+        .pir_sizes()
+        .into_iter()
+        .flat_map(|n| (0..3u32).map(move |kind| (n, kind)));
+    for (case, (n, kind)) in (0u32..).zip(cases) {
+        if !k.case_on(case) {
+            continue;
+        }
         let mut rng = k.rng(PROP, case);
-        let dbs = kp_try!(
+        let src = kp_try!(
             k,
             PROP,
             FailureKind::Roundtrip,
             case,
-            dbs_of(space, n, &mut rng)
+            db_of(space, kind, n, &mut rng)
         );
-        for src in dbs {
-            let mut inst = kp_try!(
+        let mut inst = kp_try!(
+            k,
+            PROP,
+            FailureKind::Roundtrip,
+            case,
+            setup_inst(p, src, k.seed_u64(PROP, case), 1, &mut rng)
+        );
+        let lanes = kp_try!(k, PROP, FailureKind::Roundtrip, case, p.plan_for(&inst.pp))
+            .arrangement
+            .lanes;
+        for i in sample_indices(k, n, lanes, &mut rng) {
+            let (q, st) = kp_try!(
                 k,
                 PROP,
                 FailureKind::Roundtrip,
                 case,
-                setup_inst(p, src, k.seed_u64(PROP, case), 1, &mut rng)
+                p.query(&inst.pp, &mut inst.cp, i, &mut rng)
             );
-            let lanes = kp_try!(k, PROP, FailureKind::Roundtrip, case, p.plan_for(&inst.pp))
-                .arrangement
-                .lanes;
-            for i in sample_indices(k, n, lanes, &mut rng) {
-                let (q, st) = kp_try!(
-                    k,
-                    PROP,
-                    FailureKind::Roundtrip,
-                    case,
-                    p.query(&inst.pp, &mut inst.cp, i, &mut rng)
-                );
-                let a = kp_try!(
-                    k,
-                    PROP,
-                    FailureKind::Roundtrip,
-                    case,
-                    p.answer(&inst.pp, &inst.db, &q)
-                );
-                let got = kp_try!(
-                    k,
-                    PROP,
-                    FailureKind::Roundtrip,
-                    case,
-                    p.recover(&inst.pp, &mut inst.cp, st, &a)
-                );
-                kp_ensure!(
-                    k,
-                    PROP,
-                    FailureKind::Roundtrip,
-                    case,
-                    Some(got.as_slice()) == inst.src.cell(i),
-                    "N={n} index {i}: got {got:?}, want {:?}",
-                    inst.src.cell(i)
-                );
-            }
-            case += 1;
+            let a = kp_try!(
+                k,
+                PROP,
+                FailureKind::Roundtrip,
+                case,
+                p.answer(&inst.pp, &inst.db, &q)
+            );
+            let got = kp_try!(
+                k,
+                PROP,
+                FailureKind::Roundtrip,
+                case,
+                p.recover(&inst.pp, &mut inst.cp, st, &a)
+            );
+            kp_ensure!(
+                k,
+                PROP,
+                FailureKind::Roundtrip,
+                case,
+                Some(got.as_slice()) == inst.src.cell(i),
+                "N={n} index {i}: got {got:?}, want {:?}",
+                inst.src.cell(i)
+            );
         }
     }
     PASS
 }
 
-/// PIR-I6: an index at or past the arrangement, `N = 0` and another plaintext space are errors, never panics.
+/// PIR-I6: an index at or past the arrangement, `N = 0`, another plaintext space and malformed queries (a query
+/// of another instance, mutants of a valid one) are errors, never panics.
 pub fn edge_errors<P: IndexPir>(p: &P, k: &Knobs) -> Check {
     const PROP: &str = "edge_errors";
     let space = p.plain_space();
@@ -168,7 +179,68 @@ pub fn edge_errors<P: IndexPir>(p: &P, k: &Knobs) -> Check {
         }
         Some(Err(_)) => {}
     }
-    // Malformed server input: garbage that parses as a query must not panic `answer`.
+    // Malformed server input must not panic `answer` (an error is fine). Raw junk rarely parses as a query, so
+    // the malformed queries are built from valid ones: a well-formed query of another instance (another number
+    // of rows) and byte-level mutants of a valid query. `reached` counts the mutants that parsed and went to
+    // `answer`: a check that never reaches `answer` proves nothing.
+    let mut malformed: Vec<(String, P::Query)> = Vec::new();
+    for n in [1u64, 64] {
+        let foreign = kp_try!(
+            k,
+            PROP,
+            FailureKind::EdgeError,
+            7,
+            random_cells(space, W, n, &mut rng)
+        );
+        let mut other = kp_try!(
+            k,
+            PROP,
+            FailureKind::EdgeError,
+            7,
+            setup_inst(p, foreign, k.seed_u64(PROP, 7), 1, &mut rng)
+        );
+        let (q, _) = kp_try!(
+            k,
+            PROP,
+            FailureKind::EdgeError,
+            7,
+            p.query(&other.pp, &mut other.cp, 0, &mut rng)
+        );
+        malformed.push((format!("a query of another instance (N = {n})"), q));
+    }
+    let (valid, _) = kp_try!(
+        k,
+        PROP,
+        FailureKind::EdgeError,
+        7,
+        p.query(&inst.pp, &mut inst.cp, 0, &mut rng)
+    );
+    let mutated = mutants(&valid, 32, &mut rng);
+    let reached = mutated.len();
+    malformed.extend(
+        mutated
+            .into_iter()
+            .enumerate()
+            .map(|(i, q)| (format!("mutant {i} of a valid query"), q)),
+    );
+    kp_ensure!(
+        k,
+        PROP,
+        FailureKind::EdgeError,
+        7,
+        reached > 0,
+        "no mutant of a valid query parsed, so the malformed-query half never reached answer"
+    );
+    for (what, q) in &malformed {
+        if no_panic(|| p.answer(&inst.pp, &inst.db, q).map(|_| ())).is_none() {
+            return Err(k.fail(
+                FailureKind::EdgeError,
+                PROP,
+                6,
+                format!("answer on {what} panicked"),
+            ));
+        }
+    }
     for junk in [
         vec![0u8; 12],
         vec![0xFF; 40],
@@ -195,6 +267,9 @@ pub fn setup_is_pure<P: IndexPir>(p: &P, k: &Knobs) -> Check {
     let space = p.plain_space();
     for (case, n) in [7u64, 64].into_iter().enumerate() {
         let case = u32::try_from(case).unwrap_or(0);
+        if !k.case_on(case) {
+            continue;
+        }
         let mut rng = k.rng(PROP, case);
         let src = kp_try!(
             k,
@@ -287,8 +362,12 @@ pub fn setup_is_pure<P: IndexPir>(p: &P, k: &Knobs) -> Check {
     PASS
 }
 
-/// RULE-S2: with the same setup, the query is a function of the client `rng` alone, and different randomness
-/// gives different query bytes.
+/// RULE-S2: with the same setup, the query is a function of the client `rng` alone. Three fresh setups with one
+/// seed give three clients: the first query of clients `a` and `b` with the same rng must be byte-identical, the
+/// first query of client `c` with another rng must differ, and a second query of client `a` with the replayed
+/// rng must repeat the first (unless the PIR is declared `stateful`, whose client state moves with every query).
+/// A PIR that derives its query secret from public data and a per-client counter is caught by the `c` query
+/// (the counter is 0 on every fresh client, so the rng cannot be what differs) and by the replay.
 pub fn client_secrets_from_rng_only<P: IndexPir>(p: &P, k: &Knobs) -> Check {
     const PROP: &str = "client_secrets_from_rng_only";
     let space = p.plain_space();
@@ -313,6 +392,13 @@ pub fn client_secrets_from_rng_only<P: IndexPir>(p: &P, k: &Knobs) -> Check {
         PROP,
         FailureKind::SecretFromSeed,
         0,
+        setup_inst(p, src.clone(), seed, 1, &mut rng)
+    );
+    let mut c = kp_try!(
+        k,
+        PROP,
+        FailureKind::SecretFromSeed,
+        0,
         setup_inst(p, src, seed, 1, &mut rng)
     );
     kp_ensure!(
@@ -320,29 +406,26 @@ pub fn client_secrets_from_rng_only<P: IndexPir>(p: &P, k: &Knobs) -> Check {
         PROP,
         FailureKind::SecretFromSeed,
         0,
-        !bytes_differ(&a.pp, &b.pp),
-        "Public differs between two setups with one seed"
+        !bytes_differ(&a.pp, &b.pp) && !bytes_differ(&a.pp, &c.pp),
+        "Public differs between setups with one seed"
     );
     if k.secret_free {
         return PASS;
     }
-    let (mut r1, mut r2) = (
-        ChaCha20Rng::seed_from_u64(11),
-        ChaCha20Rng::seed_from_u64(12),
-    );
+    let seeded = |s: u64| ChaCha20Rng::seed_from_u64(s);
     let (q1, _) = kp_try!(
         k,
         PROP,
         FailureKind::SecretFromSeed,
         1,
-        p.query(&a.pp, &mut a.cp, 3, &mut r1)
+        p.query(&a.pp, &mut a.cp, 3, &mut seeded(11))
     );
     let (q2, _) = kp_try!(
         k,
         PROP,
         FailureKind::SecretFromSeed,
         1,
-        p.query(&a.pp, &mut a.cp, 3, &mut r2)
+        p.query(&c.pp, &mut c.cp, 3, &mut seeded(12))
     );
     kp_ensure!(
         k,
@@ -350,15 +433,14 @@ pub fn client_secrets_from_rng_only<P: IndexPir>(p: &P, k: &Knobs) -> Check {
         FailureKind::SecretFromSeed,
         1,
         bytes_differ(&q1, &q2),
-        "two client rngs gave identical query bytes: the query is not drawn from the rng"
+        "two fresh clients with different rngs gave identical query bytes: the query is not drawn from the rng"
     );
-    let mut r1b = ChaCha20Rng::seed_from_u64(11);
     let (q3, _) = kp_try!(
         k,
         PROP,
         FailureKind::SecretFromSeed,
         2,
-        p.query(&b.pp, &mut b.cp, 3, &mut r1b)
+        p.query(&b.pp, &mut b.cp, 3, &mut seeded(11))
     );
     kp_ensure!(
         k,
@@ -366,8 +448,31 @@ pub fn client_secrets_from_rng_only<P: IndexPir>(p: &P, k: &Knobs) -> Check {
         FailureKind::SecretFromSeed,
         2,
         !bytes_differ(&q1, &q3),
-        "the same rng gave different query bytes"
+        "the same rng gave different query bytes on two fresh clients"
     );
+    if k.stateful.is_none() {
+        let (q4, _) = kp_try!(
+            k,
+            PROP,
+            FailureKind::SecretFromSeed,
+            3,
+            p.query(&a.pp, &mut a.cp, 3, &mut seeded(11))
+        );
+        kp_ensure!(
+            k,
+            PROP,
+            FailureKind::SecretFromSeed,
+            3,
+            !bytes_differ(&q1, &q4),
+            "a second query of one client with a replayed rng differs from its first: the query depends on \
+             client state, not on the rng alone (declare the PIR `stateful` if that is intended)"
+        );
+    } else {
+        eprintln!(
+            "[testkit] SKIP {}/{PROP} replay: the PIR is stateful",
+            k.suite
+        );
+    }
     PASS
 }
 
@@ -375,9 +480,12 @@ pub fn client_secrets_from_rng_only<P: IndexPir>(p: &P, k: &Knobs) -> Check {
 pub fn wire<P: IndexPir>(p: &P, k: &Knobs) -> Check {
     const PROP: &str = "wire";
     let space = p.plain_space();
-    let mut rng = k.rng(PROP, 0);
     for (case, n) in [1u64, 7, 64].into_iter().enumerate() {
         let case = u32::try_from(case).unwrap_or(0);
+        if !k.case_on(case) {
+            continue;
+        }
+        let mut rng = k.rng(PROP, case);
         let src = kp_try!(
             k,
             PROP,
@@ -745,6 +853,9 @@ pub fn plan_matches_pp<P: IndexPir>(p: &P, k: &Knobs) -> Check {
     let space = p.plain_space();
     for (case, n) in k.pir_sizes().into_iter().enumerate() {
         let case = u32::try_from(case).unwrap_or(0);
+        if !k.case_on(case) {
+            continue;
+        }
         let mut rng = k.rng(PROP, case);
         let src = kp_try!(
             k,

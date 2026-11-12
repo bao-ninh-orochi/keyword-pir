@@ -1,7 +1,11 @@
 //! Profiles, sizes, seeds and failures shared by every check (design `08` section 1).
 //!
 //! Randomness is a `ChaCha20Rng` seeded from SHAKE128 of `(suite, property, case, tier)` and the optional
-//! `KWPIR_TESTKIT_SEED` override, so a failure prints everything needed to reproduce it.
+//! `KWPIR_TESTKIT_SEED` override, so a failure prints everything needed to reproduce it. A check derives
+//! everything a case does (data, indices, setup seed, client rng) from that case's seed alone, so replaying
+//! `KWPIR_TESTKIT_SEED=<hex> KWPIR_TESTKIT_CASE=<n>` reruns exactly the case that failed. A malformed value of
+//! `KWPIR_TESTKIT_PROFILE`, `KWPIR_TESTKIT_SEED` or `KWPIR_TESTKIT_CASE` panics with a message: a run that did
+//! not use the override the user typed must not look like one that did. An empty value counts as unset.
 use keyword_pir_core::PlainSpace;
 use keyword_pir_core::rand_core::SeedableRng;
 use keyword_pir_hash::{derive_seed, derive_seed_indexed, master_from_u64};
@@ -20,14 +24,56 @@ pub enum Tier {
 }
 
 impl Tier {
-    /// The tier named by `KWPIR_TESTKIT_PROFILE` (`tiny`, `small`, `heavy`), `Tiny` if unset or unknown.
-    pub fn from_env() -> Tier {
-        match std::env::var("KWPIR_TESTKIT_PROFILE").as_deref() {
-            Ok("small") => Tier::Small,
-            Ok("heavy") => Tier::Heavy,
-            _ => Tier::Tiny,
+    /// The tier named by `tiny`, `small` or `heavy` (lower case, exact).
+    pub fn parse(s: &str) -> Option<Tier> {
+        match s {
+            "tiny" => Some(Tier::Tiny),
+            "small" => Some(Tier::Small),
+            "heavy" => Some(Tier::Heavy),
+            _ => None,
         }
     }
+
+    /// The tier named by `KWPIR_TESTKIT_PROFILE` (`tiny`, `small`, `heavy`), `Tiny` if unset or empty.
+    ///
+    /// # Panics
+    /// On any other value (for example `Heavy`): a typo must not silently run the Tiny tier.
+    pub fn from_env() -> Tier {
+        match env_value("KWPIR_TESTKIT_PROFILE") {
+            None => Tier::Tiny,
+            Some(s) => Tier::parse(&s).unwrap_or_else(|| {
+                panic!("KWPIR_TESTKIT_PROFILE={s:?} is not one of tiny, small, heavy (lower case)")
+            }),
+        }
+    }
+}
+
+/// The value of environment variable `name`; `None` if unset or empty.
+///
+/// # Panics
+/// If the value is not valid Unicode.
+fn env_value(name: &str) -> Option<String> {
+    match std::env::var(name) {
+        Ok(s) if s.is_empty() => None,
+        Ok(s) => Some(s),
+        Err(std::env::VarError::NotPresent) => None,
+        Err(e) => panic!("{name}: {e}"),
+    }
+}
+
+/// Parse a `KWPIR_TESTKIT_SEED` value: exactly 64 hex digits.
+pub fn parse_seed_override(s: &str) -> core::result::Result<[u8; 32], String> {
+    if s.len() != 64 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(format!(
+            "KWPIR_TESTKIT_SEED must be 64 hex digits (the seed= value of a failure), got {} bytes: {s:?}",
+            s.len()
+        ));
+    }
+    let mut b = [0u8; 32];
+    for (i, c) in b.iter_mut().enumerate() {
+        *c = u8::from_str_radix(&s[2 * i..2 * i + 2], 16).map_err(|e| e.to_string())?;
+    }
+    Ok(b)
 }
 
 /// What a check found wrong. One kind per negative control (design `08` section 2).
@@ -194,22 +240,18 @@ pub struct Knobs {
     pub max_support: Option<usize>,
     base: [u8; 32],
     over: Option<[u8; 32]>,
+    only_case: Option<u32>,
 }
 
 impl Knobs {
     /// Knobs for `suite` at the env tier capped at `cap`.
     pub fn new(suite: &str, cap: Tier) -> Knobs {
         let tier = Tier::from_env().min(cap);
-        let over = std::env::var("KWPIR_TESTKIT_SEED").ok().and_then(|s| {
-            if s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()) {
-                let mut b = [0u8; 32];
-                for (i, c) in b.iter_mut().enumerate() {
-                    *c = u8::from_str_radix(&s[2 * i..2 * i + 2], 16).ok()?;
-                }
-                Some(b)
-            } else {
-                None
-            }
+        let over = env_value("KWPIR_TESTKIT_SEED")
+            .map(|s| parse_seed_override(&s).unwrap_or_else(|e| panic!("{e}")));
+        let only_case = env_value("KWPIR_TESTKIT_CASE").map(|s| {
+            s.parse::<u32>()
+                .unwrap_or_else(|e| panic!("KWPIR_TESTKIT_CASE={s:?} is not a case number: {e}"))
         });
         let base = derive_seed(&master_from_u64(0), &format!("testkit/v1/{suite}"));
         Knobs {
@@ -229,7 +271,27 @@ impl Knobs {
             plan_tolerance: 0.0,
             base,
             over,
+            only_case,
         }
+    }
+
+    /// The same knobs with every case seeded by `seed` (what `KWPIR_TESTKIT_SEED` does), for tests of the replay.
+    pub fn with_seed_override(mut self, seed: [u8; 32]) -> Knobs {
+        self.over = Some(seed);
+        self
+    }
+
+    /// The same knobs running only `case` (what `KWPIR_TESTKIT_CASE` does).
+    pub fn with_only_case(mut self, case: u32) -> Knobs {
+        self.only_case = Some(case);
+        self
+    }
+
+    /// Whether `case` runs: every case, or only `KWPIR_TESTKIT_CASE` when that is set. A check with a loop over
+    /// cases skips the others with `if !k.case_on(case) { continue; }` (a state-carrying loop must still do its
+    /// per-case set-up).
+    pub fn case_on(&self, case: u32) -> bool {
+        self.only_case.is_none_or(|c| c == case)
     }
 
     /// True (and prints the reason) if `property` is skipped.
@@ -332,8 +394,12 @@ impl Knobs {
     }
 
     /// The plaintext space of the adapter and keyword suites.
+    ///
+    /// # Panics
+    /// If `kappa` is not a valid plaintext exponent: a bad knob must not silently run at `kappa = 8`.
     pub fn space(&self) -> PlainSpace {
-        PlainSpace::pow2(self.kappa).unwrap_or_else(|_| PlainSpace::pow2(8).expect("kappa 8"))
+        PlainSpace::pow2(self.kappa)
+            .unwrap_or_else(|e| panic!("knob kappa = {} is not a plaintext space: {e}", self.kappa))
     }
 }
 

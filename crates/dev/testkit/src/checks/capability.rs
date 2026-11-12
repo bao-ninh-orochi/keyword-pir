@@ -434,6 +434,8 @@ pub fn sum_decode<A: SumDecode>(a: &A, small: Option<&A>, k: &Knobs) -> Check {
     );
     let n = k.absent_keys();
     let (ws, ds) = (s.geometry(&bs.enc.public).cell_width as usize, s.probes());
+    // The garbage cells of case 1 come from case 1's seed, not from the stream that case 0 left behind.
+    let mut rng = k.rng(PROP, 1);
     let mut hits = 0u64;
     let key = SyntheticKv::key(0);
     for _ in 0..n {

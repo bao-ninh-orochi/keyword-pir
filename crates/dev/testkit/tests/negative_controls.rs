@@ -45,6 +45,11 @@ fn index_pir_controls() {
         FailureKind::EdgeError,
     );
     trips(
+        index_pir::edge_errors(&flawed(Flaw::UncheckedQuery), &k),
+        FailureKind::EdgeError,
+    );
+    passes(index_pir::edge_errors(&mock(), &k));
+    trips(
         index_pir::setup_is_pure(&flawed(Flaw::ImpureSetup), &k),
         FailureKind::SetupImpure,
     );
@@ -52,6 +57,11 @@ fn index_pir_controls() {
         index_pir::client_secrets_from_rng_only(&flawed(Flaw::SecretReuse), &k),
         FailureKind::SecretFromSeed,
     );
+    trips(
+        index_pir::client_secrets_from_rng_only(&flawed(Flaw::SecretFromCounter), &k),
+        FailureKind::SecretFromSeed,
+    );
+    passes(index_pir::client_secrets_from_rng_only(&mock(), &k));
     trips(
         index_pir::wire(&flawed(Flaw::WireLenLiar), &k),
         FailureKind::Wire,
