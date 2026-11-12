@@ -305,6 +305,29 @@ fn keyword_mutants_trip_their_checks() {
 }
 
 #[test]
+fn a_pir_that_processes_fewer_cells_than_its_plan_claims_fails_costs() {
+    // The declared cells come from the plan, so only the cell probe can see this (review #202).
+    use keyword_pir_testkit::mock::Flaw;
+    use keyword_pir_testkit::wrappers::Counting;
+    let k = knobs("ctl-cells");
+    let red = |m: MockPir| {
+        PartiteReduction::new(
+            Counting::with_mock_probe(m),
+            Interleave::new(ToyBff::default()),
+        )
+    };
+    let honest = red(MockPir::new(8));
+    let c = honest.pir().counters();
+    keyword::costs_match_wire(&honest, &k, Some(c)).unwrap();
+    let flawed = red(MockPir::new(8).with_flaw(Flaw::ProcessesHalfRows));
+    let c = flawed.pir().counters();
+    trips(
+        keyword::costs_match_wire(&flawed, &k, Some(c)),
+        FailureKind::KwCosts,
+    );
+}
+
+#[test]
 fn a_reduction_that_sums_finished_answers_fails_e2e() {
     let k = knobs("ctl-hom");
     let good =

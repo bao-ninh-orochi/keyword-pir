@@ -395,3 +395,46 @@ fn a_vacuous_pass_is_recorded_as_a_skip() {
     // A W2 that does exercise a zero coefficient (the Ribbon band bits) is not a skip.
     passes(capability::windowed_w2(&ToyRibbon::new(32), &k));
 }
+
+#[test]
+fn counting_with_a_probe_sees_the_work_a_pir_really_does() {
+    // The plan-declared cells of `Counting` are the PIR's own claim; with the probe the cells actually
+    // multiplied are measured, so a PIR that works on fewer cells than its plan says is visible (review #202).
+    use keyword_pir_core::rand_core::SeedableRng;
+    use keyword_pir_core::{BuildCtx, IndexPir, Seed};
+    use keyword_pir_testkit::data::random_cells;
+    use keyword_pir_testkit::wrappers::Counting;
+    use rand_chacha::ChaCha20Rng;
+
+    let run = |flaw: Option<Flaw>| -> (Vec<u64>, Vec<u64>) {
+        let mut m = MockPir::new(8).with_lanes(4);
+        if let Some(f) = flaw {
+            m = m.with_flaw(f);
+        }
+        let pir = Counting::with_mock_probe(m);
+        let c = pir.counters();
+        let mut rng = ChaCha20Rng::seed_from_u64(1);
+        let src = random_cells(pir.plain_space(), 3, 64, &mut rng).unwrap();
+        let mut ctx = BuildCtx::new(Seed::from_u64(1));
+        let mut s = pir.setup(src, &mut ctx, &mut rng).unwrap();
+        c.reset();
+        for i in [0u64, 40] {
+            let (q, _) = pir.query(&s.public, &mut s.client, i, &mut rng).unwrap();
+            pir.answer(&s.public, &s.server, &q).unwrap();
+        }
+        (c.cells_per_run(), c.measured_cells_per_run())
+    };
+    let (declared, measured) = run(None);
+    assert_eq!(declared, vec![64, 64]);
+    assert_eq!(
+        measured, declared,
+        "an honest mock works on what its plan says"
+    );
+    let (declared, measured) = run(Some(Flaw::ProcessesHalfRows));
+    assert_eq!(declared, vec![64, 64], "the plan still claims every cell");
+    assert_eq!(
+        measured,
+        vec![32, 32],
+        "the flawed mock multiplies half the rows"
+    );
+}

@@ -70,6 +70,9 @@ pub enum Flaw {
     RecoverUsesLastQuery,
     /// The plan understates the answer size (`wire`).
     WireLenLiar,
+    /// `answer` multiplies only the first half of the rows (`Counting` with a cell probe: the cells actually
+    /// processed fall below the cells the plan declares).
+    ProcessesHalfRows,
     /// `answer` indexes the query without checking its length (`edge_errors`).
     UncheckedQuery,
     /// `answer` is not a function of the query (`server_pure`).
@@ -129,6 +132,7 @@ pub struct MockPir {
     size: SizeModel,
     flaw: Option<Flaw>,
     counter: Arc<AtomicU64>,
+    cells_worked: Arc<AtomicU64>,
 }
 
 impl fmt::Debug for MockPir {
@@ -157,6 +161,7 @@ impl MockPir {
             size: SizeModel::Compact,
             flaw: None,
             counter: Arc::new(AtomicU64::new(0)),
+            cells_worked: Arc::new(AtomicU64::new(0)),
         }
     }
 
@@ -195,6 +200,13 @@ impl MockPir {
     pub fn with_flaw(mut self, flaw: Flaw) -> Self {
         self.flaw = Some(flaw);
         self
+    }
+
+    /// A counter of the cells `answer` and `answer_partial` actually multiplied: every row the product visits
+    /// counts `lanes` cells, so an honest run adds the plan's `cells_processed` (`rows x lanes`). Hand it to
+    /// `Counting::with_cell_probe` to compare the measured work with the declared one.
+    pub fn cell_probe(&self) -> Arc<AtomicU64> {
+        Arc::clone(&self.cells_worked)
     }
 
     fn has(&self, f: Flaw) -> bool {
@@ -412,7 +424,16 @@ impl MockPir {
         }
         let omega = usize::try_from(s.omega()).map_err(|_| Error::invalid("omega"))?;
         let mut acc = vec![0u32; omega];
-        for (r, &c) in q.x.iter().enumerate() {
+        let visited = if self.has(Flaw::ProcessesHalfRows) {
+            q.x.len() / 2
+        } else {
+            q.x.len()
+        };
+        self.cells_worked.fetch_add(
+            (visited as u64).saturating_mul(u64::from(s.lanes)),
+            Ordering::Relaxed,
+        );
+        for (r, &c) in q.x.iter().enumerate().take(visited) {
             if c == 0 {
                 continue;
             }

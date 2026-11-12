@@ -156,8 +156,11 @@ pub fn e2e<K: KeywordPir>(kp: &K, k: &Knobs) -> Check {
 }
 
 /// KW2, 06 section 6.5: `CostReport` columns equal the measured payload lengths, and (with a `Counting` PIR)
-/// the number of queries, answers, `Answer` runs and cells processed over those runs. "Answer runs k times,
-/// each on a database of N cells" is the wording of D31.
+/// the number of queries, answers and `Answer` runs, and the cells those runs declare in the PIR's plan
+/// (`answer_cells` is built from the same plan field, so that comparison checks the run multiplicity and which
+/// instance's plan each run used, not the work itself). A `Counting` PIR with a cell probe
+/// (`Counting::with_cell_probe`) also compares the cells the runs actually processed with `answer_cells`.
+/// "Answer runs k times, each on a database of N cells" is the wording of D31.
 pub fn costs_match_wire<K: KeywordPir>(
     kp: &K,
     k: &Knobs,
@@ -258,8 +261,25 @@ pub fn costs_match_wire<K: KeywordPir>(
             FailureKind::KwCosts,
             0,
             got == want,
-            "(queries, answers, runs, cells): counted {got:?} != cost {want:?}"
+            "(queries, answers, runs, declared cells): counted {got:?} != cost {want:?}"
         );
+        let measured = c.measured_cells_per_run();
+        if measured.is_empty() {
+            k.note_skip(
+                PROP,
+                "no cell probe: only the cells declared in the PIR's plan are counted",
+            );
+        } else {
+            kp_ensure!(
+                k,
+                PROP,
+                FailureKind::KwCosts,
+                0,
+                measured.iter().sum::<u64>() == cost.answer_cells,
+                "cells actually processed {measured:?} != cost answer_cells {}",
+                cost.answer_cells
+            );
+        }
     }
     PASS
 }
