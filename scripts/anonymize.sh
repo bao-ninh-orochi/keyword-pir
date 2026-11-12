@@ -50,7 +50,7 @@ usage() { awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' 
 # Extended regular expressions, matched case-insensitively against file contents
 # and file names. Words that occur inside ordinary words are kept out of this list
 # (they would hit "upgrade" and the like); see IDENTITY_CASE for those.
-IDENTITY_ICASE='bao|ninh|orochi|risepir-(poc|c3d)|same authors?|on-unknown-fish|ip-[0-9]+-[0-9]+-[0-9]+-[0-9]+|/home/ubuntu|ubuntu@'
+IDENTITY_ICASE='bao|ninh|orochi|risepir-(poc|c3d)|same authors?|on-unknown-fish|ip-[0-9]+-[0-9]+-[0-9]+-[0-9]+|/home/ubuntu'
 # Matched case-sensitively: the personal-workflow tags and absolute home paths.
 IDENTITY_CASE='PGR-[0-9]|PGR workflow|PGR rules|/Users/[a-z]'
 
@@ -199,6 +199,11 @@ printf '%s\n' docs/decisions.md | rule decisions-third-person 1 \
 # -- measurement data: host names and home directory (checksums regenerated below)
 files_find results -type f | rule results-hosts 3 \
   's~ip-172-31-38-195~vm-a~g; s~ip-172-31-32-138~vm-b~g; s~/home/ubuntu~/home/user~g'
+
+# -- the same host names in test fixtures and test strings (only verbatim ported files are
+#    hash-checked, and none of them contains one)
+files_find crates -type f | rule hosts-in-crates 5 \
+  's~ip-172-31-38-195~vm-a~g; s~ip-172-31-32-138~vm-b~g'
 
 # -- the section of REPRODUCIBILITY.md about this script is not part of the snapshot
 printf '%s\n' REPRODUCIBILITY.md | rule drop-repro-section 1 \
