@@ -4,6 +4,8 @@
 // `Frodo::DEFAULT_CENTERING` is `Centered` (LanePIR: `Canonical`), so FrodoPIR stores its cells
 // in `[-p/2, p/2)` as SimplePIR does; the module and item docs and `frodo_constants_match_appendix_c`
 // say so.
+// Review round 2026-11-12: adds `LweScheme::WIRE_ID` (Frodo 1, Simple 2; the two ids are reserved
+// to those types by `lwe.rs`), the wire id no longer follows from `NAME`.
 
 // PORTED-FROM: IKPIR crates/ikpir-common/src/backend/frodo/params.rs @ fcfb2b5 (Apache-2.0)
 // PORTED-FROM: IKPIR crates/ikpir-common/src/backend/simple/params.rs @ fcfb2b5 (Apache-2.0)

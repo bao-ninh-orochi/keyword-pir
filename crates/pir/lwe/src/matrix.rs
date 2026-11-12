@@ -7,6 +7,9 @@
 // FrodoPIR's default is centered (D116; LanePIR: canonical): `canonical_database_keeps_cells_unchanged_for_frodo`
 // becomes `canonical_database_keeps_cells_unchanged` with an explicit `Centering::Canonical`, and
 // `centered_database_stores_negatives_for_frodo` is added; the `Database` doc says both flavors center.
+// Review round 2026-11-12: `lift` checks every cell against `p` in release builds too (the OR of
+// all cells, one pass; `CellOutOfRange`); `compute_hint*` take a `&Limits` and check `n·ω` before
+// allocating; `Database`, `PublicMatrix` and `Hint` have a short hand-written `Debug`.
 
 // PORTED-FROM: IKPIR crates/ikpir-common/src/backend/frodo/backend.rs @ fcfb2b5 (Apache-2.0)
 // Changed: only `compute_hint`/`compute_hint_parallel` are ported (the FrodoPIR and SimplePIR

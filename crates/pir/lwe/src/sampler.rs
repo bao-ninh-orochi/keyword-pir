@@ -14,6 +14,9 @@
 // 16-byte seed to 32 bytes first). Every sampler is bound on `R: rand_core::CryptoRng + ?Sized`
 // instead of `RngCore`. `sample_ternary_into`, `sample_uniform_zq_into`, and
 // `sample_discrete_gaussian_into` (plus its `uniform_unit` helper) are otherwise verbatim.
+// Review round 2026-11-12: `sample_ternary_into` maps a draw to 0, 1, -1 by arithmetic instead of a
+// `match`, and the Gaussian sign is applied without a branch; both emit the same stream (a test
+// keeps the old `match` as reference). The docs state which sampler is constant-time.
 
 //! Public-matrix expansion and the secret/error samplers, ported from
 //! IKPIR (see `NOTICE`).

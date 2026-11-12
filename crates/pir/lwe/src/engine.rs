@@ -7,6 +7,11 @@
 // first, then error). Adds `Answer::add_assign` and `recover_sum` (one `matvec_accumulate(y, H_j, -s_j)` per instance, independent secrets, D82 (2)).
 // `answer_fast` (feature `fast-kernel`) is the threaded-row-block twin of `answer`.
 // rand 0.10: `rand::CryptoRng` becomes `rand_core::CryptoRng`; tests import `rand_core::SeedableRng`.
+// Review round 2026-11-12: `add_delta_query` is split into the pure `validate_query` (run before
+// anything is sampled or written) and an infallible apply; `PublicParams::validate` and
+// `check_hint_wire_words` bound the hint by `u32::MAX` words; the pre-rounding `y` in `recover` and
+// `recover_sum` is `Zeroizing`; `setup*` pass `limits` to `compute_hint*`; `Setup`'s `Debug` is short
+// (its buffers print shapes). The `answer_rows_per_pass` doc no longer claims benches record it.
 
 // PORTED-FROM: IKPIR crates/ikpir-common/src/backend/{frodo,simple}/backend.rs @ fcfb2b5
 // (Apache-2.0)
@@ -764,8 +769,10 @@ pub fn recover_prepared<S: LweScheme>(
 }
 
 /// The register-blocking factor `answer`'s Answer-kernel call selects
-/// for a given `ω` (accumulator width). Benches record it alongside a
-/// measurement so a GB/s number is traceable to a dispatch arm.
+/// for a given `ω` (accumulator width; `pp.lanes() * pp.width()` for a
+/// `LwePublic`). The tables differ per architecture, so a bench that
+/// reports a GB/s number should record this next to it to make the
+/// number traceable to a dispatch arm; the library itself records nothing.
 pub fn answer_rows_per_pass(width: usize) -> usize {
     matvec::matvec_rows_per_pass(width)
 }
