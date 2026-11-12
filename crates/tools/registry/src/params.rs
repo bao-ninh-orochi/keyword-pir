@@ -31,6 +31,25 @@ pub enum ParamDefault {
     Str(&'static str),
 }
 
+/// A value worth suggesting for a required parameter: `why-not` tries each when it wraps an expression in a
+/// compiler that has no default for that parameter.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ParamChoice {
+    /// An integer value.
+    Int(i64),
+    /// A string value (an enum spelling).
+    Str(&'static str),
+}
+
+impl From<ParamChoice> for ParamValue {
+    fn from(c: ParamChoice) -> Self {
+        match c {
+            ParamChoice::Int(v) => ParamValue::Int(v),
+            ParamChoice::Str(v) => ParamValue::Str(v.to_string()),
+        }
+    }
+}
+
 /// One parameter of an entry.
 #[derive(Clone, Copy, Debug)]
 pub struct ParamSpec {
@@ -44,6 +63,9 @@ pub struct ParamSpec {
     pub range: Option<(i64, i64)>,
     /// One-line documentation.
     pub doc: &'static str,
+    /// Values `why-not` may suggest when `default` is [`ParamDefault::Required`] (empty: none, so a compiler with
+    /// this required parameter is never suggested). Ignored for a parameter that has a default.
+    pub suggest: &'static [ParamChoice],
 }
 
 /// A parameter value.
@@ -211,6 +233,22 @@ impl ParamMap {
     /// The defaults of `specs`; `None` if some parameter is required.
     pub fn defaults(specs: &[ParamSpec]) -> Option<ParamMap> {
         ParamMap::new().resolve(specs).ok()
+    }
+
+    /// The defaults of `specs`, with each required parameter set to one of its suggested values: one map per
+    /// combination (the defaults alone when nothing is required). Empty if a required parameter has no
+    /// suggestion. Used by `why-not` to propose compilers such as `wholerows` and `hashlane`.
+    pub fn suggestions(specs: &[ParamSpec]) -> Vec<ParamMap> {
+        let mut maps = vec![ParamMap::new()];
+        for s in specs.iter().filter(|s| s.default == ParamDefault::Required) {
+            maps = maps
+                .into_iter()
+                .flat_map(|m| s.suggest.iter().map(move |c| m.clone().with(s.name, *c)))
+                .collect();
+        }
+        maps.into_iter()
+            .filter_map(|m| m.resolve(specs).ok())
+            .collect()
     }
 }
 

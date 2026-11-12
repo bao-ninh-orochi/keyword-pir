@@ -38,7 +38,9 @@ either). `NeedsMap` is metadata only.
 `E-ADDITIVE-NEEDED`, `E-MERGE-PICK`, `E-MERGE-COEF`, `E-ALIGN` (its text is
 `keyword_pir_core::MISALIGNED_TEXT`), `E-TAU`, `E-SUMDECODE`, `E-SHAPE`, `E-UNSERVABLE`.
 `Registry::why_not` lists valid single-slot edits (another chain around the root, another root under the
-chain, another construction, another PIR) ranked by edit distance, then cost.
+chain, another construction, another PIR) ranked by edit distance, then cost. A compiler is proposed with its
+default parameters; one with a required parameter (`wholerows{shape}`, `hashlane{lanes}`) is proposed once per
+value of `ParamSpec::suggest`, and is never proposed when the spec has none.
 
 ## Lane twins (D99)
 

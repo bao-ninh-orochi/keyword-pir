@@ -22,6 +22,7 @@ const fn int(name: &'static str, default: i64, lo: i64, hi: i64) -> ParamSpec {
         default: ParamDefault::Int(default),
         range: Some((lo, hi)),
         doc: "an integer",
+        suggest: &[],
     }
 }
 

@@ -7,6 +7,7 @@ use keyword_pir_catalogue::matrix::{
 };
 use keyword_pir_catalogue::to_registry_expr;
 use keyword_pir_core::ConstructionKind;
+use keyword_pir_recipe::Flavor;
 use keyword_pir_registry::{Cell, Maturity, ParamMap};
 
 const M: u64 = 1_000_000;
@@ -206,6 +207,59 @@ fn the_why_not_recipe_fails_with_its_code() {
     .expect("the erased build must refuse");
     assert_eq!(e.code, v.code);
     assert!(e.to_string().contains("Misaligned"), "{e}");
+}
+
+/// `why-not` also suggests compilers whose parameter has no default (`wholerows{shape}`, `hashlane{lanes}`): the
+/// KPIR-index layout is the neighbour of `linear simple pla{..}`, and `hashlane(ribbon)` of a probe-shaped root.
+#[test]
+fn why_not_suggests_compilers_with_a_required_parameter() {
+    use keyword_pir_registry::Edit;
+    let r = registry();
+    let (expr, _) = keyword_pir_catalogue::parse_resolved("pla{eps=4}", Flavor::Simple).unwrap();
+    let expr = keyword_pir_catalogue::to_registry_expr(&expr).unwrap();
+    let w = r
+        .why_not(ConstructionKind::Linear, "simple", &expr, M, 50)
+        .unwrap();
+    assert_eq!(w.verdict.code.map(|c| c.as_str()), Some("E-LINEAR-NEEDED"));
+    let spelled: Vec<String> = w
+        .suggestions
+        .iter()
+        .filter_map(|s| match &s.edit {
+            Edit::Adapter(e) => Some(e.to_string()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        spelled
+            .iter()
+            .any(|e| e.starts_with("wholerows{shape=kpir") && e.ends_with("(pla{eps=4,f=64})")),
+        "the KPIR-index layout is suggested: {spelled:?}"
+    );
+    assert!(
+        w.suggestions.iter().all(|s| s.verdict.is_valid()),
+        "every suggestion is valid"
+    );
+
+    let (expr, _) =
+        keyword_pir_catalogue::parse_resolved("ribbon{beta=128}", Flavor::Simple).unwrap();
+    let expr = keyword_pir_catalogue::to_registry_expr(&expr).unwrap();
+    let w = r
+        .why_not(ConstructionKind::Linear, "simple", &expr, M, 50)
+        .unwrap();
+    let spelled: Vec<String> = w
+        .suggestions
+        .iter()
+        .filter_map(|s| match &s.edit {
+            Edit::Adapter(e) => Some(e.to_string()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        spelled
+            .iter()
+            .any(|e| e.starts_with("hashlane{lanes=") && e.contains("(ribbon{beta=128")),
+        "hashlane(ribbon) is suggested: {spelled:?}"
+    );
 }
 
 /// Layer 4 of D33: every `ok`, `ok*` and `cond` cell of the matrix builds through `assemble` and round-trips a

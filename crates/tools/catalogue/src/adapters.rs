@@ -67,6 +67,7 @@ const fn int(name: &'static str, default: i64, lo: i64, hi: i64, doc: &'static s
         default: ParamDefault::Int(default),
         range: Some((lo, hi)),
         doc,
+        suggest: &[],
     }
 }
 
@@ -100,6 +101,7 @@ const MPHF_PARAMS: &[ParamSpec] = &[
         default: ParamDefault::Str("phast"),
         range: None,
         doc: "phast or fmph",
+        suggest: &[],
     },
     F,
 ];
@@ -113,6 +115,7 @@ const SCF_GROW: ParamSpec = ParamSpec {
     default: ParamDefault::Bool(false),
     range: None,
     doc: "opt-in grow_on_fail: after 16 failed reseeds double the segment (e doubles; the plan keeps the base sizing), at most 3 times",
+    suggest: &[],
 };
 const SCF_DECL: &[ParamSpec] = &[
     int("arity", 4, 2, 8, "candidate buckets per key (segments)"),
@@ -123,6 +126,7 @@ const SCF_DECL: &[ParamSpec] = &[
         default: ParamDefault::Str("pow2_load(0.96)"),
         range: None,
         doc: "segment sizing: pow2_load(load) or from_num_items",
+        suggest: &[],
     },
     F,
     SCF_GROW,
@@ -136,6 +140,7 @@ const SCF_PARAMS: &[ParamSpec] = &[
         default: ParamDefault::Required,
         range: None,
         doc: "segment sizing: pow2_load(load) or from_num_items (required: e = 2.10 never appears silently, D45)",
+        suggest: &[],
     },
     F,
     SCF_GROW,
@@ -147,6 +152,7 @@ const BINS_DECL: &[ParamSpec] = &[
         default: ParamDefault::Float(8.0),
         range: None,
         doc: "target keys per bin",
+        suggest: &[],
     },
     F,
 ];
@@ -157,6 +163,7 @@ const BINS_PARAMS: &[ParamSpec] = &[
         default: ParamDefault::Required,
         range: None,
         doc: "target keys per bin (required, D49; the paper recipes use Hao et al.'s sqrt(m/w), D112)",
+        suggest: &[],
     },
     F,
 ];

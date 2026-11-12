@@ -20,6 +20,7 @@ const fn int(name: &'static str, default: i64, lo: i64, hi: i64) -> ParamSpec {
         default: ParamDefault::Int(default),
         range: Some((lo, hi)),
         doc: "an integer",
+        suggest: &[],
     }
 }
 const ARITY: &[ParamSpec] = &[int("arity", 3, 2, 8)];
@@ -35,6 +36,7 @@ const ANYLANE: &[ParamSpec] = &[
         default: ParamDefault::Str("fit_square(0.99)"),
         range: None,
         doc: "rho policy",
+        suggest: &[],
     },
 ];
 const HASHLANE: &[ParamSpec] = &[int("lanes", 64, 1, 4096)];
@@ -44,6 +46,7 @@ const ROWS: &[ParamSpec] = &[ParamSpec {
     default: ParamDefault::Str("kpir"),
     range: None,
     doc: "row shape",
+    suggest: &[],
 }];
 
 fn mock_plan(_: &ParamMap, s: &DbShape) -> Result<Plan> {
@@ -770,9 +773,25 @@ fn params_validate_and_default() {
         default: ParamDefault::Required,
         range: None,
         doc: "",
+        suggest: &[],
     }];
     assert!(ParamMap::new().resolve(&required).is_err());
     assert!(ParamMap::defaults(&required).is_none());
+    // a required parameter without suggestions: no map; with suggestions: one map per value
+    assert!(ParamMap::suggestions(&required).is_empty());
+    let suggested = [ParamSpec {
+        suggest: &[ParamChoice::Int(4), ParamChoice::Int(66)],
+        ..required[0]
+    }];
+    let maps = ParamMap::suggestions(&suggested);
+    assert_eq!(
+        maps.iter().map(|m| m.int("n")).collect::<Vec<_>>(),
+        [Some(4), Some(66)]
+    );
+    assert_eq!(
+        ParamMap::suggestions(ARITY),
+        [ParamMap::defaults(ARITY).unwrap()]
+    );
     assert_eq!(
         ParamMap::new().with("b", 2).with("a", 1).to_string(),
         "a=1,b=2"

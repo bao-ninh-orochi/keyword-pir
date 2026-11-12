@@ -22,6 +22,7 @@ pub const LWE_PARAMS: &[ParamSpec] = &[
         default: ParamDefault::Int(9),
         range: Some((1, 16)),
         doc: "bits per matrix element; the plaintext space is Z_{2^kappa}",
+        suggest: &[],
     },
     ParamSpec {
         name: "n",
@@ -29,6 +30,7 @@ pub const LWE_PARAMS: &[ParamSpec] = &[
         default: ParamDefault::Int(0),
         range: Some((0, 8192)),
         doc: "LWE dimension, at most 8192 (the LWE crate's limit); 0 is the scheme default (frodo 1566, simple 1275)",
+        suggest: &[],
     },
     ParamSpec {
         name: "shape",
@@ -36,6 +38,7 @@ pub const LWE_PARAMS: &[ParamSpec] = &[
         default: ParamDefault::Str("auto"),
         range: None,
         doc: "matrix arrangement: auto (the flavor's default), one_per_row, square or lanes(L)",
+        suggest: &[],
     },
 ];
 
