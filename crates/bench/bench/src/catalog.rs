@@ -333,7 +333,27 @@ mod tests {
                 ..Selection::default()
             })
             .unwrap();
-        assert!(t3.iter().any(|x| x.id.to_string() == "chalamet-f@1024"));
+        assert!(t3.iter().any(|x| x.id.to_string() == "risepir-f@1024"));
+        // `chalamet-f` is not a row of the final paper (F-TOOLB-16): the default selection leaves it out,
+        // and it stays reachable by its own tag for the report's drift pair
+        assert!(
+            t3.iter()
+                .all(|x| !x.id.to_string().starts_with("chalamet-f@"))
+        );
+        let by_tag = c
+            .select(&Selection {
+                tags: vec!["table3".into()],
+                ..Selection::default()
+            })
+            .unwrap();
+        assert!(by_tag.iter().any(|x| x.id.to_string() == "chalamet-f@1024"));
+        // the default selection holds KPIR^hash, a row of the final Table II
+        let all = c.select(&Selection::default()).unwrap();
+        assert!(all.iter().any(|x| x.id.to_string() == "kpir-hash-s@256"));
+        assert!(
+            all.iter()
+                .all(|x| !x.id.to_string().starts_with("hashlane-ribbon"))
+        );
     }
 
     #[test]

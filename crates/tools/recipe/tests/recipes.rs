@@ -512,6 +512,29 @@ fn schema_rejections() {
     ));
 }
 
+/// F-TOOLB-16: the bench's default selection is the `paper` tag; the non-sweep recipes that carry it are exactly
+/// the 13 schemes of the final paper's Table II (the AWS run set), and no other recipe claims to be a paper row.
+#[test]
+fn the_paper_tag_marks_exactly_the_thirteen_schemes_of_the_final_table() {
+    let mut tagged: Vec<String> = Vec::new();
+    for r in all_recipes() {
+        let x = r.resolve_default().unwrap();
+        if x.sweep.is_none() && x.tags.iter().any(|t| t == "paper") {
+            tagged.push(r.base_id().to_string());
+        }
+    }
+    let mut want: Vec<String> = PINNED_RECIPES.iter().map(ToString::to_string).collect();
+    tagged.sort();
+    want.sort();
+    assert_eq!(tagged, want);
+    for r in all_recipes() {
+        let x = r.resolve_default().unwrap();
+        if x.paper.starts_with("not a row of the final paper") {
+            assert!(!x.tags.iter().any(|t| t == "paper"), "{}", x.variant);
+        }
+    }
+}
+
 #[test]
 fn sweep_counts_must_be_positive() {
     let text = |name: &str| {

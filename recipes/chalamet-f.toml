@@ -1,5 +1,6 @@
 # Same composition as chalamet-layout-f with f=32 (the authors' fingerprint), D48.
-# Paper: Table III 'ChalametPIR': query 4 522 kB, answer 0.92 kB, hint 1.44 MB, e 1.130, 70.1 ms (256 B), 282.5 ms (1 kB). IDs: T3-CHAL-F-*.
+# Not a row of the final paper: its baselines use f = 64 for every adapter, and only the layout (chalamet-layout-f) appears. Kept for the drift pair
+# CHAL-F (09 sec 10) against the authors' code, and tagged table3 for the bench's report. IDs: T3-CHAL-F-*.
 # Drift pair CHAL-F (09 sec 10): the authors' code is the external twin.
 schema = "keyword-pir/recipe/v1"
 [recipe]
@@ -7,8 +8,8 @@ id = "chalamet-f"
 title = "ChalametPIR native row (f=32)"
 construction = "linear"
 tables = ["III"]
-paper = "Table III, ChalametPIR"
-tags = ["paper", "table3", "tall"]
+paper = "not a row of the final paper (native ChalametPIR, f = 32; the paper uses chalamet-layout-f)"
+tags = ["table3", "tall"]
 [pir]
 id = "frodo"
 kappa = 9

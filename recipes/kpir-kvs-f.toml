@@ -1,6 +1,6 @@
 # KPIR^KVS (Sigma_gen) on the tall (FrodoPIR, n=1566) shape.
-# Paper: Table II row 'KPIR^KVS, Sigma_gen' (223.4 ms, query 13 566 kB, answer 2.82 kB, hint 1.47 MB) at 256 B, d=3.
-# Also the 'eight settings' (value 256|1024 x d3|d4 x S|F) of P-STEPS GEN-OVER-PART / WITHIN5; 1 kB text: 583.4 ms (S).
+# Paper: Table II (tab:steps) row 'KPIR^KVS, Sigma_gen' at 256 B and 1 kB; the numbers are in results/aws-20261011.
+# Also the eight settings (value 256|1024 x d3|d4 x S|F) of P-STEPS GEN-OVER-PART / WITHIN5.
 # IDs: T2-F-GEN-*. 8 variants per file; Table II VM A runs all 8 (09 sec 11).
 # kappa = 9 (D118): the largest kappa with delta_PIR <= 2^-41 for this recipe (kappa = 10 fails). delta_target = -40 (D119): the bench refuses any row above the paper's 2^-40.
 schema = "keyword-pir/recipe/v1"
@@ -9,7 +9,7 @@ id = "kpir-kvs-f"
 title = "KPIR^KVS on FrodoPIR"
 construction = "generic"
 tables = ["II"]
-paper = "Table II, Sigma_gen"
+paper = "Table II (tab:steps), Sigma_gen; Tables III-V (App. E)"
 tags = ["paper", "table2", "tall"]
 [pir]
 id = "frodo"

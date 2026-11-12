@@ -1,5 +1,5 @@
 # Linear reduction, whole rows (slack=1 default, D46), PLA window d=2*eps+3=11.
-# Paper: Table III 'KPIR-index'. The numbers come from the AWS run (D115). kappa = 9 at both sizes (D111; the CANS-era 1 kB row used p = 2^8).
+# Paper: Table II (tab:steps) row 'KPIR-index' (SimplePIR only). The numbers come from the AWS run (D115). kappa = 9 at both sizes (D111; the CANS-era 1 kB row used p = 2^8).
 # IDs: T3-KPI-S-*. Drift pair KPI-S (no drift step in the AWS run).
 # kappa = 9 (D118): the largest kappa with delta_PIR <= 2^-41 for this recipe (kappa = 10 fails). delta_target = -40 (D119): the bench refuses any row above the paper's 2^-40.
 schema = "keyword-pir/recipe/v1"
@@ -8,7 +8,7 @@ id = "kpir-index-s"
 title = "KPIR-index on SimplePIR"
 construction = "linear"
 tables = ["III"]
-paper = "Table III, KPIR-index"
+paper = "Table II (tab:steps), KPIR-index; Tables III-V (App. E)"
 tags = ["paper", "table3", "square"]
 [pir]
 id = "simple"

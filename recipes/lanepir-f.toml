@@ -1,5 +1,5 @@
 # LanePIR on the tall shape: any-lane Ribbon, eta=4, L0=4, rho by target_load(0.99,0.0025,8); L=4 lanes.
-# Paper: Table II 'LanePIR-F, Sigma_lane' (1.01 M cells, query 1 010 kB, answer 3.76 kB, hint 5.89 MB, 65.3 ms); Table III 'LanePIR-F' (e 1.010, 57.8 / 230.7 ms).
+# Paper: Table II (tab:steps) row 'LanePIR-F, Sigma_lane' at 256 B and 1 kB; the numbers are in results/aws-20261011.
 # IDs: T2-F-LANE-*, T3-LANE-F-*, setup F-{256,1K}-*. Table II VM A runs @256 only (09 sec 11).
 # kappa = 10 (D118): the largest kappa with delta_PIR <= 2^-41 under the Bernstein form on centered cells, -60.6 at 256 B and -58.6 at 1 kB (kappa = 11 fails). delta_target = -40 (D119): the bench refuses any row above the paper's 2^-40.
 schema = "keyword-pir/recipe/v1"
@@ -8,7 +8,7 @@ id = "lanepir-f"
 title = "LanePIR on FrodoPIR"
 construction = "linear"
 tables = ["II", "III", "setup"]
-paper = "Tables II, III; Sec. VI-D setup"
+paper = "Table II (tab:steps), Sigma_lane; Tables III-V (App. E); setup: Table V (tab:eval-setup)"
 tags = ["paper", "table2", "table3", "setup", "tall"]
 [pir]
 id = "frodo"

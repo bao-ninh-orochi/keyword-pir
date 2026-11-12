@@ -1,5 +1,5 @@
 # Linear reduction, one lane, BFF probes summed (OneLane); FrodoPIR run once on stacked partitions; fingerprint f=64 (D48).
-# Paper: Table II row 'Chalamet layout, one hint'. The numbers come from the AWS run (D115). IDs: T2-F-CHL-*.
+# Paper: Table II (tab:steps) row 'Chalamet layout'. The numbers come from the AWS run (D115). IDs: T2-F-CHL-*.
 # Both sizes run (D113). No arity axis, so the ids are chalamet-layout-f@256 and chalamet-layout-f@1024.
 # kappa = 9 (D118): the largest kappa with delta_PIR <= 2^-41 for this recipe (kappa = 10 fails). delta_target = -40 (D119): the bench refuses any row above the paper's 2^-40.
 schema = "keyword-pir/recipe/v1"
@@ -8,7 +8,7 @@ id = "chalamet-layout-f"
 title = "ChalametPIR layout on FrodoPIR (f=64)"
 construction = "linear"
 tables = ["II"]
-paper = "Table II, ChalametPIR layout"
+paper = "Table II (tab:steps), Chalamet layout; Tables III-V (App. E)"
 tags = ["paper", "table2", "tall"]
 [pir]
 id = "frodo"
