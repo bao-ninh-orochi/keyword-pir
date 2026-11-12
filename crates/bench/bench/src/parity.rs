@@ -54,6 +54,8 @@ impl KeywordVisitor for ParityVisitor {
             self.max_mem_gb,
         )?;
         let mut ctx = BuildCtx::new(r.seed.clone()).with_threads(self.setup_threads);
+        // Derived from the public recipe seed, for reproducibility: a measurement harness, not a client RNG (a
+        // client's query randomness must be fresh and secret, F-SEC-03).
         let mut rng = ChaCha20Rng::from_seed(*r.seed.derive("bench/rng").as_bytes());
         let s = k.setup(&kv as &dyn KvSource, &mut ctx, &mut rng)?;
         let (pp, mut cpriv, db) = (s.public, s.client, s.server);

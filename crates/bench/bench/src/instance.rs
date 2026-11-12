@@ -56,6 +56,10 @@ pub fn hex(digest: &[u8]) -> String {
     s
 }
 
+/// The RNG of the untimed preamble and of the pool: derived from the recipe's seed, which is public. A client's
+/// query randomness must be fresh and secret (`SECURITY.md`; the paper's coins), and this one is neither: it is a
+/// reproducibility choice of a measurement harness, so that two runs build the same queries and the digests and
+/// pins can be compared. It is never a client RNG, and nothing here is a privacy claim (F-SEC-03).
 fn rng_of(r: &ResolvedRecipe) -> ChaCha20Rng {
     ChaCha20Rng::from_seed(*r.seed.derive("bench/rng").as_bytes())
 }
