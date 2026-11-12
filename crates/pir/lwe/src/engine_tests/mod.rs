@@ -4,5 +4,6 @@
 mod golden;
 mod lemma_1;
 mod parallel_equivalence;
+mod parallel_threads;
 mod rejection;
 mod validation;
