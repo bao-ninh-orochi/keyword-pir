@@ -213,6 +213,30 @@ fn solve_words(m: u64, rho: u64, w: u64, beta: u64) -> u64 {
         .saturating_add(rho.saturating_mul(beta) / 32)
 }
 
+/// The largest `rho` the fit can reach: `target_load_no_bump`'s first row count
+/// `max(ceil(m / load), beta)` grown `max_retries` times by `ceil(rho (1 + step))` (at least
+/// `rho + 1`), saturating at `u32::MAX`. The fit allocates a `rho`-word pivot table per oracle call,
+/// so the limit is checked at this `rho` before the first call.
+fn max_fit_rho(m: u64, load: f64, step: f64, max_retries: u32, beta: u32) -> u32 {
+    let first = (to_f64(m) / load).ceil();
+    let mut rho = u32::try_from(f64_to_u64(first)).unwrap_or(u32::MAX).max(beta);
+    for _ in 0..max_retries {
+        if rho == u32::MAX {
+            break;
+        }
+        let grown = u32::try_from(f64_to_u64((f64::from(rho) * (1.0 + step)).ceil()))
+            .unwrap_or(u32::MAX);
+        rho = grown.max(rho.saturating_add(1));
+    }
+    rho
+}
+
+/// A count as `f64`; sizes far below 2^53.
+#[allow(clippy::cast_precision_loss)]
+fn to_f64(x: u64) -> f64 {
+    x as f64
+}
+
 impl<W: BandWord> Adapter for Ribbon<W> {
     type Public = RibbonPublic;
     type Private = ();
@@ -274,6 +298,13 @@ impl<W: BandWord> Adapter for Ribbon<W> {
         let lanes = Self::lanes();
         let beta = W::BITS;
         let w = codec.width();
+        // Every fit oracle call allocates the `m` bands and a `rho`-word pivot table, so the limit
+        // is checked at the largest `rho` the fit can reach before the first call.
+        let rho_max = max_fit_rho(m64, self.load, self.step, self.max_retries, beta);
+        ctx.limits().check(
+            "ribbon solve",
+            solve_words(m64, u64::from(rho_max), u64::from(w), u64::from(beta)),
+        )?;
         for attempt in 0..self.max_attempts {
             let aseed = ctx.seed().derive_indexed(ATTEMPT_LABEL, u64::from(attempt));
             let band_seed = *aseed.derive(BAND_LABEL).as_bytes();
@@ -501,5 +532,31 @@ impl<W: BandWord> SumDecode for Ribbon<W> {
         let mut value = vec![0u8; pp.codec.value_bytes() as usize];
         pp.codec.value_into(merged, &mut value);
         Some(value)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn max_fit_rho_bounds_every_row_count_the_fit_tries() {
+        // Replays core's growth for a few loads: the last row count the fit can try is `max_fit_rho`.
+        for (m, load) in [(10u64, 0.5f64), (1_000, 1.0 / 1.037), (100_000, 0.9)] {
+            let mut rho = u32::try_from((m as f64 / load).ceil() as u64)
+                .unwrap()
+                .max(128);
+            let mut tried = vec![rho];
+            for _ in 0..DEFAULT_MAX_RETRIES {
+                rho = ((f64::from(rho) * (1.0 + DEFAULT_STEP)).ceil() as u32).max(rho + 1);
+                tried.push(rho);
+            }
+            assert_eq!(
+                max_fit_rho(m, load, DEFAULT_STEP, DEFAULT_MAX_RETRIES, 128),
+                *tried.last().unwrap()
+            );
+            assert_eq!(max_fit_rho(m, load, DEFAULT_STEP, 0, 128), tried[0]);
+        }
+        assert_eq!(max_fit_rho(10, 1e-9, 0.0025, 8, 128), u32::MAX);
     }
 }

@@ -385,3 +385,38 @@ fn window_reports_the_types_band_width_not_the_publics() {
     assert_eq!((w.segments, w.d), (0, 128));
     assert_eq!(w.d as usize, a.probes());
 }
+
+/// #56: the limit is checked at the largest `rho` the fit can reach, before the fit allocates
+/// anything: no phase has run when the error comes back.
+#[test]
+fn an_absurd_load_is_refused_before_the_fit_allocates() {
+    let c = codec(F);
+    let mut ctx = BuildCtx::new(Seed::from_u64(1));
+    let e = Ribbon::<u128>::with_load(F, 1e-9)
+        .unwrap()
+        .encode(&kv(10), &c, &mut ctx)
+        .err()
+        .expect("rho saturates at u32::MAX");
+    assert_eq!(e.kind(), ErrorKind::TooLarge);
+    assert!(ctx.phases().is_empty(), "{:?}", ctx.phases());
+
+    let mut ctx = BuildCtx::new(Seed::from_u64(1));
+    let e = Ribbon::<keyword_pir_ribbon::U256>::with_load(F, 1e-9)
+        .unwrap()
+        .encode(&kv(10), &c, &mut ctx)
+        .err()
+        .expect("rho saturates at u32::MAX");
+    assert_eq!(e.kind(), ErrorKind::TooLarge);
+    assert!(ctx.phases().is_empty());
+
+    // A small ceiling: the model refuses before any phase, not after the fit.
+    let mut tight = BuildCtx::new(Seed::from_u64(1)).with_limits(Limits {
+        max_buffer_words: 100,
+    });
+    let a = Ribbon::<u128>::new(F).unwrap();
+    assert_eq!(
+        a.encode(&kv(300), &c, &mut tight).err().unwrap().kind(),
+        ErrorKind::TooLarge
+    );
+    assert!(tight.phases().is_empty());
+}
