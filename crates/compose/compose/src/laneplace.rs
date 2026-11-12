@@ -1,4 +1,5 @@
-//! `LanePlacement<S: LaneStructure>`: a lane structure placed into `L` lanes by a policy (paper Fig. 6, Prop. 4).
+//! `LanePlacement<S: LaneStructure>`: a lane structure placed into `L` lanes by a policy (paper Fig. 6; the any-lane bound is Prop. 5 of the final paper and still
+//! labelled `Prop. 4` in `Basis::Proven`, the label of the decision log and the claim pages).
 //! Expressions: `anylane{eta=4;l0=0;rho=fit_square(0.99)}(ribbon{beta=128})` and
 //! `hashlane{lanes=L}(ribbon{beta=128})`.
 //!
@@ -246,12 +247,14 @@ impl<S: LaneStructure> LanePlacement<S> {
     }
 
     /// Reseeds after a failed placement (default 8).
+    #[must_use]
     pub fn with_max_reseeds(mut self, n: u32) -> Self {
         self.max_reseeds = n;
         self
     }
 
     /// Keep the key-to-lane map `mu(k)` in `Private` (4 bytes per key; for the tracer).
+    #[must_use]
     pub fn keep_lane_map(mut self, on: bool) -> Self {
         self.keep_lane_map = on;
         self

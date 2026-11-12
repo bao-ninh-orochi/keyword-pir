@@ -1,9 +1,9 @@
-//! Theorem 4 (`thm:lane`, Sigma_lane) and Proposition 4 on MockPir: one query, one answer, one run of `Answer` on
+//! Theorem 4 (`thm:lane`, Sigma_lane) and the any-lane proposition (Prop. 5 of the final paper, labelled `Prop. 4` in the code and the claim page) on MockPir: one query, one answer, one run of `Answer` on
 //! `rho * L` cells; `Locate(k)` is forwarded; the bounds are `delta_R + delta_lin` over all `omega` columns.
 #![allow(clippy::err_expect)]
 mod support;
 use keyword_pir_compose::*;
-use keyword_pir_core::lane::{LaneStructure, PlacementPolicy, RhoPolicy};
+use keyword_pir_core::lane::RhoPolicy;
 use keyword_pir_core::*;
 use keyword_pir_hash::fingerprint;
 use keyword_pir_testkit::data::naive_product;
@@ -173,14 +173,21 @@ fn any_lane_failure_and_false_positive_rates_respect_prop_4() {
         .with_fingerprint_bits(8)
         .unwrap();
     let codec = PayloadCodec::new(8, 16, PlainSpace::pow2(8).unwrap()).unwrap();
-    let (mut fails, mut keys_tried) = (0u64, 0u64);
+    // Each run claims delta_R = (L_s - 1) 2^-f for the lane count L_s of its own `Public`; the pooled failures
+    // are compared with the key-weighted mean of those claims.
+    let (mut fails, mut keys_tried, mut claimed) = (0u64, 0u64, 0.0f64);
     for seed in 0..64u64 {
         let kv = store(240, &format!("prop4-{seed}"));
         let e = a
             .encode(&kv, &codec, &mut BuildCtx::new(Seed::from_u64(seed)))
             .unwrap();
-        let bounds = a.bounds(&e.public);
-        let delta = bounds.log2_delta.log2().exp2();
+        let lanes = f64::from(e.public.lanes);
+        let delta = a.bounds(&e.public).log2_delta.log2().exp2();
+        assert!(
+            same(lg(delta), lg((lanes - 1.0) / 256.0)),
+            "seed {seed}: the bound is (L - 1) 2^-f for the {lanes} lanes this run opened"
+        );
+        claimed += 240.0 * delta;
         for i in 0..240usize {
             let key = SyntheticKv::key(i);
             let y = naive_product(&a.locate(&e.public, &key), &e.db);
@@ -189,10 +196,14 @@ fn any_lane_failure_and_false_positive_rates_respect_prop_4() {
                 fails += 1;
             }
         }
-        let _ = delta;
     }
-    // L is about 4 here, so the claim is below (L-1)/256 with L the largest lane count of the runs: use 6.
-    claim_not_refuted("prop_anylane_delta", fails, keys_tried, 5.0 / 256.0).unwrap();
+    claim_not_refuted(
+        "prop_anylane_delta",
+        fails,
+        keys_tried,
+        claimed / keys_tried as f64,
+    )
+    .unwrap();
     // Absent keys: a single store, 2^15 absent keys.
     let kv = store(240, "prop4-absent");
     let e = a
@@ -375,7 +386,6 @@ fn fit_and_threads_do_not_change_the_output() {
     a.encode(&kv, &codec, &mut ctx).unwrap();
     let names: Vec<&str> = ctx.phases().iter().map(|p| p.name).collect();
     assert_eq!(names, ["fit", "place", "solve"]);
-    let _ = (PlacementPolicy::Single, ToyRibbonLane::new().min_rows());
 }
 
 /// Flip stream bit `bit` of the packed record `cells` (cell `bit / kappa`, bit `bit % kappa`).

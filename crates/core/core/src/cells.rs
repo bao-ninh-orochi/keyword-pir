@@ -90,6 +90,29 @@ impl CellArray {
         Ok(CellArray { space, width, data })
     }
 
+    /// Like [`CellArray::new`], but without the pass over the elements: the caller guarantees that every
+    /// element is `< p`. Meant for data re-cut from an existing array (a partition, zero padding), where the
+    /// check would be a second `O(N * w)` pass. The shape (`width > 0`, `len % width == 0`) is still
+    /// validated; a debug build also checks the elements.
+    pub fn new_trusted(space: PlainSpace, width: u32, data: Vec<u16>) -> Result<Self> {
+        if width == 0 {
+            return Err(Error::invalid("cell width must be positive"));
+        }
+        let w = to_usize("cell width", u64::from(width))?;
+        if data.len() % w != 0 {
+            return Err(Error::ShapeMismatch {
+                what: "cell array length (not a multiple of the width)",
+                expected: u64::from(width),
+                got: u64::try_from(data.len()).unwrap_or(u64::MAX),
+            });
+        }
+        debug_assert!(
+            check_elements("cell element", space, &data).is_ok(),
+            "new_trusted: an element is not below p"
+        );
+        Ok(CellArray { space, width, data })
+    }
+
     /// `cells` zero cells of `width` elements. The allocation is `cells * width` elements; callers that take the
     /// shape from untrusted input check it against [`Limits`] first.
     pub fn zeros(space: PlainSpace, width: u32, cells: u64) -> Result<Self> {
@@ -693,6 +716,14 @@ mod tests {
             (3, Some(&[5, 6][..]), None)
         );
         assert_eq!(a.cell(u64::MAX), None);
+    }
+
+    #[test]
+    fn new_trusted_checks_the_shape_and_keeps_the_data() {
+        assert!(CellArray::new_trusted(sp(3), 0, vec![]).is_err());
+        assert!(CellArray::new_trusted(sp(3), 2, vec![1, 2, 3]).is_err());
+        let a = CellArray::new_trusted(sp(3), 2, vec![1, 2, 3, 4, 5, 6]).unwrap();
+        assert_eq!(a, CellArray::new(sp(3), 2, vec![1, 2, 3, 4, 5, 6]).unwrap());
     }
 
     #[test]
