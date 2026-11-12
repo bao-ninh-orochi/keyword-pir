@@ -28,7 +28,8 @@ has nothing to measure under its options calls `Knobs::note_skip`, which prints 
 SHAKE128 of `(suite, property, tier, case)`; a failure prints `suite/property case=N seed=<hex>`, and
 `KWPIR_TESTKIT_SEED=<hex> KWPIR_TESTKIT_CASE=N` replays exactly that case (a check derives everything a case
 does from the case's seed). A malformed `KWPIR_TESTKIT_PROFILE`, `_SEED` or `_CASE` panics. Conformance configurations use `small_f = 8` in
-the Tiny tier (D84 (1)). Never change a seed to make a test pass.
+the Tiny tier (D84 (1)). Never change a seed to make a test pass. A suite that needs other parameters per tier
+(an LWE dimension, a store size) writes `Tier::from_env().pick(tiny, small, heavy)` in its constructor expression (#209).
 
 ## Statistics
 

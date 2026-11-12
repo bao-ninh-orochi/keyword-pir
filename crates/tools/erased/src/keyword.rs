@@ -24,8 +24,9 @@ pub struct ErasedKeywordSetup {
     pub report: SetupReport,
 }
 
-/// A JSON-serialisable description of how a key travels through a construction (probes, partitions, lanes,
-/// query-vector support). The server view is shown only on request.
+/// A JSON-serialisable description of a construction for one key: the construction, its theorem, `d`, the
+/// number of instances, the key length and the public size, and `server_view = attached` when the server view is
+/// given. It records no per-key probes, partitions or lanes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TraceTree {
     /// Node label.
@@ -111,7 +112,35 @@ pub trait ErasedKeywordPir: Send + Sync {
     ) -> Result<TraceTree>;
 }
 
+/// The [`TraceTree`] of a construction for one key: one implementation for the erased object and for typed
+/// callers.
+///
+/// # Errors
+/// Whatever `bounds` reports for `pp`.
+pub fn describe<K: KeywordPir>(
+    k: &K,
+    pp: &K::Public,
+    server_view: bool,
+    key: &[u8],
+) -> Result<TraceTree> {
+    let b = k.bounds(pp)?;
+    let mut t = TraceTree::new(k.name())
+        .field("construction", format!("{:?}", k.kind()))
+        .field("theorem", b.theorem)
+        .field("probes", b.d)
+        .field("instances", b.instances)
+        .field("key_bytes", key.len())
+        .field("public_payload_bytes", Wire::payload_len(pp));
+    if server_view {
+        t = t.field("server_view", "attached");
+    }
+    Ok(t)
+}
+
 /// Erases any typed [`KeywordPir`].
+///
+/// `bind_public` suits a `Public` that holds no nested [`DynPublic`]. A scheme assembled from erased components
+/// (`GenericPublic<DynPublic, DynPublic>` and the like) uses [`EraseBound`].
 pub struct Erase<K>(pub K);
 
 impl<K: KeywordPir + Send + Sync + 'static> ErasedKeywordPir for Erase<K> {
@@ -187,7 +216,7 @@ impl<K: KeywordPir + Send + Sync + 'static> ErasedKeywordPir for Erase<K> {
         self.0.cost(pp.borrow::<K::Public>()?)
     }
     fn bind_public(&self, bytes: &[u8]) -> Result<DynPublic> {
-        bind_as::<K::Public>(bytes, |pp| self.0.bounds(pp).map(drop))
+        bind_as::<K::Public>(bytes, |_| Ok(()), |pp| self.0.bounds(pp).map(drop))
     }
     fn trace(
         &self,
@@ -196,18 +225,102 @@ impl<K: KeywordPir + Send + Sync + 'static> ErasedKeywordPir for Erase<K> {
         key: &[u8],
     ) -> Result<TraceTree> {
         let typed = pp.borrow::<K::Public>()?;
-        let b = self.0.bounds(typed)?;
-        let mut t = TraceTree::new(self.0.name())
-            .field("construction", format!("{:?}", self.0.kind()))
-            .field("theorem", b.theorem)
-            .field("probes", b.d)
-            .field("instances", b.instances)
-            .field("key_bytes", key.len())
-            .field("public_payload_bytes", Wire::payload_len(typed));
         if let Some(db) = db {
             server_ref::<K::ServerDb>(db)?;
-            t = t.field("server_view", "attached");
         }
-        Ok(t)
+        describe(&self.0, typed, db.is_some(), key)
+    }
+}
+
+/// Binds the `DynPublic`s that a freshly decoded `K::Public` nests: for each, run the erased component's `bind`
+/// (`DynPir::bind`, `DynAdapter::bind`, ..) and put the bound value back.
+pub type BindKeywordParts<K> = fn(&K, &mut <K as KeywordPir>::Public) -> Result<()>;
+
+/// [`Erase`] for a scheme whose `Public` nests [`DynPublic`]s, which is every scheme `assemble` builds
+/// (`Reduction<DynPir, Dyn*Adapter>`): `Wire::decode` leaves the nested publics [`DynPublic::Raw`] and every
+/// call rejects those, so `bind_public` runs the `parts` hook (each component binds its own part) before it
+/// validates the public with `bounds`. Everything else is [`Erase`].
+pub struct EraseBound<K: KeywordPir> {
+    erase: Erase<K>,
+    parts: BindKeywordParts<K>,
+}
+
+impl<K: KeywordPir> EraseBound<K> {
+    /// Erase `k`; `parts` binds the nested publics of a decoded `K::Public`.
+    pub fn new(k: K, parts: BindKeywordParts<K>) -> Self {
+        EraseBound {
+            erase: Erase(k),
+            parts,
+        }
+    }
+
+    /// The typed scheme.
+    pub fn inner(&self) -> &K {
+        &self.erase.0
+    }
+}
+
+impl<K: KeywordPir + Send + Sync + 'static> ErasedKeywordPir for EraseBound<K> {
+    fn name(&self) -> String {
+        self.erase.name()
+    }
+    fn kind(&self) -> ConstructionKind {
+        self.erase.kind()
+    }
+    fn plan(&self, store: &StoreShape) -> Result<KeywordPlan> {
+        self.erase.plan(store)
+    }
+    fn setup(
+        &self,
+        kv: &dyn KvSource,
+        ctx: &mut BuildCtx,
+        rng: &mut dyn CryptoRng,
+    ) -> Result<ErasedKeywordSetup> {
+        self.erase.setup(kv, ctx, rng)
+    }
+    fn client_init(&self, pp: &DynPublic) -> Result<ClientBox> {
+        self.erase.client_init(pp)
+    }
+    fn query(
+        &self,
+        pp: &DynPublic,
+        cp: &mut ClientBox,
+        key: &[u8],
+        rng: &mut dyn CryptoRng,
+    ) -> Result<(Msg, StateBox)> {
+        self.erase.query(pp, cp, key, rng)
+    }
+    fn answer(&self, pp: &DynPublic, db: &(dyn Any + Send + Sync), q: &Msg) -> Result<Msg> {
+        self.erase.answer(pp, db, q)
+    }
+    fn recover(
+        &self,
+        pp: &DynPublic,
+        cp: &mut ClientBox,
+        st: StateBox,
+        a: &Msg,
+    ) -> Result<Option<Vec<u8>>> {
+        self.erase.recover(pp, cp, st, a)
+    }
+    fn bounds(&self, pp: &DynPublic) -> Result<Bounds> {
+        self.erase.bounds(pp)
+    }
+    fn cost(&self, pp: &DynPublic) -> Result<CostReport> {
+        self.erase.cost(pp)
+    }
+    fn bind_public(&self, bytes: &[u8]) -> Result<DynPublic> {
+        bind_as::<K::Public>(
+            bytes,
+            |pp| (self.parts)(&self.erase.0, pp),
+            |pp| self.erase.0.bounds(pp).map(drop),
+        )
+    }
+    fn trace(
+        &self,
+        pp: &DynPublic,
+        db: Option<&(dyn Any + Send + Sync)>,
+        key: &[u8],
+    ) -> Result<TraceTree> {
+        self.erase.trace(pp, db, key)
     }
 }

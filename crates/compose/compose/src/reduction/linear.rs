@@ -3,6 +3,7 @@ use crate::bounds::compose_bounds;
 use crate::costs::compose_costs;
 use crate::inputs::{AdapterInputs, ComponentInputs};
 use keyword_pir_core::rand_core::CryptoRng;
+use zeroize::Zeroizing;
 
 /// Sigma_lane (paper Fig. 7, Theorem 4): one query vector, one answer, one run of `Answer` on `rho * L` cells.
 /// `Locate(k)` is forwarded unchanged to `Pi.query_vector`, and `y = x . DB` is read on all `omega` columns.
@@ -72,9 +73,11 @@ pub struct LinearServerDb<S, V> {
 }
 
 /// Client state: the key and the PIR state.
+///
+/// The key is wiped on drop; each PIR state wipes itself with its own `Drop` (the PIR's policy).
 pub struct LinearState<Q> {
     /// The key.
-    pub key: Vec<u8>,
+    pub key: Zeroizing<Vec<u8>>,
     /// The PIR state.
     pub state: Q,
 }
@@ -219,7 +222,7 @@ impl<P: LinearAnswerPir, A: LinearAdapter> KeywordPir for LinearReduction<P, A> 
         Ok((
             q,
             LinearState {
-                key: key.to_vec(),
+                key: Zeroizing::new(key.to_vec()),
                 state: st,
             },
         ))

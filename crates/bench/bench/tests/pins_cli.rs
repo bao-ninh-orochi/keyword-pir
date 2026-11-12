@@ -119,7 +119,7 @@ fn list_sh_is_evaluable_bash_with_the_counts_of_the_paper_run() {
 }
 
 /// `report` and `drift` are wired: an empty results directory reports "not run" and exits 0; `--verify` of a
-/// table whose CSV is missing exits 4.
+/// table whose CSV is missing exits 4; `drift` on an empty directory compared nothing and exits 5.
 #[test]
 fn report_and_drift_run_on_an_empty_results_directory() {
     let dir = tempfile::tempdir().unwrap();
@@ -128,7 +128,12 @@ fn report_and_drift_run_on_an_empty_results_directory() {
     assert_eq!(o.status.code(), Some(0), "{}", text(&o).1);
     assert!(dir.path().join("report/summary.md").is_file());
     let o = bench(&["drift", "--results-dir", r]);
-    assert_eq!(o.status.code(), Some(0), "{}", text(&o).1);
+    assert_eq!(o.status.code(), Some(5), "{}", text(&o).1);
+    assert!(
+        text(&o).1.contains("nothing was compared"),
+        "{}",
+        text(&o).1
+    );
     assert!(dir.path().join("report/drift.md").is_file());
     let nowhere = dir.path().join("nowhere");
     let o = bench(&[

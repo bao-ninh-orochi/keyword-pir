@@ -16,6 +16,7 @@ pub struct InterleaveMap {
 
 impl InterleaveMap {
     /// The map of a window; `None` unless `d >= 1`, `tau >= 1`, `S >= d` and `S * tau` fits `u64`.
+    #[must_use]
     pub fn new(s: u64, tau: u64, d: u32) -> Option<Self> {
         if d == 0 || tau == 0 || s < u64::from(d) || s.checked_mul(tau).is_none() {
             return None;
@@ -24,21 +25,25 @@ impl InterleaveMap {
     }
 
     /// The map of a [`Window`].
+    #[must_use]
     pub fn of_window(w: &Window) -> Option<Self> {
         Self::new(w.segments, w.tau, w.d)
     }
 
     /// Number of partitions `d`.
+    #[must_use]
     pub fn parts(&self) -> u32 {
         self.d
     }
 
     /// Cells of the array, `S * tau`; equal to the sum of the part lengths.
+    #[must_use]
     pub fn cells(&self) -> u64 {
         self.s * self.tau
     }
 
     /// Cells of part `j`: `ceil((S - j) / d) * tau`; `0` for `j >= d`.
+    #[must_use]
     pub fn part_len(&self, j: u32) -> u64 {
         if j >= self.d {
             return 0;
@@ -47,6 +52,7 @@ impl InterleaveMap {
     }
 
     /// `pi(i)`: the part and the position in it of array cell `i`; `None` past the array.
+    #[must_use]
     pub fn forward(&self, i: u64) -> Option<(u32, u64)> {
         if i >= self.cells() {
             return None;
@@ -58,11 +64,13 @@ impl InterleaveMap {
     }
 
     /// The part of array cell `i`.
+    #[must_use]
     pub fn part_of(&self, i: u64) -> Option<u32> {
         self.forward(i).map(|x| x.0)
     }
 
     /// `pi^-1`: the array cell stored at `(part, pos)`; `None` outside the parts.
+    #[must_use]
     pub fn inverse(&self, part: u32, pos: u64) -> Option<u64> {
         if pos >= self.part_len(part) {
             return None;
@@ -100,7 +108,7 @@ impl InterleaveMap {
             data[b % self.d as usize].extend_from_slice(chunk);
         }
         data.into_iter()
-            .map(|v| CellArray::new(space, width, v))
+            .map(|v| CellArray::new_trusted(space, width, v))
             .collect()
     }
 }
@@ -120,6 +128,7 @@ pub struct Interleave<A> {
 impl<A: Windowed> Interleave<A> {
     /// Wrap a windowed adapter. The bound is on this impl block, so `Interleave::new(non_windowed)` reads as
     /// "`X` is not d-windowed" with the fix named.
+    #[must_use]
     pub fn new(inner: A) -> Self {
         Interleave { inner }
     }

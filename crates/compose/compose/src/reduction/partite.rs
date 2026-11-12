@@ -3,6 +3,7 @@ use crate::bounds::compose_bounds;
 use crate::costs::compose_costs;
 use crate::inputs::{AdapterInputs, ComponentInputs};
 use keyword_pir_core::rand_core::CryptoRng;
+use zeroize::Zeroizing;
 
 /// Sigma_part (paper Fig. 3, Theorem 2): one PIR instance per partition, probe `j` to instance `j`.
 ///
@@ -17,6 +18,7 @@ pub struct PartiteReduction<P, A> {
 impl<P: IndexPir, A: Adapter + Partite> PartiteReduction<P, A> {
     /// Combine a PIR and a partite adapter. `PartiteReduction::new(pir, bff)` does not compile: wrap the BFF in
     /// `Interleave`.
+    #[must_use]
     pub fn new(pir: P, adapter: A) -> Self {
         PartiteReduction { pir, adapter }
     }
@@ -73,9 +75,11 @@ pub struct PartiteServerDb<S, V> {
 }
 
 /// Client state: the key and one PIR state per partition.
+///
+/// The key is wiped on drop; each PIR state wipes itself with its own `Drop` (the PIR's policy).
 pub struct PartiteState<Q> {
     /// The key.
-    pub key: Vec<u8>,
+    pub key: Zeroizing<Vec<u8>>,
     /// One state per partition.
     pub states: Vec<Q>,
 }
@@ -267,7 +271,7 @@ impl<P: IndexPir, A: Adapter + Partite> KeywordPir for PartiteReduction<P, A> {
         Ok((
             qs,
             PartiteState {
-                key: key.to_vec(),
+                key: Zeroizing::new(key.to_vec()),
                 states: sts,
             },
         )) // [F3.Q3]

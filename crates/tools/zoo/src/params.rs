@@ -5,8 +5,8 @@ use keyword_pir_core::lane::RhoPolicy as CoreRho;
 use keyword_pir_core::{Error, PlainSpace, Result};
 use keyword_pir_lwe::{LwePir, LweScheme, ShapePolicy as LweShape};
 use keyword_pir_recipe::{
-    AdapterExpr, ResolvedRecipe, RhoPolicy as ExprRho, SegmentRule as ExprSegment, ShapePolicy,
-    Value,
+    AdapterExpr, Profile, ResolvedRecipe, RhoPolicy as ExprRho, SegmentRule as ExprSegment,
+    ShapePolicy, Value,
 };
 
 /// The Ribbon band width of the typed lane arms (`RibbonLanes<u128>`, D80); other widths have no typed arm.
@@ -19,6 +19,21 @@ pub const HASHLANE_RHO: CoreRho = CoreRho::TargetLoadNoBump {
     step: 0.005,
     max_retries: 16,
 };
+
+/// The refusal of `profile = "fast"`: nothing maps a recipe's profile onto the LWE kernel, so such a recipe
+/// would run the reference kernel and be labelled `fast`.
+pub const FAST_PROFILE: &str = "profile fast (no path from a recipe to the fast kernel)";
+
+/// The profile gate of every arm.
+///
+/// # Errors
+/// [`Error::Unsupported`] for `profile = "fast"`.
+pub fn require_reference(r: &ResolvedRecipe) -> Result<()> {
+    if r.profile == Profile::Fast {
+        return Err(Error::unsupported(FAST_PROFILE));
+    }
+    Ok(())
+}
 
 /// The node of `expr` with this catalogue id.
 ///

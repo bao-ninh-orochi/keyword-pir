@@ -38,6 +38,19 @@ impl Tier {
         }
     }
 
+    /// The value of this tier: a suite picks its PIR constructor, or its parameters, per tier with
+    /// `Tier::from_env().pick(tiny, small, heavy)` in the constructor expression of a conformance macro
+    /// (the expression runs inside each test, so the environment is already set). All three values are built;
+    /// pass cheap values, or closures and call the result.
+    #[must_use]
+    pub fn pick<T>(self, tiny: T, small: T, heavy: T) -> T {
+        match self {
+            Tier::Tiny => tiny,
+            Tier::Small => small,
+            Tier::Heavy => heavy,
+        }
+    }
+
     /// The tier named by `KWPIR_TESTKIT_PROFILE` (`tiny`, `small`, `heavy`), `Tiny` if unset or empty.
     ///
     /// # Panics

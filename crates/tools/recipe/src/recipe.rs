@@ -28,9 +28,10 @@ pub const PAPER_SCALE_M: u64 = 1_000_000;
 /// registry states the same range.
 pub const PIR_KAPPA_RANGE: (u32, u32) = (1, 16);
 
-/// The largest `pir.n`, the LWE dimension (the smallest is 1; `"auto"` is the scheme default). The registry
-/// takes the same bound, so a recipe that parses also builds on the erased path.
-pub const PIR_N_MAX: u32 = 65_536;
+/// The largest `pir.n`, the LWE dimension (the smallest is 1; `"auto"` is the scheme default): the limit of the LWE
+/// crate (`MAX_LWE_DIM`, which `LwePir` enforces). The registry takes the same bound, so a recipe that parses also
+/// builds on the erased path.
+pub const PIR_N_MAX: u32 = 8192;
 
 fn schema_err(base: &str, msg: impl fmt::Display) -> RecipeError {
     RecipeError::Schema(format!("{base}: {msg}"))

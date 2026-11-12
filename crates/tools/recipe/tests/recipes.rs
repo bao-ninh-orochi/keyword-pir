@@ -472,7 +472,8 @@ fn schema_rejections() {
     bad(base.replace("workload = \"synthetic\"", "workload = \"kv.bin\""));
     // F-TOOLB-09: ranges of the PIR parameters, the correctness target, the value sizes
     bad(base.replace("kappa = 9", "kappa = 9\nn = 70000"));
-    assert!(Recipe::parse(&base.replace("kappa = 9", "kappa = 9\nn = 65536")).is_ok());
+    bad(base.replace("kappa = 9", "kappa = 9\nn = 8193"));
+    assert!(Recipe::parse(&base.replace("kappa = 9", "kappa = 9\nn = 8192")).is_ok());
     bad(base.replace("delta_target = \"none\"", "delta_target = 5"));
     bad(base.replace("delta_target = \"none\"", "delta_target = 0"));
     assert!(Recipe::parse(&base.replace("delta_target = \"none\"", "delta_target = -1")).is_ok());

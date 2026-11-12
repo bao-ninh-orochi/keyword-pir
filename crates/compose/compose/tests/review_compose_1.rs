@@ -114,10 +114,16 @@ fn a_tampered_public_never_gives_a_keyword_dependent_query_failure() {
 fn wholerows_layout_does_not_overflow_on_a_huge_cell_count() {
     for shape in [RowShape::Kpir, RowShape::Tight] {
         let a = WholeRows::new(ToyRibbon::default(), shape, 1).unwrap();
-        for n in [u64::MAX - 2, u64::MAX, 1 << 62] {
-            // an error, not a panic
-            let _ = a.layout(n, 11, 1);
+        // Rows or stride past u32: an error, not a panic.
+        for n in [u64::MAX - 2, u64::MAX] {
+            assert!(a.layout(n, 11, 1).is_err(), "{shape:?} {n}");
         }
+        // 2^62 cells still fit (2^31 rows of stride 2^31) and the rows cover every window.
+        let (rows, stride) = a.layout(1 << 62, 11, 1).unwrap();
+        assert!(
+            u64::from(rows) * u64::from(stride) + 1 > (1 << 62) - 11,
+            "{shape:?}"
+        );
     }
     // The decode path: a Public whose inner array claims 2^64 - 3 cells.
     let a = WholeRows::new(ToyRibbon::default(), RowShape::Kpir, 1).unwrap();
@@ -266,7 +272,6 @@ fn unbuildable_configurations_plan_an_empty_shape() {
 
 #[test]
 fn lane_placement_rejects_parameters_the_fit_would_reject() {
-    use keyword_pir_core::lane::PlacementPolicy;
     let s = ToyRibbonLane::new;
     let any = |rho| LanePlacement::any_lane(s(), 2, 0, rho);
     for fill in [0.0, -1.0, 1.5, f64::NAN] {
@@ -297,7 +302,6 @@ fn lane_placement_rejects_parameters_the_fit_would_reject() {
     assert!(any(RhoPolicy::Explicit(s().min_rows() - 1)).is_err());
     assert!(any(RhoPolicy::Explicit(s().min_rows())).is_ok());
     assert!(any(RhoPolicy::FitSquare { fill: 1.0 }).is_ok());
-    let _ = PlacementPolicy::Single;
 }
 
 #[test]

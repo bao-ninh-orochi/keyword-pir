@@ -28,8 +28,8 @@ pub use entry::{
     PpRClass, Predicate, ProbeRule, ShapeHint, ShapeSupport, TauRule, standard_constructions,
 };
 pub use keyword_pir_erased::AdapterCaps;
-pub use matrix::{AdapterDesc, AdapterExpr, Cell, Code, Verdict};
-pub use params::{ParamDefault, ParamMap, ParamSpec, ParamTy, ParamValue};
+pub use matrix::{AdapterDesc, AdapterExpr, Cell, Code, Verdict, code_for_missing, shape_code};
+pub use params::{ParamChoice, ParamDefault, ParamMap, ParamSpec, ParamTy, ParamValue};
 pub use registry::{Registry, ZooEntry};
 pub use whynot::{Edit, Suggestion, WhyNot};
 

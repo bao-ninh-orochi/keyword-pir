@@ -135,3 +135,43 @@ fn the_registry_build_refuses_what_the_grammar_refuses() {
         );
     }
 }
+
+/// The range a PIR parameter declares is what the scheme accepts (D107: "ranges equal what the constructors
+/// accept"): the largest declared `n` plans, one more is refused by the LWE crate, and the declared range itself
+/// refuses it first.
+#[test]
+fn pir_parameter_ranges_equal_what_the_scheme_accepts() {
+    use keyword_pir_core::{DbShape, IndexPir, PlainSpace};
+    use keyword_pir_lwe::{Frodo, LwePir, LweScheme, Simple};
+    let r = registry();
+    let shape = DbShape {
+        cells: 1024,
+        width: 4,
+        space: PlainSpace::pow2(9).unwrap(),
+    };
+    fn check<S: LweScheme>(r: &keyword_pir_registry::Registry, id: &str, shape: &DbShape) {
+        let e = r.pir(id).unwrap();
+        let spec = e.params.iter().find(|s| s.name == "n").unwrap();
+        let (lo, hi) = spec.range.unwrap();
+        for n in [lo, hi] {
+            let p = ParamMap::new().with("n", n).with("kappa", 9i64);
+            (e.plan)(&p, shape).unwrap_or_else(|err| panic!("{id}: n = {n} must plan: {err}"));
+        }
+        let space = PlainSpace::pow2(9).unwrap();
+        let too_big = LwePir::<S>::new(space)
+            .unwrap()
+            .with_lwe_dim(u32::try_from(hi + 1).unwrap());
+        assert!(
+            too_big.plan(shape).is_err(),
+            "{id}: the LWE crate must refuse n = {}",
+            hi + 1
+        );
+        let p = ParamMap::new().with("n", hi + 1);
+        assert!(
+            p.resolve(e.params).is_err(),
+            "{id}: the range must refuse it too"
+        );
+    }
+    check::<Frodo>(&r, "frodo", &shape);
+    check::<Simple>(&r, "simple", &shape);
+}

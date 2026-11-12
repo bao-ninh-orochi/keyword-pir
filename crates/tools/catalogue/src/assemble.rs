@@ -16,19 +16,25 @@
 use crate::construction_kind;
 use crate::convert::{rho_policy, to_registry_expr, uint};
 use keyword_pir_compose::{
-    GenericReduction, HomomorphicReduction, Interleave, LanePlacement, LinearReduction, OneLane,
-    PartiteReduction, RowShape, Stack, WholeRows,
+    GenericReduction, HomomorphicReduction, Interleave, LanePlacement, LanePublic, LinearReduction,
+    OneLane, OneLanePublic, PartiteReduction, RowShape, Stack, StackPublic, WholeRows,
+    WholeRowsPublic,
 };
 use keyword_pir_core::lane::RhoPolicy;
-use keyword_pir_core::{AdditivePir, ConstructionKind, Error, ErrorKind, LinearAnswerPir, Result};
-use keyword_pir_erased::{
-    AdapterCaps, DynAdapter, DynAdapterAny, DynLaneStructure, DynLinearAdapter, DynMergeable,
-    DynPartite, DynPartiteMergeable, DynPartitePick, DynPir, DynSum, DynUnitWindowedPick,
-    DynUnitWindowedSum, DynWindowed, DynWindowedMergeable, DynWindowedPick, DynWindowedSum, Erase,
-    ErasedKeywordPir, erase_adapter,
+use keyword_pir_core::{
+    Adapter, AdditivePir, ConstructionKind, Error, ErrorKind, LinearAnswerPir, Result,
+    UnitWindowed, Windowed,
 };
-use keyword_pir_recipe::{PirKind, ResolvedRecipe};
-use keyword_pir_registry::{AdapterExpr, AdapterShape, Code, ParamMap, Registry};
+use keyword_pir_erased::{
+    AdapterCaps, AsDynAdapter, DynAdapter, DynAdapterAny, DynLaneStructure, DynLinearAdapter,
+    DynMergeable, DynPartite, DynPartiteMergeable, DynPartitePick, DynPir, DynPublic, DynSum,
+    DynUnitWindowedPick, DynUnitWindowedSum, DynWindowed, DynWindowedMergeable, DynWindowedPick,
+    DynWindowedSum, EraseBound, ErasedKeywordPir, erase_adapter,
+};
+use keyword_pir_recipe::{PirKind, Profile, ResolvedRecipe};
+use keyword_pir_registry::{
+    AdapterExpr, AdapterShape, Code, ParamMap, Registry, code_for_missing, shape_code,
+};
 use std::fmt;
 
 /// The row policy of the hash-lane, first-fit (capped) and single-lane arms, which carry no `rho`: the fit starts
@@ -39,6 +45,9 @@ pub const FIXED_LANE_RHO: RhoPolicy = RhoPolicy::TargetLoadNoBump {
     step: 0.005,
     max_retries: 16,
 };
+
+/// The capability named by the refusal of `profile = "fast"` (no recipe path selects `KernelProfile::Fast`).
+const FAST_PROFILE: &str = "profile fast (no path from a recipe to the fast kernel)";
 
 /// Why an assembly failed: the underlying error and, when the failure is one of the matrix's refusals, its stable
 /// code.
@@ -99,16 +108,9 @@ impl AdapterValue {
     }
 }
 
-/// The code of a missing adapter capability (the erased build's twin of the matrix's rule).
+/// The code of a missing adapter capability: the matrix's rule, applied to the erased adapter's flags.
 fn cap_code(missing: &str, have: AdapterCaps) -> Code {
-    match missing {
-        "partite" => Code::PartiteNeeded,
-        "windowed" | "unit-windowed" => Code::Tau,
-        "sum-decode" => Code::SumDecode,
-        "mergeable" if have.contains(AdapterCaps::PICK_DECODE) => Code::MergePick,
-        "mergeable" => Code::MergeCoef,
-        _ => Code::Unservable,
-    }
+    code_for_missing(missing, have.contains(AdapterCaps::PICK_DECODE))
 }
 
 /// Run a checked conversion; its `Unsupported{capability}` becomes the matrix code.
@@ -117,14 +119,6 @@ fn checked<T>(have: AdapterCaps, r: Result<T>) -> Res<T> {
         Error::Unsupported { capability } => AssembleError::coded(cap_code(capability, have), e),
         e => AssembleError::from(e),
     })
-}
-
-fn shape_code(wanted: AdapterShape) -> Code {
-    match wanted {
-        AdapterShape::Probe => Code::ProbeNeeded,
-        AdapterShape::Linear => Code::LinearNeeded,
-        AdapterShape::LaneStructure => Code::Unservable,
-    }
 }
 
 fn wrong_shape(wanted: AdapterShape, got: &AdapterValue, who: &str) -> AssembleError {
@@ -147,6 +141,60 @@ fn probe(v: AdapterValue, who: &str) -> Res<DynAdapter> {
     }
 }
 
+// ---- binding the parts of a public ----
+//
+// A compiler's `Public` nests the `DynPublic` of the adapter it wraps (`Wire::decode` leaves it raw), so the
+// erased adapter built over it carries a hook that binds that part with the inner adapter, and the keyword-level
+// object a hook that binds the adapter's and the PIR's parts (`EraseBound`). That is what makes
+// `ErasedKeywordPir::bind_public` work on an assembled scheme.
+
+fn bind_interleave<W>(a: &Interleave<W>, pp: &mut DynPublic) -> Result<()>
+where
+    W: Windowed + AsDynAdapter + Adapter<Public = DynPublic>,
+{
+    *pp = a.inner().dyn_adapter().bind(pp)?;
+    Ok(())
+}
+
+fn bind_stack<W>(a: &Stack<W>, pp: &mut StackPublic<DynPublic>) -> Result<()>
+where
+    W: AsDynAdapter + Adapter<Public = DynPublic>,
+{
+    pp.inner = a.inner().dyn_adapter().bind(&pp.inner)?;
+    Ok(())
+}
+
+fn bind_onelane<W>(a: &OneLane<W>, pp: &mut OneLanePublic<DynPublic>) -> Result<()>
+where
+    W: AsDynAdapter + keyword_pir_core::SumDecode<Public = DynPublic>,
+{
+    pp.inner = a.inner().dyn_adapter().bind(&pp.inner)?;
+    Ok(())
+}
+
+fn bind_wholerows<W>(a: &WholeRows<W>, pp: &mut WholeRowsPublic<DynPublic>) -> Result<()>
+where
+    W: AsDynAdapter + UnitWindowed + Adapter<Public = DynPublic>,
+{
+    pp.inner = a.inner().dyn_adapter().bind(&pp.inner)?;
+    Ok(())
+}
+
+fn bind_laneplace(
+    a: &LanePlacement<DynLaneStructure>,
+    pp: &mut LanePublic<DynPublic>,
+) -> Result<()> {
+    pp.inner = a.structure().bind(&pp.inner)?;
+    Ok(())
+}
+
+fn bind_all(pir: &DynPir, pps: &mut [DynPublic]) -> Result<()> {
+    for pp in pps {
+        *pp = pir.bind(pp)?;
+    }
+    Ok(())
+}
+
 // ---- the compilers over the erased adapters ----
 
 fn interleave(a: DynAdapter) -> Res<DynAdapter> {
@@ -154,24 +202,30 @@ fn interleave(a: DynAdapter) -> Res<DynAdapter> {
     Ok(if c.contains(AdapterCaps::MERGEABLE) {
         let w = checked(c, DynWindowedMergeable::try_new(a))?;
         erase_adapter(Interleave::new(w))
+            .bind_parts(bind_interleave)
             .partite()
             .mergeable()
             .finish()
     } else if c.contains(AdapterCaps::SUM_DECODE) {
         let w = checked(c, DynWindowedSum::try_new(a))?;
         erase_adapter(Interleave::new(w))
+            .bind_parts(bind_interleave)
             .partite()
             .sum_decode()
             .finish()
     } else if c.contains(AdapterCaps::PICK_DECODE) {
         let w = checked(c, DynWindowedPick::try_new(a))?;
         erase_adapter(Interleave::new(w))
+            .bind_parts(bind_interleave)
             .partite()
             .pick_decode()
             .finish()
     } else {
         let w = checked(c, DynWindowed::try_new(a))?;
-        erase_adapter(Interleave::new(w)).partite().finish()
+        erase_adapter(Interleave::new(w))
+            .bind_parts(bind_interleave)
+            .partite()
+            .finish()
     })
 }
 
@@ -179,28 +233,40 @@ fn stack(a: DynAdapter) -> Res<DynAdapter> {
     let c = a.caps();
     Ok(if c.contains(AdapterCaps::MERGEABLE) {
         let w = checked(c, DynMergeable::try_new(a))?;
-        erase_adapter(Stack::new(w)).mergeable().finish()
+        erase_adapter(Stack::new(w))
+            .bind_parts(bind_stack)
+            .mergeable()
+            .finish()
     } else if c.contains(AdapterCaps::SUM_DECODE) {
         let w = checked(c, DynSum::try_new(a))?;
-        erase_adapter(Stack::new(w)).sum_decode().finish()
+        erase_adapter(Stack::new(w))
+            .bind_parts(bind_stack)
+            .sum_decode()
+            .finish()
     } else if c.contains(AdapterCaps::PICK_DECODE) {
         // A pick-decode adapter is partite (scf) or windowed (pla) in v1; the erased crate has newtypes for both.
         if c.contains(AdapterCaps::PARTITE) {
             let w = checked(c, DynPartitePick::try_new(a))?;
-            erase_adapter(Stack::new(w)).pick_decode().finish()
+            erase_adapter(Stack::new(w))
+                .bind_parts(bind_stack)
+                .pick_decode()
+                .finish()
         } else {
             let w = checked(c, DynWindowedPick::try_new(a))?;
-            erase_adapter(Stack::new(w)).pick_decode().finish()
+            erase_adapter(Stack::new(w))
+                .bind_parts(bind_stack)
+                .pick_decode()
+                .finish()
         }
     } else {
-        erase_adapter(Stack::new(a)).finish()
+        erase_adapter(Stack::new(a)).bind_parts(bind_stack).finish()
     })
 }
 
 fn onelane(a: DynAdapter) -> Res<DynLinearAdapter> {
     let c = a.caps();
     let s = checked(c, DynSum::try_new(a))?;
-    Ok(DynLinearAdapter::new(OneLane::new(s)))
+    Ok(DynLinearAdapter::with_parts(OneLane::new(s), bind_onelane))
 }
 
 fn wholerows(a: DynAdapter, p: &ParamMap) -> Res<DynLinearAdapter> {
@@ -220,10 +286,10 @@ fn wholerows(a: DynAdapter, p: &ParamMap) -> Res<DynLinearAdapter> {
     };
     Ok(if c.contains(AdapterCaps::PICK_DECODE) {
         let w = checked(c, DynUnitWindowedPick::try_new(a))?;
-        DynLinearAdapter::new(WholeRows::new(w, shape, slack)?)
+        DynLinearAdapter::with_parts(WholeRows::new(w, shape, slack)?, bind_wholerows)
     } else {
         let w = checked(c, DynUnitWindowedSum::try_new(a))?;
-        DynLinearAdapter::new(WholeRows::new(w, shape, slack)?)
+        DynLinearAdapter::with_parts(WholeRows::new(w, shape, slack)?, bind_wholerows)
     })
 }
 
@@ -241,7 +307,10 @@ fn lane_placement(id: &str, p: &ParamMap, s: DynLaneStructure, f: u32) -> Res<Dy
         "single" => LanePlacement::single(s, FIXED_LANE_RHO)?,
         other => return Err(Error::invalid(format!("`{other}` is not a lane compiler")).into()),
     };
-    Ok(DynLinearAdapter::new(placed.with_fingerprint_bits(f)?))
+    Ok(DynLinearAdapter::with_parts(
+        placed.with_fingerprint_bits(f)?,
+        bind_laneplace,
+    ))
 }
 
 /// Evaluate `expr` through the registry's entries. `above` is the compiler directly above and its input shape (it
@@ -356,13 +425,20 @@ pub fn assemble(
     Ok(match kind {
         ConstructionKind::Generic => {
             let a = probe(v, who)?;
-            Box::new(Erase(GenericReduction::new(pir, a)))
+            Box::new(EraseBound::new(GenericReduction::new(pir, a), |k, pp| {
+                pp.adapter = k.adapter().bind(&pp.adapter)?;
+                pp.pir = k.pir().bind(&pp.pir)?;
+                Ok(())
+            }))
         }
         ConstructionKind::Partite => {
             let a = probe(v, who)?;
             let have = a.caps();
             let a = checked(have, DynPartite::try_new(a))?;
-            Box::new(Erase(PartiteReduction::new(pir, a)))
+            Box::new(EraseBound::new(PartiteReduction::new(pir, a), |k, pp| {
+                pp.adapter = k.adapter().dyn_adapter().bind(&pp.adapter)?;
+                bind_all(k.pir(), &mut pp.pirs)
+            }))
         }
         ConstructionKind::Homomorphic => {
             let a = probe(v, who)?;
@@ -379,8 +455,12 @@ pub fn assemble(
                 ));
             }
             let a = checked(have, DynPartiteMergeable::try_new(a))?;
-            Box::new(Erase(
+            Box::new(EraseBound::new(
                 HomomorphicReduction::new(pir, a).map_err(reduction_error)?,
+                |k, pp| {
+                    pp.adapter = k.adapter().dyn_adapter().bind(&pp.adapter)?;
+                    bind_all(k.pir(), &mut pp.pirs)
+                },
             ))
         }
         ConstructionKind::Linear => {
@@ -388,8 +468,13 @@ pub fn assemble(
                 return Err(wrong_shape(AdapterShape::Linear, &v, who));
             };
             pir.linear_available().map_err(reduction_error)?;
-            Box::new(Erase(
+            Box::new(EraseBound::new(
                 LinearReduction::new(pir, l).map_err(reduction_error)?,
+                |k, pp| {
+                    pp.adapter = k.adapter().bind(&pp.adapter)?;
+                    pp.pir = k.pir().bind(&pp.pir)?;
+                    Ok(())
+                },
             ))
         }
         other => {
@@ -415,8 +500,12 @@ pub fn build_pir(reg: &Registry, id: &str, params: &ParamMap) -> Result<DynPir> 
 /// The PIR parameters of a resolved recipe, as a registry map.
 ///
 /// # Errors
-/// [`Error::InvalidParams`] for a sweep.
+/// [`Error::InvalidParams`] for a sweep. [`Error::Unsupported`] for `profile = "fast"`: nothing maps the
+/// recipe's profile onto the LWE kernel, so a `fast` recipe would run the reference kernel under a `fast` label.
 pub fn pir_params(r: &ResolvedRecipe) -> Result<ParamMap> {
+    if r.profile == Profile::Fast {
+        return Err(Error::unsupported(FAST_PROFILE));
+    }
     let p = r
         .pir
         .as_ref()

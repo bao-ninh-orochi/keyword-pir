@@ -66,17 +66,23 @@ pub trait ErasedLinearAdapter: Send + Sync {
     fn plan(&self, shape: StoreShape, codec: &PayloadCodec) -> LinearPlan;
 }
 
-struct LinImpl<A>(A);
+/// Binds the `DynPublic`s that a freshly decoded `A::Public` nests (see [`DynLinearAdapter::with_parts`]).
+pub type BindLinearParts<A> = fn(&A, &mut <A as LinearAdapter>::Public) -> Result<()>;
+
+struct LinImpl<A: LinearAdapter> {
+    a: A,
+    parts: Option<BindLinearParts<A>>,
+}
 
 impl<A: LinearAdapter> ErasedLinearAdapter for LinImpl<A> {
     fn name(&self) -> String {
-        self.0.name()
+        self.a.name()
     }
     fn fingerprint_bits(&self) -> u32 {
-        self.0.fingerprint_bits()
+        self.a.fingerprint_bits()
     }
     fn cell_width(&self, codec: &PayloadCodec) -> u32 {
-        self.0.cell_width(codec)
+        self.a.cell_width(codec)
     }
     fn encode(
         &self,
@@ -89,7 +95,7 @@ impl<A: LinearAdapter> ErasedLinearAdapter for LinImpl<A> {
             public,
             private,
             report,
-        } = self.0.encode(kv, codec, ctx)?;
+        } = self.a.encode(kv, codec, ctx)?;
         Ok(ErasedLinearEncoded {
             db,
             public: DynPublic::bound(public),
@@ -98,32 +104,37 @@ impl<A: LinearAdapter> ErasedLinearAdapter for LinImpl<A> {
         })
     }
     fn bind_public(&self, bytes: &[u8]) -> Result<DynPublic> {
-        bind_as::<A::Public>(bytes, |pp| {
-            if self.0.geometry(pp).rows == 0 {
-                return Err(Error::Mismatch {
-                    what: "public parameters describe no rows",
-                });
-            }
-            Ok(())
-        })
+        bind_as::<A::Public>(
+            bytes,
+            |pp| self.parts.map_or(Ok(()), |f| f(&self.a, pp)),
+            |pp| {
+                let g = self.a.geometry(pp);
+                if g.rows == 0 || g.lanes == 0 || g.cell_width == 0 {
+                    return Err(Error::Mismatch {
+                        what: "public parameters describe an empty matrix",
+                    });
+                }
+                Ok(())
+            },
+        )
     }
     fn codec(&self, pp: &DynPublic) -> Result<PayloadCodec> {
-        Ok(self.0.codec(pp.borrow::<A::Public>()?))
+        Ok(self.a.codec(pp.borrow::<A::Public>()?))
     }
     fn geometry(&self, pp: &DynPublic) -> Result<LinearGeometry> {
-        Ok(self.0.geometry(pp.borrow::<A::Public>()?))
+        Ok(self.a.geometry(pp.borrow::<A::Public>()?))
     }
     fn locate(&self, pp: &DynPublic, key: &[u8]) -> Result<QueryVector> {
-        Ok(self.0.locate(pp.borrow::<A::Public>()?, key))
+        Ok(self.a.locate(pp.borrow::<A::Public>()?, key))
     }
     fn decode(&self, pp: &DynPublic, key: &[u8], y: &[u16]) -> Result<Option<Vec<u8>>> {
-        Ok(self.0.decode(pp.borrow::<A::Public>()?, key, y))
+        Ok(self.a.decode(pp.borrow::<A::Public>()?, key, y))
     }
     fn bounds(&self, pp: &DynPublic) -> Result<AdapterBounds> {
-        Ok(self.0.bounds(pp.borrow::<A::Public>()?))
+        Ok(self.a.bounds(pp.borrow::<A::Public>()?))
     }
     fn plan(&self, shape: StoreShape, codec: &PayloadCodec) -> LinearPlan {
-        self.0.plan(shape, codec)
+        self.a.plan(shape, codec)
     }
 }
 
@@ -134,12 +145,32 @@ pub struct DynLinearAdapter(Arc<dyn ErasedLinearAdapter>);
 impl DynLinearAdapter {
     /// Erase a typed linear adapter. Infallible: the bound `A: LinearAdapter` is the capability check.
     pub fn new<A: LinearAdapter>(a: A) -> Self {
-        DynLinearAdapter(Arc::new(LinImpl(a)))
+        DynLinearAdapter(Arc::new(LinImpl { a, parts: None }))
     }
 
-    /// Decode and validate the inner encoding of a `pp_R`.
+    /// As [`DynLinearAdapter::new`], with the hook that binds the `DynPublic`s that `A::Public` nests (a compiler
+    /// over an erased adapter has such a public, and `Wire::decode` leaves them raw): `bind_public` runs it on
+    /// the decoded public before validating it.
+    pub fn with_parts<A: LinearAdapter>(a: A, parts: BindLinearParts<A>) -> Self {
+        DynLinearAdapter(Arc::new(LinImpl {
+            a,
+            parts: Some(parts),
+        }))
+    }
+
+    /// Decode and validate the inner encoding of a `pp_R` (a non-empty matrix: rows, lanes and cell width).
     pub fn bind_public(&self, bytes: &[u8]) -> Result<DynPublic> {
         self.0.bind_public(bytes)
+    }
+
+    /// Bind a public that arrived as raw bytes: its declared `payload_len` must equal the bound value's
+    /// ([`Error::Wire`] otherwise). A bound public must be of this adapter ([`Error::Mismatch`] otherwise) and is
+    /// returned as is (shared).
+    pub fn bind(&self, pp: &DynPublic) -> Result<DynPublic> {
+        pp.bind_with(
+            |bytes| self.bind_public(bytes),
+            |bound| self.0.geometry(bound).map(drop),
+        )
     }
 
     /// The erased trait object.
@@ -298,8 +329,10 @@ fn lane_ref<T: 'static>(b: &LaneBox) -> Result<&T> {
 pub trait ErasedLaneStructure: Send + Sync {
     /// [`LaneStructure::name`].
     fn name(&self) -> String;
-    /// Decode and validate the inner encoding of a structure `Public` once.
+    /// Decode the inner encoding of a structure `Public` once.
     fn bind_public(&self, bytes: &[u8]) -> Result<DynPublic>;
+    /// `Ok` if `pp` is a bound `Public` of this structure's type.
+    fn check_public(&self, pp: &DynPublic) -> Result<()>;
     /// [`LaneStructure::derive_public`].
     fn derive_public(&self, seed: &Seed) -> DynPublic;
     /// [`LaneStructure::min_rows`].
@@ -333,8 +366,14 @@ impl<S: LaneStructure> ErasedLaneStructure for LaneImpl<S> {
     fn name(&self) -> String {
         self.0.name()
     }
+    /// A structure's `Public` is derived from a seed and carries no shape to compare (`derive_public` has no
+    /// other argument), so the encoding is checked for form only; the placement that owns it checks the
+    /// geometry (`LanePlacement::geometry`).
     fn bind_public(&self, bytes: &[u8]) -> Result<DynPublic> {
-        bind_as::<S::Public>(bytes, |_| Ok(()))
+        bind_as::<S::Public>(bytes, |_| Ok(()), |_| Ok(()))
+    }
+    fn check_public(&self, pp: &DynPublic) -> Result<()> {
+        pp.borrow::<S::Public>().map(drop)
     }
     fn derive_public(&self, seed: &Seed) -> DynPublic {
         DynPublic::bound(self.0.derive_public(seed))
@@ -393,9 +432,19 @@ impl DynLaneStructure {
         DynLaneStructure(Arc::new(LaneImpl(s)))
     }
 
-    /// Decode and validate the inner encoding of a structure `Public`.
+    /// Decode the inner encoding of a structure `Public` (form only, see [`ErasedLaneStructure::bind_public`]).
     pub fn bind_public(&self, bytes: &[u8]) -> Result<DynPublic> {
         self.0.bind_public(bytes)
+    }
+
+    /// Bind a public that arrived as raw bytes: its declared `payload_len` must equal the bound value's
+    /// ([`Error::Wire`] otherwise). A bound public must be of this structure ([`Error::Mismatch`] otherwise) and
+    /// is returned as is (shared).
+    pub fn bind(&self, pp: &DynPublic) -> Result<DynPublic> {
+        pp.bind_with(
+            |bytes| self.bind_public(bytes),
+            |bound| self.0.check_public(bound),
+        )
     }
 
     /// The erased trait object.

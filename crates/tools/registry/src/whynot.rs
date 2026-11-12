@@ -54,8 +54,8 @@ fn levenshtein(a: &[String], b: &[String]) -> usize {
 }
 
 impl Registry {
-    /// Adapter expressions with the root of `expr`: the bare leaf and up to two default-parameter compilers
-    /// around it.
+    /// Adapter expressions with the root of `expr`: the bare leaf and up to two compilers around it, with
+    /// default parameters and, for a required one, each suggested value (`ParamSpec::suggest`).
     fn candidate_exprs(&self, expr: &AdapterExpr) -> Vec<AdapterExpr> {
         let root = expr.root().clone();
         let mut out = vec![root.clone()];
@@ -64,7 +64,7 @@ impl Registry {
             let mut next = Vec::new();
             for e in &layer {
                 for c in self.compilers() {
-                    if let Some(p) = ParamMap::defaults(c.params) {
+                    for p in ParamMap::suggestions(c.params) {
                         next.push(e.clone().wrap(c.meta.id, p));
                     }
                 }
