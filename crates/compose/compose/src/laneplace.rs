@@ -1,5 +1,5 @@
-//! `LanePlacement<S: LaneStructure>`: a lane structure placed into `L` lanes by a policy (paper Fig. 6; the any-lane bound is Prop. 5 of the final paper and still
-//! labelled `Prop. 4` in `Basis::Proven`, the label of the decision log and the claim pages).
+//! `LanePlacement<S: LaneStructure>`: a lane structure placed into `L` lanes by a policy (paper Fig. 6; the any-lane bound is Prop. 5 of the final paper,
+//! the label `Basis::Proven` carries; the decision log of the design phase called it Prop. 4).
 //! Expressions: `anylane{eta=4;l0=0;rho=fit_square(0.99)}(ribbon{beta=128})` and
 //! `hashlane{lanes=L}(ribbon{beta=128})`.
 //!
@@ -352,7 +352,7 @@ impl<S: LaneStructure> LanePlacement<S> {
                 },
                 log2_xi: p(l.log2() - f),
                 basis: if matches!(self.policy, PlacementPolicy::AnyLane { .. }) {
-                    Basis::Proven("Prop. 4")
+                    Basis::Proven("Prop. 5")
                 } else {
                     Basis::Derived
                 },

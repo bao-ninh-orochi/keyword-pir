@@ -109,7 +109,7 @@ fn lanepir_f_end_to_end_on_frodopir() {
     check_bounds(&b, lanes);
 }
 
-/// Theorem 4 / Prop. 4: `delta_R <= (L - 1) 2^-f` and `xi_R <= L 2^-f` (plus the PIR's `delta_lin`), with
+/// Theorem 4 / Prop. 5: `delta_R <= (L - 1) 2^-f` and `xi_R <= L 2^-f` (plus the PIR's `delta_lin`), with
 /// `f = 64` here, so both are at most `delta_lin` plus a negligible term.
 fn check_bounds(b: &Bounds, lanes: u32) {
     assert_eq!(b.construction, ConstructionKind::Linear);
@@ -125,7 +125,7 @@ fn check_bounds(b: &Bounds, lanes: u32) {
         "xi covers L 2^-f: {} vs {f_term}",
         b.xi.total.log2().exp2()
     );
-    assert_eq!(b.delta.terms[0].basis, Basis::Proven("Prop. 4"));
+    assert_eq!(b.delta.terms[0].basis, Basis::Proven("Prop. 5"));
 }
 
 /// The plan tolerance of the lane suites, per tier (#204). The model matches the built shape at the

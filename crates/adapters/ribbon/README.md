@@ -34,7 +34,7 @@ The band word `W` is `u32`, `u64`, `u128` or `U256` (`beta` 32, 64, 128, 256). `
   `decode` and `check` re-check `beta` and the fingerprint width. `RibbonLanesPublic` is 36 bytes: `beta` and the
   band seed.
 - **Bounds.** `delta_R = 0`, `xi_R = 2^-f`, `Basis::Derived`. A lane placement of `L` lanes has
-  `delta_R <= (L - 1) 2^-f`, `xi_R <= L 2^-f` (`prop:anylane`; compose reports them as `Basis::Proven("Prop. 4")`).
+  `delta_R <= (L - 1) 2^-f`, `xi_R <= L 2^-f` (`prop:anylane`; compose reports them as `Basis::Proven("Prop. 5")`).
 - **Plan.** `rho = max(ceil(m / load), beta)`, `d = beta`, `seed_bytes = 88`, `PlanBasis::Fitted` (the built `rho`
   can exceed the plan by a few retry steps). At `m = 10^6` and the default load the plan has `e = 1.037`.
   Measured least expansions of a single lane at `beta = 128` are 1.009, 1.015 and 1.019 at `m` = 2^10, 2^12, 2^14

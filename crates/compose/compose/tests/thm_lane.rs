@@ -1,4 +1,4 @@
-//! Theorem 4 (`thm:lane`, Sigma_lane) and the any-lane proposition (Prop. 5 of the final paper, labelled `Prop. 4` in the code and the claim page) on MockPir: one query, one answer, one run of `Answer` on
+//! Theorem 4 (`thm:lane`, Sigma_lane) and the any-lane proposition (Prop. 5 of the final paper, the `Basis::Proven` label) on MockPir: one query, one answer, one run of `Answer` on
 //! `rho * L` cells; `Locate(k)` is forwarded; the bounds are `delta_R + delta_lin` over all `omega` columns.
 #![allow(clippy::err_expect)]
 mod support;
@@ -136,7 +136,7 @@ fn bounds_use_all_omega_columns_and_the_lanes_actually_opened() {
     for q in [0u64, 1, 10] {
         assert_eq!(b.q_pi_required(q), q, "Q <= Q_Pi");
     }
-    assert_eq!(b.delta.terms[0].basis, Basis::Proven("Prop. 4"));
+    assert_eq!(b.delta.terms[0].basis, Basis::Proven("Prop. 5"));
 }
 
 #[test]
@@ -275,7 +275,7 @@ fn lane_that_holds_the_key_shows_its_fingerprint_others_at_2_pow_minus_f() {
 #[test]
 fn placement_never_sees_the_fingerprint() {
     // Re-encoding with another fingerprint width but the same seed leaves every x and lane identical: the
-    // placement is a function of the band items alone (proof of Prop. 4).
+    // placement is a function of the band items alone (proof of Prop. 5).
     let mk = |f: u32| {
         LanePlacement::any_lane(ToyRibbonLane::new(), 2, 0, RhoPolicy::Explicit(60))
             .unwrap()

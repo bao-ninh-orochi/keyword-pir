@@ -1,10 +1,10 @@
 // PORTED-FROM: LanePIR crates/lanepir-ribbon/src/placement.rs @ 13b6a5a4cc3f17970893baf998638be9bd0509ad (Apache-2.0)
-// Changed: generic over `LaneStructure` instead of `Band<W>`/`Lane<W>`; the offer takes `(s, item, id, public_lane)` and no `shape` check (D80, prep S2 8.5); `Policy` becomes `PlacementPolicy` with `AnyLane{eta, l0}`, a separate `Single` variant and `RhoPolicy`; the placer keeps the accepted ids itself (lanes hold no key list or statistics, D80 (4)); `RibbonError` variants map to core `Error` (`LaneLimit` to `TooLarge`, public lane to `IndexOutOfRange`); `Placement` has no per-lane statistics; statistics, window semantics and offer outcomes are unchanged; `Placer::with_limits` checks the lanes' memory (`LaneStructure::lane_words`) against `Limits` before every lane is allocated, and `Placer::new` is `with_limits` under `Limits::DEFAULT`.
+// Changed: generic over `LaneStructure` instead of `Band<W>`/`Lane<W>`; the offer takes `(s, item, id, public_lane)` and no `shape` check (D80); `Policy` becomes `PlacementPolicy` with `AnyLane{eta, l0}`, a separate `Single` variant and `RhoPolicy`; the placer keeps the accepted ids itself (lanes hold no key list or statistics, D80 (4)); `RibbonError` variants map to core `Error` (`LaneLimit` to `TooLarge`, public lane to `IndexOutOfRange`); `Placement` has no per-lane statistics; statistics, window semantics and offer outcomes are unchanged; `Placer::with_limits` checks the lanes' memory (`LaneStructure::lane_words`) against `Limits` before every lane is allocated, and `Placer::new` is `with_limits` under `Limits::DEFAULT`.
 
-//! The multi-lane [`Placer`] and its policies (`04` section 8, D61).
+//! The multi-lane [`Placer`] and its policies (D61).
 //!
 //! A placement policy decides, key by key, which lane an item is offered to and in what order.
-//! `AnyLane` is the paper's Construction 2: newest first over the `eta` newest lane positions
+//! `AnyLane` is the any-lane Ribbon placement (paper Fig. 6; LanePIR's Construction 2): newest first over the `eta` newest lane positions
 //! (a full lane inside that window is skipped without a test), opening a new lane when none
 //! accepts. `FirstFit`, `HashLane` and `Single` are the comparison arms.
 //!
@@ -12,7 +12,7 @@
 //!
 //! - **Placement sees an item only.** [`Placer::offer`] takes an `&S::Item` and an id; there is
 //!   no parameter for a fingerprint or a payload, so "placement never reads a fingerprint"
-//!   (proof of Prop. 4, claim 1) is a signature fact.
+//!   (proof of Prop. 5, claim 1) is a signature fact.
 //! - **A full lane is skipped without a test.** Every loop checks `is_full` before `try_insert`;
 //!   a full lane only adds to `full_skips`, never to `walks`. This is the "at most `eta` tests per
 //!   key" half of the any-lane bound.
@@ -164,7 +164,7 @@ pub struct Placement {
 }
 
 /// Places items into lanes. Placement sees an `Item` only: "placement is independent of
-/// fingerprints" is a signature fact (proof of Prop. 4).
+/// fingerprints" is a signature fact (proof of Prop. 5).
 pub struct Placer<S: LaneStructure> {
     policy: PlacementPolicy,
     rho: u32,

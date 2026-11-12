@@ -235,10 +235,10 @@ The sizing rule has no default (D45). pow2_load(0.96) gives e = 1.0486 at m = 10
 
 | id | name | maturity | capabilities | crate | summary |
 |---|---|---|---|---|---|
-| `anylane` | AnyLane | reference | - | keyword-pir-compose | any-lane placement: the server picks the lane, the query is a vector over all lanes (Sec. V) |
+| `anylane` | AnyLane | reference | - | keyword-pir-compose | any-lane placement: the server picks the lane, the query is a vector over all lanes (Sec. VII-A, Fig. 6) |
 | `firstfit` | FirstFit | experimental | - | keyword-pir-compose | ascending first-fit placement, optionally capped |
 | `hashlane` | HashLane | reference | - | keyword-pir-compose | hash-lane placement: the lane is a public hash of the key (the comparison arm) |
-| `interleave` | Interleave | reference | partite | keyword-pir-compose | interleaved partitioning: a windowed adapter becomes d-partite (Fig. 4, Prop. 1) |
+| `interleave` | Interleave | reference | partite | keyword-pir-compose | interleaved partitioning: a windowed adapter becomes d-partite (Prop. 1, Fig. 9) |
 | `onelane` | OneLane | reference | - | keyword-pir-compose | a sum-decode adapter as a linear adapter with one lane (ChalametPIR's layout) |
 | `single` | Single | experimental | - | keyword-pir-compose | plain Ribbon placement: one lane |
 | `stack` | Stack | reference | - | keyword-pir-compose | one part: the relaxed database stays a single array |
@@ -246,7 +246,7 @@ The sizing rule has no default (D45). pow2_load(0.96) gives e = 1.0486 at m = 10
 
 ### `anylane`
 
-any-lane placement: the server picks the lane, the query is a vector over all lanes (Sec. V) (compiler).
+any-lane placement: the server picks the lane, the query is a vector over all lanes (Sec. VII-A, Fig. 6) (compiler).
 
 - input: lane-structure
 - output: linear
@@ -299,7 +299,7 @@ Takes a lane structure; `ribbon` under it means `ribbon-lane` (D99).
 
 ### `interleave`
 
-interleaved partitioning: a windowed adapter becomes d-partite (Fig. 4, Prop. 1) (compiler).
+interleaved partitioning: a windowed adapter becomes d-partite (Prop. 1, Fig. 9) (compiler).
 
 - input: probe
 - output: probe
@@ -390,7 +390,7 @@ d runs of the PIR on one relaxed database (construction).
 d partial answers summed before the modulus switch (construction).
 
 - theorem: Thm 3
-- figure: Fig. 5
+- figure: Fig. 3 (shaded lines)
 - PIR must be: additive
 - adapter must be: probe partite,mergeable
 
@@ -399,7 +399,7 @@ d partial answers summed before the modulus switch (construction).
 one query vector against a linear-answer PIR (construction).
 
 - theorem: Thm 4
-- figure: Fig. 7
+- figure: Fig. 5
 - PIR must be: linear-answer
 - adapter must be: linear -
 

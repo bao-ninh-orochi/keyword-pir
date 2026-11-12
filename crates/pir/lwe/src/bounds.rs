@@ -44,7 +44,7 @@
 //!   (`log2 cols + log2_column_failure`, capped at `0` since a probability
 //!   cannot exceed `1`): `cols = w` gives `δ_Π` of one record, `cols = ω`
 //!   gives `δ_lin`, the whole-vector failure probability of `prop:lin`.
-//! - `log2_merged_failure` is `δ_hom` of a homomorphic merge (Prop. 3): one
+//! - `log2_merged_failure` is `δ_hom` of a homomorphic merge (Prop. 2): one
 //!   query on the stacked `Σ_j ρ_j` rows, over the slot's `w` columns.
 //! - The `*_alt` functions are the labelled sub-Gaussian form reported next
 //!   to the paper form (D21). `bound_forms` packages both as `PirBounds`.
@@ -268,7 +268,7 @@ pub fn log2_failure_alt(
         .transpose()
 }
 
-/// `δ_hom` of a homomorphic merge (Prop. 3, paper form): the failure of ONE query on the stacked
+/// `δ_hom` of a homomorphic merge (Prop. 2, paper form): the failure of ONE query on the stacked
 /// `N = Σ_j ρ_j` rows, over the slot's `w` columns. The `ρ_j` may differ; only their sum matters.
 ///
 /// # Errors
@@ -635,7 +635,7 @@ mod tests {
         assert!(extreme.is_finite());
     }
 
-    /// The tall-row table of design 04 10.4 (N = 1.13e6 stacked rows, κ = 9, canonical Frodo
+    /// The tall-row table (N = 1.13e6 stacked rows, κ = 9, canonical Frodo
     /// cells; the centered default is pinned in `lwe_tests.rs`). The paper form is the Bernstein
     /// tail (D117); LanePIR's Hoeffding values (-34.0 and -32.0) stay above it.
     #[test]

@@ -61,6 +61,6 @@ compile-fail case CF4, an index-only PIR is CF5.
 
 ## Known gaps
 
-The any-lane proposition (Prop. 5 in the final paper, still labelled `Prop. 4` in the code) is tested here on the toy
+The any-lane proposition (Prop. 5 in the final paper, `Basis::Proven("Prop. 5")` in the code) is tested here on the toy
 Ribbon lane structure and, for the real Ribbon, in `prop_anylane.rs` (Ribbon crate). `delta_lin` for LWE PIRs is the
 LWE crate's claim.

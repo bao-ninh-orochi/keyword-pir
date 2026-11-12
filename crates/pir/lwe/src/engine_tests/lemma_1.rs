@@ -3,7 +3,7 @@
 // crate-private; imports retargeted to `crate::{engine, matrix, params, scheme}`, `Limits` is core's,
 // `rand::SeedableRng` becomes `rand_core::SeedableRng`. Test bodies are unchanged.
 
-//! Claim: `prop:lin` (Lemma 1 of the LanePIR paper) — SimplePIR and FrodoPIR, in the
+//! Claim: `prop:lin` (Lemma 1 of the LanePIR paper, not Lemma 1 of this one) — SimplePIR and FrodoPIR, in the
 //! shapes `engine.rs` implements, are linear-answer PIR (LA-PIR): for
 //! `p | q`, `Δ = q/p`, and an arbitrary public query vector `q ∈ Z_p^ρ`,
 //! `Recover(Setup(D), Query(q), Answer(Query(q), D)) = qᵀD mod p` except
@@ -136,8 +136,8 @@ fn make_query(rho: u32, p: u32) -> Vec<u32> {
 /// `ρ ∈ {1, 7, 64, 300}` × `ω ∈ {1, 5, 130, 1100}`, `n = 64`, both
 /// schemes, both centerings (a scheme's default and the other one,
 /// forced — `prop:lin`'s correctness does not depend on which
-/// representation `D`'s cells use, only on the noise margin, Appendix
-/// C), cold and warm.
+/// representation `D`'s cells use, only on the noise margin, SimplePIR's
+/// Appendix C), cold and warm.
 #[test]
 fn arbitrary_query_vectors_recover_qt_d_mod_p() {
     let kappa = 8u32;

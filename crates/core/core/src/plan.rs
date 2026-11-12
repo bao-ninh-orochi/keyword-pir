@@ -257,7 +257,7 @@ pub struct AdapterBounds {
 
 /// Analytic adapter plan (no `Encode`). Pre-setup bounds and costs are composed from plans alone (D30).
 ///
-/// `pp_R` payload bytes = `seed_bytes + map_bytes` (`map_bytes` is the "map" column of Table III); `aux_bytes` is
+/// `pp_R` payload bytes = `seed_bytes + map_bytes` (`map_bytes` is the client map that only KPIR-index keeps, quoted in the caption of the final paper's Table III); `aux_bytes` is
 /// server-only.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AdapterPlan {

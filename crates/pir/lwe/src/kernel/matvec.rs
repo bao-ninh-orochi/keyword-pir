@@ -1,5 +1,7 @@
 // PORTED-FROM: LanePIR crates/lanepir-lwe/src/matvec.rs @ 13b6a5a4cc3f17970893baf998638be9bd0509ad (Apache-2.0)
 // Changed: nothing
+// Note (header only, the body is verbatim): "Appendix C" in the body is SimplePIR's Appendix C, not appendix C of this
+// paper (the any-lane Ribbon, D69).
 
 // PORTED-FROM: IKPIR crates/ikpir-common/src/backend/matvec.rs @ fcfb2b5 (Apache-2.0)
 // Changed: `block_pass` is `#[inline(never)]` instead of `#[inline]` (see the

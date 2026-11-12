@@ -1,6 +1,6 @@
 //! The four reductions, one wrapper type per construction (D2): a blanket `impl KeywordPir for (P, A)` per
 //! capability would be E0119, and a combination compiles exactly when the capability bounds hold. Step tags in
-//! comments are `[F2.S1]` = Figure 2, Setup step 1, and so on.
+//! comments are `[F2.S1]` = Figure 2, Setup step 1, and so on (`[F3h.*]` are the shaded Sigma_hom lines of Figure 3, which has no figure of its own).
 use keyword_pir_core::*;
 
 mod generic;

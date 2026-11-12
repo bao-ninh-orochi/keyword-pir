@@ -51,7 +51,7 @@ pub struct KeywordSetup<K: KeywordPir + ?Sized> {
     pub report: SetupReport,
 }
 
-/// A keyword PIR (paper Figs. 2, 3, 5, 7). Implemented by the four reduction types of `keyword-pir-compose`.
+/// A keyword PIR (paper Figs. 2, 3 and 5; Sigma_hom is the shaded lines of Fig. 3). Implemented by the four reduction types of `keyword-pir-compose`.
 ///
 /// The laws (round trip, `None` for absent keys within a Clopper-Pearson bound, plan equals built costs on payload
 /// columns) belong to `keyword_pir_conformance!`.
@@ -87,7 +87,8 @@ pub trait KeywordPir {
     fn client_init(&self, _pp: &Self::Public) -> Result<Self::ClientPriv> {
         Err(Error::unsupported("client_init"))
     }
-    /// `KeywordPir.Query` for `key`.
+    /// `KeywordPir.Query` for `key`. `rng` supplies the client's secrets and must be fresh and secret, as for
+    /// [`crate::IndexPir::query`] (**Query randomness**): a generator the server can recompute reveals the keyword.
     fn query<R: CryptoRng + ?Sized>(
         &self,
         pp: &Self::Public,
