@@ -53,6 +53,8 @@ pub enum FitError<E> {
         target_lanes: u32,
         /// The last rho tried.
         last_rho: u32,
+        /// How many rho candidates the oracle was asked about.
+        tried: u32,
     },
     /// An input was out of range.
     InvalidInput {
@@ -68,9 +70,10 @@ impl<E: fmt::Display> fmt::Display for FitError<E> {
             FitError::NoFeasibleRho {
                 target_lanes,
                 last_rho,
+                tried,
             } => write!(
                 f,
-                "no feasible rho found for target_lanes = {target_lanes} (last rho tried: {last_rho})"
+                "no feasible rho found for target_lanes = {target_lanes} (last rho tried: {last_rho}, {tried} candidates)"
             ),
             FitError::InvalidInput { what } => write!(f, "invalid fit input: {what}"),
         }
@@ -83,9 +86,11 @@ impl<E: Into<Error>> From<FitError<E>> for Error {
     fn from(e: FitError<E>) -> Error {
         match e {
             FitError::Oracle(e) => e.into(),
-            FitError::NoFeasibleRho { .. } => Error::Build {
-                what: "no feasible rho",
-                attempts: 0,
+            // `Error::Build` has no room for the target and the last rho (D54); `Display` of the
+            // `FitError` itself keeps them. `attempts` counts the rho candidates tried.
+            FitError::NoFeasibleRho { tried, .. } => Error::Build {
+                what: "rho fit (no feasible rho)",
+                attempts: tried,
             },
             FitError::InvalidInput { what } => Error::invalid(what),
         }
@@ -209,6 +214,7 @@ pub fn fit_square<E>(
         return Err(FitError::NoFeasibleRho {
             target_lanes,
             last_rho: hi,
+            tried: u32::try_from(candidates.len()).unwrap_or(u32::MAX),
         });
     }
 
@@ -306,6 +312,7 @@ pub fn target_load_no_bump<E>(
         return Err(FitError::NoFeasibleRho {
             target_lanes: l0,
             last_rho: rho,
+            tried: u32::try_from(candidates.len()).unwrap_or(u32::MAX),
         });
     }
 
@@ -475,9 +482,14 @@ mod tests {
         let e: Error = FitError::<Error>::NoFeasibleRho {
             target_lanes: 1,
             last_rho: 2,
+            tried: 5,
         }
         .into();
         assert_eq!(e.kind(), crate::ErrorKind::Build);
+        assert_eq!(
+            e.to_string(),
+            "could not build rho fit (no feasible rho) after 5 attempts"
+        );
         let e: Error = FitError::<Error>::InvalidInput { what: "x" }.into();
         assert_eq!(e.kind(), crate::ErrorKind::InvalidParams);
         let e: Error = FitError::Oracle(Error::unsupported("o")).into();

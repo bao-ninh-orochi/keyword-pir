@@ -26,6 +26,7 @@
 /// Used by lane decoders for the branchless fingerprint comparison;
 /// `ct_eq_mask_is_exact` below checks it directly.
 #[inline]
+#[must_use]
 pub const fn ct_eq_u64_mask(a: u64, b: u64) -> u64 {
     let x = a ^ b;
     ((x | x.wrapping_neg()) >> 63).wrapping_sub(1)

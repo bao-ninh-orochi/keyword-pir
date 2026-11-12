@@ -200,9 +200,12 @@ fn grid_matches_the_independent_formulas() {
                         if kind == ConstructionKind::Generic || kind == ConstructionKind::Linear {
                             &adv[..1]
                         } else {
-                            &adv
+                            &adv[..d as usize]
                         };
-                    assert!((b.eps_total(given) - total).abs() < 1e-12, "{tag}: eps");
+                    assert!(
+                        (b.eps_total(given).unwrap() - total).abs() < 1e-12,
+                        "{tag}: eps"
+                    );
                     // The second labelled form is reported next to the paper form on the PIR term.
                     let pir_term = &b.delta.terms[1];
                     assert!(

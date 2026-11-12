@@ -162,8 +162,16 @@ fn f(x: u64) -> f64 {
     x as f64
 }
 
+/// Bytes to whole kB (1 kB = 1000 B), ties to even: the same integer the report printer shows for the map
+/// (`{:.0}` of the kB value, D40).
+fn round_kb(bytes: u64) -> u64 {
+    let (q, r) = (bytes / 1000, bytes % 1000);
+    q + u64::from(r > 500 || (r == 500 && q % 2 == 1))
+}
+
 impl CostReport {
     /// The Table II view.
+    #[must_use]
     pub fn table2_row(&self) -> Table2Row {
         Table2Row {
             work: self.work_multiple,
@@ -177,23 +185,25 @@ impl CostReport {
     }
 
     /// The Table III view.
+    #[must_use]
     pub fn table3_row(&self) -> Table3Row {
         Table3Row {
             query_kb: f(self.query_bytes) / 1e3,
             answer_kb: f(self.answer_bytes) / 1e3,
             hint_mb: f(self.hint_bytes) / 1e6,
-            map_kb: self.client_map_bytes / 1000,
+            map_kb: round_kb(self.client_map_bytes),
             e: self.expansion,
         }
     }
 
     /// Ratios against an ideal report (`sim/cost.py`): compute is cells processed, comm is query plus answer.
+    #[must_use]
     pub fn relative(&self, ideal: &CostReport) -> RelativeCost {
         RelativeCost {
             compute: ratio(f(self.answer_cells), f(ideal.answer_cells)),
             comm: ratio(
-                f(self.query_bytes + self.answer_bytes),
-                f(ideal.query_bytes + ideal.answer_bytes),
+                f(self.query_bytes.saturating_add(self.answer_bytes)),
+                f(ideal.query_bytes.saturating_add(ideal.answer_bytes)),
             ),
             hint: ratio(f(self.hint_bytes), f(ideal.hint_bytes)),
         }
@@ -202,6 +212,7 @@ impl CostReport {
     /// Compare this (planned) report with the built one, column by column. Byte columns are `Exact` (payload bytes
     /// are asserted equal by the testkit); counts that depend on the adapter's shape estimate are `Model`; the
     /// expansion is `Reported`.
+    #[must_use]
     pub fn drift(&self, built: &CostReport) -> Vec<Drift> {
         let col = |column: &'static str, planned: f64, b: f64, class: DriftClass| Drift {
             column,
@@ -246,6 +257,7 @@ impl CostReport {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{PayloadCodec, PlainSpace};
 
     pub(crate) fn lanepir_s() -> CostReport {
         CostReport {
@@ -255,7 +267,7 @@ mod tests {
             adapter: "onelane".into(),
             origin: CostOrigin::Built,
             m: 1_000_000,
-            value_bytes: 1024,
+            value_bytes: 256,
             kappa: 9,
             w: 235,
             instances: 1,
@@ -288,6 +300,34 @@ mod tests {
         assert_eq!((t2.answer_kb * 10.0).round() / 10.0, 62.0);
         assert_eq!((t2.hint_mb * 10.0).round() / 10.0, 79.1);
         assert_eq!(r.table3_row().map_kb, 0);
+        // the map rounds like the report printer: 310.6 kB prints "311", and ties go to even
+        for (bytes, kb) in [
+            (310_600, 311),
+            (310_499, 310),
+            (310_500, 310),
+            (311_500, 312),
+            (u64::MAX, 18_446_744_073_709_552),
+        ] {
+            let m = CostReport {
+                client_map_bytes: bytes,
+                ..lanepir_s()
+            };
+            assert_eq!(m.table3_row().map_kb, kb, "{bytes}");
+        }
+        // 256 B values at kappa = 9 need w = 235 elements (1024 B would need 918)
+        assert_eq!(
+            PayloadCodec::new(64, 256, PlainSpace::pow2(9).unwrap())
+                .unwrap()
+                .width(),
+            r.w
+        );
+        // absurd byte counts saturate instead of overflowing
+        let huge = CostReport {
+            query_bytes: u64::MAX,
+            answer_bytes: u64::MAX,
+            ..lanepir_s()
+        };
+        assert!(huge.relative(&r).comm.is_finite());
         let rel = r.relative(&r);
         assert_eq!((rel.compute, rel.comm, rel.hint), (1.0, 1.0, 1.0));
         assert!(r.drift(&r).iter().all(|d| d.rel == 0.0));

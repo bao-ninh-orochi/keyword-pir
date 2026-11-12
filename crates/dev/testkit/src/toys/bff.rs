@@ -372,6 +372,14 @@ impl Adapter for ToyBff {
         if self.has(BffFlaw::DecodeNotSum) {
             return self.check(pp, key, cells.first()?);
         }
+        if self.has(BffFlaw::IgnoreArity) {
+            // The flaw also skips `sum_decode`'s check of the cell count against `probes()` (review #272),
+            // which would otherwise reject a differently configured adapter by itself.
+            let merged_len = cells.first()?.len();
+            let mut merged = vec![0u16; merged_len];
+            self.merge(pp, cells, &mut merged);
+            return self.check(pp, key, &merged);
+        }
         sum_decode(self, pp, key, cells)
     }
 

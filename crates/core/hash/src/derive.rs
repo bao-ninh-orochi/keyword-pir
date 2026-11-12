@@ -42,7 +42,7 @@ pub fn fingerprint(seed: &Seed32, key: &[u8], bits: u32) -> Result<u64, HashErro
     if !(1..=64).contains(&bits) {
         return Err(HashError::FingerprintBitsOutOfRange { got: bits });
     }
-    let raw = Xof::new(DOMAIN_FINGERPRINT, seed, 0, key).next_u64();
+    let raw = Xof::new_reserved(DOMAIN_FINGERPRINT, seed, 0, key).next_u64();
     let mask = if bits == 64 {
         u64::MAX
     } else {
@@ -54,16 +54,23 @@ pub fn fingerprint(seed: &Seed32, key: &[u8], bits: u32) -> Result<u64, HashErro
 /// Derives a child seed from `master` under `label`: the first 32 bytes of
 /// the stream in domain `"seed"` keyed by `master`, with index 0 and key
 /// `label`.
+#[must_use]
 pub fn derive_seed(master: &Seed32, label: &str) -> Seed32 {
-    first_32(&mut Xof::new(DOMAIN_SEED, master, 0, label.as_bytes()))
+    first_32(&mut Xof::new_reserved(
+        DOMAIN_SEED,
+        master,
+        0,
+        label.as_bytes(),
+    ))
 }
 
 /// Derives an indexed child seed from `master` under `label` and `index`:
 /// the first 32 bytes of the stream in domain `"seed/indexed"` keyed by
 /// `master`, with the given index and key `label`. Used wherever one label
 /// needs more than one derived seed (build attempts, partitions).
+#[must_use]
 pub fn derive_seed_indexed(master: &Seed32, label: &str, index: u64) -> Seed32 {
-    first_32(&mut Xof::new(
+    first_32(&mut Xof::new_reserved(
         DOMAIN_SEED_INDEXED,
         master,
         index,
@@ -74,17 +81,26 @@ pub fn derive_seed_indexed(master: &Seed32, label: &str, index: u64) -> Seed32 {
 /// Turns a `u64` configuration seed into a 256-bit master seed: the first
 /// 32 bytes of the stream in domain `"seed"` keyed by the all-zero seed,
 /// with index `seed` and key `b"keyword-pir/master-u64"`.
+#[must_use]
 pub fn master_from_u64(seed: u64) -> Seed32 {
-    first_32(&mut Xof::new(DOMAIN_SEED, &[0u8; 32], seed, MASTER_U64_KEY))
+    first_32(&mut Xof::new_reserved(
+        DOMAIN_SEED,
+        &[0u8; 32],
+        seed,
+        MASTER_U64_KEY,
+    ))
 }
 
 /// The first `u64` of the stream `Xof::new(domain, seed, index, key)`.
+/// `domain` must not be one of [`crate::RESERVED_DOMAINS`] (`debug_assert!`, see [`Xof::new`]).
+#[must_use]
 pub fn hash_u64(domain: &str, seed: &Seed32, index: u64, key: &[u8]) -> u64 {
     Xof::new(domain, seed, index, key).next_u64()
 }
 
 /// A value exactly uniform on `[0, n)` from the stream
-/// `Xof::new(domain, seed, index, key)`, by [`Xof::below`].
+/// `Xof::new(domain, seed, index, key)`, by [`Xof::below`]. `domain` must not be one
+/// of [`crate::RESERVED_DOMAINS`] (`debug_assert!`, see [`Xof::new`]).
 ///
 /// # Errors
 ///

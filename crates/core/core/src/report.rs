@@ -4,7 +4,7 @@ use crate::ctx::PhaseRecord;
 /// Counters an adapter's `encode` reports next to its phases (attempts of a reseeding build, lanes opened, ...).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EncodeReport {
-    /// Reseeding attempts used (0 or 1 when the first build succeeded, by the adapter's convention).
+    /// Reseeding attempts used: 1 when the first build succeeded (the in-tree adapters' convention; 0 is also allowed).
     pub attempts: u32,
     /// Named counters.
     pub metrics: Vec<(&'static str, f64)>,
@@ -23,6 +23,7 @@ pub struct SetupReport {
 
 impl SetupReport {
     /// `SetupReport::new(ctx.take_phases(), encode_report)`.
+    #[must_use]
     pub fn new(phases: Vec<PhaseRecord>, enc: EncodeReport) -> Self {
         SetupReport {
             phases,

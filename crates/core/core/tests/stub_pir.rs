@@ -162,7 +162,12 @@ impl AdditivePir for PlainPir {
     fn finalize(&self, _pp: &PlainPublic, partial: Vec<u16>) -> Result<Vec<u16>> {
         Ok(partial)
     }
-    fn aggregate(&self, _pps: &[&PlainPublic], partials: Vec<Vec<u16>>) -> Result<Vec<u16>> {
+    fn aggregate(&self, pps: &[&PlainPublic], partials: Vec<Vec<u16>>) -> Result<Vec<u16>> {
+        if pps.len() != partials.len() {
+            return Err(Error::Mismatch {
+                what: "pps and partials differ in length",
+            });
+        }
         let mask = self.space.mask();
         let mut it = partials.into_iter();
         let mut acc = it.next().ok_or_else(|| Error::invalid("no partials"))?;
@@ -183,15 +188,25 @@ impl AdditivePir for PlainPir {
     fn recover_sum(
         &self,
         pps: &[&PlainPublic],
-        _cprivs: &mut [&mut ()],
+        cprivs: &mut [&mut ()],
         states: Vec<u32>,
         answer: &Vec<u16>,
         slot: u32,
     ) -> Result<Vec<u16>> {
-        let w = pps
-            .first()
-            .ok_or_else(|| Error::invalid("no instances"))?
-            .width as usize;
+        let first = pps.first().ok_or_else(|| Error::invalid("no instances"))?;
+        if pps.len() != cprivs.len() || pps.len() != states.len() {
+            return Err(Error::Mismatch {
+                what: "pps, cprivs and states differ in length",
+            });
+        }
+        if slot >= first.lanes {
+            return Err(Error::IndexOutOfRange {
+                what: "merge slot",
+                index: u64::from(slot),
+                bound: u64::from(first.lanes),
+            });
+        }
+        let w = first.width as usize;
         if states.iter().any(|&s| s != slot) {
             return Err(Error::Misaligned { slots: states });
         }
@@ -385,6 +400,42 @@ fn sigma_hom_shape_sum_of_three_instances_in_one_slot() {
         .collect();
     assert_eq!(got, want);
     assert_eq!(ctx.take_phases().len(), 0);
+}
+
+/// The length contract of `aggregate` and `recover_sum` (trait docs, review #278): equal lengths, `slot < lanes`.
+#[test]
+fn additive_length_contract_is_checked() {
+    let p = pir(4);
+    let mut rng = ChaCha20Rng::seed_from_u64(3);
+    let mut ctx = BuildCtx::new(Seed::from_u64(9));
+    let mut s = p.setup(db(8, 2, 0), &mut ctx, &mut rng).unwrap();
+    let (q, st) = p.query(&s.public, &mut s.client, 5, &mut rng).unwrap();
+    let part = p.answer_partial(&s.public, &s.server, &q).unwrap();
+    let pp = &s.public;
+    let kind = |r: Result<Vec<u16>>| r.unwrap_err().kind();
+    // control: d = 1 everywhere
+    let ans = p.aggregate(&[pp], vec![part.clone()]).unwrap();
+    let ok = p
+        .recover_sum(&[pp], &mut [&mut s.client], vec![st], &ans, 1)
+        .unwrap();
+    assert_eq!(ok.len(), 2);
+    assert_eq!(
+        kind(p.aggregate(&[pp, pp], vec![part.clone()])),
+        ErrorKind::Mismatch
+    );
+    assert_eq!(kind(p.aggregate(&[pp], vec![])), ErrorKind::Mismatch);
+    assert_eq!(
+        kind(p.recover_sum(&[pp, pp], &mut [&mut s.client], vec![1], &ans, 1)),
+        ErrorKind::Mismatch
+    );
+    assert_eq!(
+        kind(p.recover_sum(&[pp], &mut [&mut s.client], vec![1, 1], &ans, 1)),
+        ErrorKind::Mismatch
+    );
+    assert_eq!(
+        kind(p.recover_sum(&[pp], &mut [&mut s.client], vec![4], &ans, 4)),
+        ErrorKind::IndexOutOfRange
+    );
 }
 
 #[test]

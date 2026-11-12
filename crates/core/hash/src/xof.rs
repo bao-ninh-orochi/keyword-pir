@@ -18,8 +18,12 @@
 //! # Domain labels
 //!
 //! A domain is any `&str`; the registry is open. The convention is
-//! `"<plugin>/<role>"`. The labels `"seed"`, `"seed/indexed"` and
-//! `"fingerprint"` are used by this crate's own functions.
+//! `"<plugin>/<role>"`. The labels in [`RESERVED_DOMAINS`] (`"seed"`,
+//! `"seed/indexed"` and `"fingerprint"`) belong to this crate's own functions:
+//! [`Xof::new`], [`crate::hash_u64`] and [`crate::hash_below`] reject them with
+//! a `debug_assert!`, so a plugin cannot reproduce a derived seed or a
+//! fingerprint by accident. Release builds do not check, and no output changes.
+//! [`Xof::new_reserved`] is the explicit opt-out.
 //!
 //! # Invariants
 //!
@@ -33,6 +37,11 @@
 
 use crate::error::HashError;
 use shake::{ExtendableOutput, Shake128, Shake128Reader, Update, XofReader};
+
+/// Domains owned by this crate's own functions (`derive_seed`,
+/// `derive_seed_indexed`, `master_from_u64` and `fingerprint`); see the module
+/// docs.
+pub const RESERVED_DOMAINS: [&str; 3] = ["seed", "seed/indexed", "fingerprint"];
 
 /// A 256-bit seed: the unit every keyed derivation in this crate is keyed by.
 pub type Seed32 = [u8; 32];
@@ -61,7 +70,24 @@ impl Xof {
     /// Opens a fresh SHAKE128 stream over
     /// `"keyword-pir/v1" ‖ le64(len(domain)) ‖ domain ‖ seed ‖ le64(index) ‖
     /// le64(len(key)) ‖ key`.
+    ///
+    /// `domain` must not be one of [`RESERVED_DOMAINS`]; that is a
+    /// `debug_assert!` (debug builds panic, release builds proceed unchanged).
+    /// Use [`Xof::new_reserved`] to open a reserved domain on purpose.
+    #[must_use]
     pub fn new(domain: &str, seed: &Seed32, index: u64, key: &[u8]) -> Self {
+        debug_assert!(
+            !RESERVED_DOMAINS.contains(&domain),
+            "domain {domain:?} is reserved for keyword-pir-hash's own functions"
+        );
+        Self::new_reserved(domain, seed, index, key)
+    }
+
+    /// [`Xof::new`] without the reserved-domain check: this crate's own
+    /// derivations and its known-answer tests open the reserved domains
+    /// through it. Outputs are identical to `new` for every input.
+    #[must_use]
+    pub fn new_reserved(domain: &str, seed: &Seed32, index: u64, key: &[u8]) -> Self {
         let mut hasher = Shake128::default();
         hasher.update(PROTOCOL_TAG);
         hasher.update(&(domain.len() as u64).to_le_bytes());
@@ -96,12 +122,11 @@ impl Xof {
     /// ends, so this always terminates with a result that is exactly
     /// uniform on `[0, n)` — not merely close to uniform, the way a
     /// direct `% n` reduction of a fixed-width word would be. The exact
-    /// rejection probability is `t / 2^64`, which is under `n / 2^64`
-    /// always (about `2^-46` at the paper's largest `ρ`, a rare event and
-    /// not a speed concern there), except when `n` is just over half of
-    /// `2^64` — it peaks at about `1/2` near `n = 2^63` (the regime
-    /// ``below_is_exact_uniform`-style huge-`n` case),
-    /// then falls back toward `0` as `n` climbs on toward `2^64`.
+    /// rejection probability is `t / 2^64`, which is always under
+    /// `n / 2^64` (about `2^-46` at the paper's largest `ρ`, a rare event
+    /// and not a speed concern there). It is not small for huge `n`: it
+    /// peaks at about `1/2` near `n = 2^63`, then falls back toward `0`
+    /// as `n` climbs on toward `2^64`.
     ///
     /// # Errors
     ///
@@ -148,7 +173,42 @@ mod tests {
     //! wrong *distribution* (a real risk this exact-value style can't
     //! see), these catch a wrong *rejection decision*.
 
-    use super::lemire_below;
+    use super::{Xof, lemire_below};
+
+    /// Chi-squared at `n = 7` and balance at `n = 2^63 + 1`: the statistical half of "keep both kinds of test".
+    /// Fixed inputs, so the draws (and the outcome) are deterministic; the thresholds sit far above what SHAKE128
+    /// output gives, and far below what a biased reduction gives.
+    #[test]
+    fn below_is_exact_uniform() {
+        // n = 7: 70 000 draws, expected 10 000 per bucket, chi-squared on 6 degrees of freedom.
+        let mut x = Xof::new("test/uniform", &[1; 32], 0, b"n=7");
+        let mut counts = [0u64; 7];
+        for _ in 0..70_000 {
+            counts[usize::try_from(x.below(7).unwrap()).unwrap()] += 1;
+        }
+        let chi2: f64 = counts
+            .iter()
+            .map(|&c| (c as f64 - 10_000.0).powi(2) / 10_000.0)
+            .sum();
+        // 99.999% quantile of chi-squared(6) is about 32.0
+        assert!(chi2 < 32.0, "chi2 = {chi2}, counts = {counts:?}");
+        // n = 2^63 + 1: the answer is below n, and the halves around n / 2 are balanced (a plain `% n` would
+        // put about 2/3 of the mass in the low half).
+        let n = (1u64 << 63) + 1;
+        let mut x = Xof::new("test/uniform", &[1; 32], 0, b"n=2^63+1");
+        let draws = 20_000u32;
+        let mut low = 0u32;
+        for _ in 0..draws {
+            let v = x.below(n).unwrap();
+            assert!(v < n);
+            low += u32::from(v < n / 2);
+        }
+        // binomial(20 000, 1/2): sd about 71; 6 sd = 424
+        assert!(
+            low.abs_diff(draws / 2) < 424,
+            "low half drew {low} of {draws}"
+        );
+    }
 
     /// A draw whose low word falls under the rejection threshold must be
     /// rejected, and the next draw's high word returned instead — not

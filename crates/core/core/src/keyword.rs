@@ -73,7 +73,8 @@ pub trait KeywordPir {
     fn name(&self) -> String;
     /// Theorem selector for bounds and costs.
     fn kind(&self) -> ConstructionKind;
-    /// Cost, bounds and notes from plans; allocates nothing.
+    /// Cost, bounds and notes from plans. Allocates nothing proportional to the number of keys and runs no
+    /// `Encode`.
     fn plan(&self, store: &StoreShape) -> Result<KeywordPlan>;
     /// `KeywordPir.Setup`; `SetupReport::new(ctx.take_phases(), encode_report)` includes every absorbed child.
     fn setup<R: CryptoRng + ?Sized>(

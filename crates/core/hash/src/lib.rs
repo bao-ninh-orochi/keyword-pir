@@ -4,8 +4,9 @@
 //! Every hashed message is `"keyword-pir/v1" ‖ le64(len(domain)) ‖ domain ‖
 //! seed (32 B) ‖ le64(index) ‖ le64(len(key)) ‖ key`, squeezed from SHAKE128.
 //! A domain is any `&str`; there is no enum and no central list of labels.
-//! The labels `"seed"`, `"seed/indexed"` and `"fingerprint"` are reserved for
-//! this crate's own functions.
+//! The labels `"seed"`, `"seed/indexed"` and `"fingerprint"`
+//! ([`RESERVED_DOMAINS`]) are reserved for this crate's own functions; the
+//! public constructors reject them in debug builds.
 //!
 //! ```
 //! use keyword_pir_hash::{derive_seed, hash_below, master_from_u64};
@@ -27,4 +28,4 @@ pub use derive::{
     derive_seed, derive_seed_indexed, fingerprint, hash_below, hash_u64, master_from_u64,
 };
 pub use error::HashError;
-pub use xof::{PROTOCOL_TAG, Seed32, Xof};
+pub use xof::{PROTOCOL_TAG, RESERVED_DOMAINS, Seed32, Xof};
