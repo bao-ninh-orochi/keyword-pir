@@ -141,6 +141,7 @@ impl<W: BandWord> Ribbon<W> {
     }
 
     /// The target load of the sizing fit.
+    #[must_use]
     pub fn load(&self) -> f64 {
         self.load
     }

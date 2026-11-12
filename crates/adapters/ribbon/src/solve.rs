@@ -73,9 +73,18 @@ impl LaneRecords for SliceRecords<'_> {
         self.space
     }
 
+    /// Total: an out-of-range `pos` or an `out` shorter than `cells` writes zeros instead of
+    /// panicking.
     fn write_record(&self, pos: usize, out: &mut [u16]) {
         let w = self.cells as usize;
-        out[..w].copy_from_slice(&self.data[pos * w..(pos + 1) * w]);
+        let src = pos
+            .checked_mul(w)
+            .and_then(|a| Some(a..a.checked_add(w)?))
+            .and_then(|range| self.data.get(range));
+        match (src, out.get_mut(..w)) {
+            (Some(src), Some(dst)) => dst.copy_from_slice(src),
+            _ => out.fill(0),
+        }
     }
 }
 
@@ -665,6 +674,23 @@ mod tests {
         let (sol1, _) = solve_lane::<u32, _>(rho, &bands, &records, &mut rng(99)).unwrap();
         let (sol2, _) = solve_lane::<u32, _>(rho, &bands, &records, &mut rng(99)).unwrap();
         assert_eq!(sol1.as_slice(), sol2.as_slice());
+    }
+
+    /// #249: `write_record` is total for an out-of-range position or a short buffer.
+    #[test]
+    fn slice_records_write_record_is_total() {
+        let data = [1u16, 2, 3, 4, 5, 6];
+        let r = recs(9, 2, &data);
+        let mut out = [9u16; 2];
+        r.write_record(1, &mut out);
+        assert_eq!(out, [3, 4]);
+        r.write_record(3, &mut out);
+        assert_eq!(out, [0, 0]);
+        r.write_record(usize::MAX, &mut out);
+        assert_eq!(out, [0, 0]);
+        let mut short = [9u16; 1];
+        r.write_record(0, &mut short);
+        assert_eq!(short, [0]);
     }
 
     #[test]

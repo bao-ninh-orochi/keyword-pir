@@ -116,6 +116,7 @@ impl Bff {
     }
 
     /// The arity `d`.
+    #[must_use]
     pub fn arity(&self) -> u32 {
         self.arity
     }
