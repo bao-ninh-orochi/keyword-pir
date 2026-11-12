@@ -31,14 +31,14 @@ const ANYLANE: &[ParamSpec] = &[
         ty: ParamTy::Int,
         default: ParamDefault::Int(0),
         range: Some((0, 4096)),
-        doc: "initial lanes (0 grows the lanes as keys arrive)",
+        doc: "initial lanes (0 grows the lanes as keys arrive); omitted in a recipe or on the command line it is `auto`: 0 for simple, 4 for frodo",
     },
     ParamSpec {
         name: "rho",
         ty: ParamTy::Str,
         default: ParamDefault::Str("fit_square(0.99)"),
         range: None,
-        doc: "row policy: fit_square(fill), target_load(load,step,max_retries) or explicit(rho)",
+        doc: "row policy: fit_square(fill), target_load(load,step,max_retries) or explicit(rho); omitted in a recipe or on the command line it is `auto`: fit_square(0.99) for simple, target_load(0.99,0.0025,8) for frodo",
     },
 ];
 const HASHLANE: &[ParamSpec] = &[ParamSpec {

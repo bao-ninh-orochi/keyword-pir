@@ -27,8 +27,8 @@ pub const LWE_PARAMS: &[ParamSpec] = &[
         name: "n",
         ty: ParamTy::Int,
         default: ParamDefault::Int(0),
-        range: Some((0, 65_536)),
-        doc: "LWE dimension; 0 is the scheme default (frodo 1566, simple 1275)",
+        range: Some((0, 8192)),
+        doc: "LWE dimension, at most 8192 (the LWE crate's limit); 0 is the scheme default (frodo 1566, simple 1275)",
     },
     ParamSpec {
         name: "shape",
