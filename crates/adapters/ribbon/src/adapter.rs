@@ -27,7 +27,7 @@ use keyword_pir_core::{
     Geometry, KvSource, Log2Prob, PayloadCodec, PlainSpace, PlanBasis, Probe, RelaxedDb, Result,
     StoreShape, SumDecode, UnitWindowed, Window, Windowed, sum_decode, wire_struct,
 };
-use keyword_pir_core::{Basis, ct::ct_eq_u64_mask};
+use keyword_pir_core::{Basis, ct::ct_eq_u64_mask, duplicate_key, first_duplicate};
 
 use crate::band::Band;
 use crate::error::RibbonError;
@@ -151,23 +151,16 @@ impl<W: BandWord> Ribbon<W> {
     }
 
     fn fingerprint(pp: &RibbonPublic, key: &[u8]) -> u64 {
-        keyword_pir_hash::fingerprint(&pp.fp_seed, key, pp.codec.fingerprint_bits()).unwrap_or(0)
+        keyword_pir_hash::fingerprint_with(&pp.fp_seed, key, pp.codec.fp_bits())
     }
 }
 
 /// Rejects duplicate keys with their positions (A7, D80 (6)).
 fn check_distinct(keys: &[Vec<u8>]) -> Result<()> {
-    let mut order: Vec<usize> = (0..keys.len()).collect();
-    order.sort_by(|&a, &b| keys[a].cmp(&keys[b]));
-    for pair in order.windows(2) {
-        if keys[pair[0]] == keys[pair[1]] {
-            let (a, b) = (pair[0].min(pair[1]), pair[0].max(pair[1]));
-            return Err(Error::invalid(format!(
-                "duplicate key at positions {a} and {b}"
-            )));
-        }
+    match first_duplicate(keys) {
+        Some((first, second)) => Err(duplicate_key(first, second)),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 /// The records `fp(k) || v` of one lane, encoded on demand in acceptance order. A key-value
@@ -200,12 +193,11 @@ impl LaneRecords for PayloadRecords<'_> {
                 .map_err(|_| Error::invariant("record index exceeds usize"))?;
             let mut value = self.value.borrow_mut();
             self.kv.value_into(idx, &mut value)?;
-            let fp = keyword_pir_hash::fingerprint(
+            let fp = keyword_pir_hash::fingerprint_with(
                 self.fp_seed,
                 &self.keys[idx],
-                self.codec.fingerprint_bits(),
-            )
-            .map_err(|_| Error::invalid("fingerprint bits must be in 1..=64"))?;
+                self.codec.fp_bits(),
+            );
             self.codec.encode(fp, &value, out)
         })();
         if let Err(e) = result {

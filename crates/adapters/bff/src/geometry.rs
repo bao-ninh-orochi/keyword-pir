@@ -22,6 +22,7 @@
 //!   this to avoid ever drawing from an empty range.
 //! - `segment_len` is at most `2^18` for geometries built from a key count.
 use crate::error::BffError;
+use std::num::{NonZeroU32, NonZeroU64};
 
 /// The array geometry of a filter of a given arity for a fixed key count: how long each segment
 /// is, how many segments a starting position may range over, and the total number of cells.
@@ -30,8 +31,8 @@ use crate::error::BffError;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BffGeometry {
     arity: u32,
-    segment_len: u32,
-    segment_count: u32,
+    segment_len: NonZeroU32,
+    segment_count: NonZeroU32,
     array_len: u32,
 }
 
@@ -100,7 +101,16 @@ impl BffGeometry {
         segment_count: u32,
         keys: u64,
     ) -> Result<Self, BffError> {
-        let array_len = (u64::from(segment_count) + u64::from(arity) - 1) * u64::from(segment_len);
+        // Both are non-empty by type from here on, so the position range below cannot be empty.
+        let (Some(segment_len), Some(segment_count)) =
+            (NonZeroU32::new(segment_len), NonZeroU32::new(segment_count))
+        else {
+            return Err(BffError::InvalidGeometry {
+                what: "segment length and count must be positive",
+            });
+        };
+        let array_len =
+            (u64::from(segment_count.get()) + u64::from(arity) - 1) * u64::from(segment_len.get());
         let array_len = u32::try_from(array_len).map_err(|_| BffError::TooManyKeys { m: keys })?;
         Ok(Self {
             arity,
@@ -117,13 +127,18 @@ impl BffGeometry {
 
     /// The length of one segment, in cells. Always a power of two.
     pub fn segment_len(&self) -> u32 {
-        self.segment_len
+        self.segment_len.get()
     }
 
     /// The number of positions a key's starting segment may take. A key's `h0` is drawn from
     /// `[0, segment_count() * segment_len())`, so its `arity` consecutive segments always fit.
     pub fn segment_count(&self) -> u32 {
-        self.segment_count
+        self.segment_count.get()
+    }
+
+    /// The size of the range a key's `h0` is drawn from, `segment_count() * segment_len()`: non-empty by type.
+    pub(crate) fn start_range(&self) -> NonZeroU64 {
+        NonZeroU64::from(self.segment_count).saturating_mul(NonZeroU64::from(self.segment_len))
     }
 
     /// The total number of cells, `(segment_count() + arity() - 1) * segment_len()`.
@@ -134,7 +149,7 @@ impl BffGeometry {
     /// The number of segments the array is divided into, `segment_count() + arity() - 1`: the
     /// window's `S`.
     pub fn num_blocks(&self) -> u32 {
-        self.segment_count + self.arity - 1
+        self.segment_count.get() + self.arity - 1
     }
 }
 

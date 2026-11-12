@@ -1,5 +1,5 @@
 // PORTED-FROM: LanePIR crates/lanepir-keyword/src/codec.rs @ 13b6a5a4cc3f17970893baf998638be9bd0509ad (Apache-2.0)
-// Changed: `RecordCodec` renamed `PayloadCodec` (04 section 6, D56): kappa comes from `PlainSpace`, cells are `u16`, a single `encode`, errors are core `Error`, `Wire` form added (16 bytes, width revalidated). The bit-stream rule, width formula and accessors keep their behaviour.
+// Changed: `RecordCodec` renamed `PayloadCodec` (04 section 6, D56): kappa comes from `PlainSpace`, cells are `u16`, a single `encode`, errors are core `Error`, `Wire` form added (16 bytes, width revalidated). The bit-stream rule, width formula and accessors keep their behaviour; the fingerprint width is stored as the hash crate's validated `FingerprintBits` (`fp_bits`).
 
 //! `PayloadCodec`: the LanePIR `RecordCodec` rules (D6, D56).
 //!
@@ -10,11 +10,12 @@
 use crate::cells::PlainSpace;
 use crate::error::{Error, Result};
 use crate::wire::{Wire, take};
+use keyword_pir_hash::FingerprintBits;
 
 /// Packs `fp(k) || v` into `w` elements of `Z_{2^kappa}`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PayloadCodec {
-    f: u32,
+    f: FingerprintBits,
     value_bytes: u32,
     space: PlainSpace,
     w: u32,
@@ -24,9 +25,8 @@ impl PayloadCodec {
     /// `1 <= f <= 64`; `kappa` comes from `space`. Constructions call
     /// `PayloadCodec::new(adapter.fingerprint_bits(), u32::try_from(kv.value_len())?, pir.plain_space())`.
     pub fn new(fingerprint_bits: u32, value_bytes: u32, space: PlainSpace) -> Result<Self> {
-        if !(1..=64).contains(&fingerprint_bits) {
-            return Err(Error::invalid("fingerprint bits must be in 1..=64"));
-        }
+        let f = FingerprintBits::new(fingerprint_bits)
+            .map_err(|_| Error::invalid("fingerprint bits must be in 1..=64"))?;
         let bits = u64::from(fingerprint_bits) + 8 * u64::from(value_bytes);
         let w64 = bits.div_ceil(u64::from(space.kappa()));
         let w = u32::try_from(w64).map_err(|_| Error::TooLarge {
@@ -35,7 +35,7 @@ impl PayloadCodec {
             max: u64::from(u32::MAX),
         })?;
         Ok(PayloadCodec {
-            f: fingerprint_bits,
+            f,
             value_bytes,
             space,
             w,
@@ -51,6 +51,12 @@ impl PayloadCodec {
     /// Fingerprint bits `f`.
     #[must_use]
     pub fn fingerprint_bits(&self) -> u32 {
+        self.f.get()
+    }
+
+    /// Fingerprint bits `f`, as the validated width the hash crate's infallible `fingerprint_with` takes.
+    #[must_use]
+    pub fn fp_bits(&self) -> FingerprintBits {
         self.f
     }
 
@@ -70,7 +76,7 @@ impl PayloadCodec {
     #[must_use]
     pub fn padding_bits(&self) -> u32 {
         let total = u64::from(self.w) * u64::from(self.space.kappa());
-        u32::try_from(total - u64::from(self.f) - 8 * u64::from(self.value_bytes))
+        u32::try_from(total - u64::from(self.f.get()) - 8 * u64::from(self.value_bytes))
             .unwrap_or(u32::MAX)
     }
 
@@ -104,13 +110,13 @@ impl PayloadCodec {
                 *nbits = nbits.saturating_sub(kappa);
             }
         };
-        let fp = if self.f == 64 {
+        let fp = if self.f.get() == 64 {
             fp
         } else {
-            fp & ((1u64 << self.f) - 1)
+            fp & ((1u64 << self.f.get()) - 1)
         };
         acc |= u128::from(fp);
-        nbits += self.f;
+        nbits += self.f.get();
         emit(&mut acc, &mut nbits, false);
         for &b in value {
             acc |= u128::from(b) << nbits;
@@ -147,13 +153,13 @@ impl PayloadCodec {
     /// The fingerprint (low `f` bits). Never panics: missing high-order bits read as zero.
     #[must_use]
     pub fn fingerprint(&self, cells: &[u16]) -> u64 {
-        self.bits(cells, 0, self.f)
+        self.bits(cells, 0, self.f.get())
     }
 
     /// The value bytes; `out.len() == value_bytes`. Never panics: missing high-order bits read as zero.
     pub fn value_into(&self, cells: &[u16], out: &mut [u8]) {
         for (j, b) in out.iter_mut().enumerate() {
-            let start = u64::from(self.f) + 8 * u64::try_from(j).unwrap_or(0);
+            let start = u64::from(self.f.get()) + 8 * u64::try_from(j).unwrap_or(0);
             *b = u8::try_from(self.bits(cells, start, 8)).unwrap_or(0);
         }
     }
@@ -173,7 +179,7 @@ impl Wire for PayloadCodec {
         16
     }
     fn encode_into(&self, out: &mut Vec<u8>) {
-        for x in [self.f, self.value_bytes, self.space.kappa(), self.w] {
+        for x in [self.f.get(), self.value_bytes, self.space.kappa(), self.w] {
             out.extend_from_slice(&x.to_le_bytes());
         }
     }

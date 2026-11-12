@@ -92,7 +92,7 @@ impl RibbonPublic {
         let s = *Seed::from_bytes(self.seed)
             .derive("toy-ribbon/fp")
             .as_bytes();
-        fp_of(&s, key, self.codec.fingerprint_bits())
+        fp_of(&s, key, self.codec.fp_bits())
     }
 }
 

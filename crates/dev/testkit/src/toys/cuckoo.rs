@@ -115,9 +115,9 @@ impl CuckooPublic {
             .derive("toy-cuckoo/fp")
             .as_bytes();
         if raw {
-            fp_of(&s, key, self.codec.fingerprint_bits())
+            fp_of(&s, key, self.codec.fp_bits())
         } else {
-            fp_nonzero(&s, key, self.codec.fingerprint_bits())
+            fp_nonzero(&s, key, self.codec.fp_bits())
         }
     }
 }

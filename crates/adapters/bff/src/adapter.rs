@@ -76,8 +76,7 @@ impl BffPublic {
     }
 
     fn fingerprint(&self, key: &[u8]) -> u64 {
-        keyword_pir_hash::fingerprint(&self.fp_seed(), key, self.codec.fingerprint_bits())
-            .unwrap_or(0)
+        keyword_pir_hash::fingerprint_with(&self.fp_seed(), key, self.codec.fp_bits())
     }
 }
 
@@ -201,8 +200,7 @@ impl Adapter for Bff {
             let peeled = ctx.phase("peel", || -> Result<Option<Vec<u16>>> {
                 for (i, (key, row)) in keys.iter().zip(records.chunks_exact_mut(w)).enumerate() {
                     kv.value_into(i, &mut value)?;
-                    let fp = keyword_pir_hash::fingerprint(&fp_seed, key, codec.fingerprint_bits())
-                        .map_err(|_| Error::invalid("fingerprint bits must be in 1..=64"))?;
+                    let fp = keyword_pir_hash::fingerprint_with(&fp_seed, key, codec.fp_bits());
                     codec.encode(fp, &value, row)?;
                 }
                 Ok(try_peel(&geometry, &keys, &seed_bytes, &records, w, mask))

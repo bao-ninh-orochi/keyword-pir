@@ -65,7 +65,7 @@ impl UnitPickPublic {
         let s = *Seed::from_bytes(self.seed)
             .derive("toy-unitpick/fp")
             .as_bytes();
-        fp_nonzero(&s, key, self.codec.fingerprint_bits())
+        fp_nonzero(&s, key, self.codec.fp_bits())
     }
 
     /// First cell of the window of `key`.

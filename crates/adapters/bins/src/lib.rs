@@ -39,12 +39,12 @@
 use keyword_pir_core::ct::ct_eq_u64_mask;
 use keyword_pir_core::{
     Adapter, AdapterBounds, AdapterPlan, Basis, BuildCtx, CellArray, EncodeReport, Encoded, Error,
-    Geometry, KvSource, Limits, Log2Prob, Mergeable, Partite, PayloadCodec, PickDecode, PlanBasis,
-    Probe, RelaxedDb, Result, StoreShape, SumDecode, UnitWindowed, Window, Windowed, Wire,
-    sum_decode,
+    Geometry, KeySet, KvSource, Limits, Log2Prob, Mergeable, Partite, PayloadCodec, PickDecode,
+    PlanBasis, Probe, RelaxedDb, Result, StoreShape, SumDecode, UnitWindowed, Window, Windowed,
+    Wire, sum_decode,
 };
-use keyword_pir_hash::{fingerprint, hash_below};
-use std::collections::HashSet;
+use keyword_pir_hash::{FingerprintBits, fingerprint_with, hash_below_nonzero};
+use std::num::NonZeroU64;
 
 /// Largest accepted `mean_load`.
 pub const MAX_MEAN_LOAD: f64 = 1_048_576.0;
@@ -62,7 +62,7 @@ const FINGERPRINT: &str = "bins/fingerprint";
 #[derive(Clone, Debug, PartialEq)]
 pub struct HashBins {
     mean_load: f64,
-    f: u32,
+    f: FingerprintBits,
 }
 
 impl HashBins {
@@ -71,11 +71,8 @@ impl HashBins {
         if !(mean_load.is_finite() && mean_load > 0.0 && mean_load <= MAX_MEAN_LOAD) {
             return Err(Error::invalid("hashbins mean_load must be in (0, 2^20]"));
         }
-        if !(1..=64).contains(&f) {
-            return Err(Error::invalid(
-                "hashbins fingerprint bits must be in 1..=64",
-            ));
-        }
+        let f = FingerprintBits::new(f)
+            .map_err(|_| Error::invalid("hashbins fingerprint bits must be in 1..=64"))?;
         Ok(HashBins { mean_load, f })
     }
 
@@ -231,7 +228,11 @@ impl Adapter for HashBins {
     type Private = ();
 
     fn name(&self) -> String {
-        format!("hashbins{{mean_load={},f={}}}", self.mean_load, self.f)
+        format!(
+            "hashbins{{mean_load={},f={}}}",
+            self.mean_load,
+            self.f.get()
+        )
     }
 
     fn probes(&self) -> usize {
@@ -239,7 +240,7 @@ impl Adapter for HashBins {
     }
 
     fn fingerprint_bits(&self) -> u32 {
-        self.f
+        self.f.get()
     }
 
     /// The width of one slot, `w`; the cell is `b_max` slots wide (see the crate documentation).
@@ -253,7 +254,7 @@ impl Adapter for HashBins {
         codec: &PayloadCodec,
         ctx: &mut BuildCtx,
     ) -> Result<Encoded<Self>> {
-        if codec.fingerprint_bits() != self.f {
+        if codec.fingerprint_bits() != self.f.get() {
             return Err(Error::invalid(
                 "codec fingerprint bits differ from the adapter's",
             ));
@@ -268,6 +269,8 @@ impl Adapter for HashBins {
         }
         let m = kv.len();
         let n_bins = self.n_bins(u64::try_from(m).unwrap_or(u64::MAX));
+        // `n_bins >= 1` by its definition; validated once here so the per-key hash has no error case.
+        let bin_range = NonZeroU64::new(n_bins).ok_or(Error::invariant("bin count"))?;
         let seed = ctx.seed().derive("bins");
         let fp_seed = seed.derive(FINGERPRINT);
         let w = codec.width() as usize;
@@ -278,18 +281,14 @@ impl Adapter for HashBins {
         let (bins, fps, b_max) = ctx.phase("place", || -> Result<(Vec<u64>, Vec<u64>, u32)> {
             let mut bins = Vec::with_capacity(m);
             let mut fps = Vec::with_capacity(m);
-            let mut seen: HashSet<Vec<u8>> = HashSet::with_capacity(m);
+            let mut seen = KeySet::with_capacity(m);
             let mut loads = vec![0u32; to_usize(n_bins, "bin count")?];
             let mut key = Vec::new();
             for i in 0..m {
                 kv.key_into(i, &mut key)?;
-                let bin = hash_below(POSITION, seed.as_bytes(), 0, &key, n_bins)
-                    .map_err(|_| Error::invariant("bin hash range"))?;
-                let fp = fingerprint(fp_seed.as_bytes(), &key, self.f)
-                    .map_err(|_| Error::invariant("fingerprint bits"))?;
-                if !seen.insert(key.clone()) {
-                    return Err(Error::invalid("duplicate key"));
-                }
+                let bin = hash_below_nonzero(POSITION, seed.as_bytes(), 0, &key, bin_range);
+                let fp = fingerprint_with(fp_seed.as_bytes(), &key, self.f);
+                seen.insert(&key)?;
                 let load = loads
                     .get_mut(to_usize(bin, "bin")?)
                     .ok_or(Error::invariant("bin out of range"))?;
@@ -386,7 +385,8 @@ impl Adapter for HashBins {
     fn locate(&self, pp: &BinsPublic, key: &[u8], out: &mut Vec<Probe>) {
         out.clear();
         // n_bins >= 1 after Wire::decode; a hand-built Public with 0 maps to cell 0, which the PIR rejects.
-        let pos = hash_below(POSITION, &pp.seed, 0, key, pp.n_bins).unwrap_or(0);
+        let pos = NonZeroU64::new(pp.n_bins)
+            .map_or(0, |n| hash_below_nonzero(POSITION, &pp.seed, 0, key, n));
         out.push(Probe { part: 0, pos });
     }
 
@@ -411,7 +411,7 @@ impl Adapter for HashBins {
             } else {
                 slots / shape.m as f64
             },
-            bounds: bounds_for(b_max, self.f),
+            bounds: bounds_for(b_max, self.f.get()),
             seed_bytes: PUBLIC_BYTES as u64,
             map_bytes: 0,
             aux_bytes: 0,
@@ -451,7 +451,7 @@ impl SumDecode for HashBins {
     }
 
     fn check(&self, pp: &BinsPublic, key: &[u8], merged: &[u16]) -> Option<Vec<u8>> {
-        if pp.codec.fingerprint_bits() != self.f {
+        if pp.codec.fingerprint_bits() != self.f.get() {
             return None;
         }
         let w = pp.codec.width() as usize;
@@ -460,7 +460,7 @@ impl SumDecode for HashBins {
             return None;
         }
         let fp_seed = keyword_pir_core::Seed::from_bytes(pp.seed).derive(FINGERPRINT);
-        let fp = fingerprint(fp_seed.as_bytes(), key, self.f).ok()?;
+        let fp = fingerprint_with(fp_seed.as_bytes(), key, self.f);
         let value_bytes = pp.codec.value_bytes() as usize;
         let mut found = 0u64;
         let mut out = vec![0u8; value_bytes];

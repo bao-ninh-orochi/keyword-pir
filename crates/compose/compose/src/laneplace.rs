@@ -12,8 +12,7 @@ use keyword_pir_core::lane::{
     square_target_lanes, target_load_no_bump,
 };
 use keyword_pir_core::*;
-use keyword_pir_hash::fingerprint;
-use std::collections::HashSet;
+use keyword_pir_hash::{FingerprintBits, fingerprint_with};
 
 /// Which decoder the client runs; a wire tag checked in `decode` (pitfall P8).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -115,7 +114,7 @@ pub struct LanePlacement<S> {
     structure: S,
     policy: PlacementPolicy,
     rho: RhoPolicy,
-    f: u32,
+    f: FingerprintBits,
     max_reseeds: u32,
     keep_lane_map: bool,
 }
@@ -162,9 +161,8 @@ impl<S: LaneStructure> LanePlacement<S> {
     /// Validate and build. `FitSquare` needs an open-ended policy (`AnyLane`, `FirstFit { cap: None }`);
     /// `TargetLoadNoBump` needs a lane target (`l0 >= 1`, `lanes`, `cap`, or `Single`).
     pub fn new(structure: S, policy: PlacementPolicy, rho: RhoPolicy, f: u32) -> Result<Self> {
-        if !(1..=64).contains(&f) {
-            return Err(Error::invalid("fingerprint bits must be in 1..=64"));
-        }
+        let f = FingerprintBits::new(f)
+            .map_err(|_| Error::invalid("fingerprint bits must be in 1..=64"))?;
         match policy {
             PlacementPolicy::AnyLane { eta: 0, .. } => {
                 return Err(Error::invalid("AnyLane needs eta >= 1"));
@@ -239,10 +237,8 @@ impl<S: LaneStructure> LanePlacement<S> {
 
     /// Another fingerprint width.
     pub fn with_fingerprint_bits(mut self, f: u32) -> Result<Self> {
-        if !(1..=64).contains(&f) {
-            return Err(Error::invalid("fingerprint bits must be in 1..=64"));
-        }
-        self.f = f;
+        self.f = FingerprintBits::new(f)
+            .map_err(|_| Error::invalid("fingerprint bits must be in 1..=64"))?;
         Ok(self)
     }
 
@@ -396,7 +392,7 @@ impl<S: LaneStructure> LinearAdapter for LanePlacement<S> {
     }
 
     fn fingerprint_bits(&self) -> u32 {
-        self.f
+        self.f.get()
     }
 
     fn cell_width(&self, codec: &PayloadCodec) -> u32 {
@@ -409,7 +405,7 @@ impl<S: LaneStructure> LinearAdapter for LanePlacement<S> {
         codec: &PayloadCodec,
         ctx: &mut BuildCtx,
     ) -> Result<LinearEncoded<Self>> {
-        if codec.fingerprint_bits() != self.f {
+        if codec.fingerprint_bits() != self.f.get() {
             return Err(Error::invalid("the codec's fingerprint bits differ from f"));
         }
         if kv.is_empty() {
@@ -431,12 +427,9 @@ impl<S: LaneStructure> LinearAdapter for LanePlacement<S> {
             kv.key_into(i, &mut k)?;
             keys.push(k);
         }
-        {
-            // Borrowed keys: no second copy of them for the duplicate check.
-            let mut seen = HashSet::with_capacity(m);
-            if !keys.iter().all(|k| seen.insert(k.as_slice())) {
-                return Err(Error::invalid("duplicate key"));
-            }
+        // Borrowed keys: no second copy of them for the duplicate check.
+        if let Some((first, second)) = first_duplicate(&keys) {
+            return Err(duplicate_key(first, second));
         }
         let initial = match self.policy {
             PlacementPolicy::AnyLane { l0, .. } => l0,
@@ -565,8 +558,7 @@ impl<S: LaneStructure> LinearAdapter for LanePlacement<S> {
             let mut value = vec![0u8; kv.value_len()];
             for (i, chunk) in payloads.chunks_mut(w as usize).enumerate() {
                 kv.value_into(i, &mut value)?;
-                let fp = fingerprint(fp_seed.as_bytes(), &keys[i], self.f)
-                    .map_err(|_| Error::invalid("fingerprint bits"))?;
+                let fp = fingerprint_with(fp_seed.as_bytes(), &keys[i], self.f);
                 codec.encode(fp, &value, chunk)?;
             }
             let free_root = ctx.seed().derive("lane/free");
@@ -679,7 +671,7 @@ impl<S: LaneStructure> LinearAdapter for LanePlacement<S> {
     fn decode(&self, pp: &Self::Public, key: &[u8], y: &[u16]) -> Option<Vec<u8>> {
         // R1/P8: the rule and the fingerprint width in pp must be the ones this configuration produces.
         if pp.rule != rule_of(&self.policy)
-            || pp.codec.fingerprint_bits() != self.f
+            || pp.codec.fingerprint_bits() != self.f.get()
             || !self.structure.check_public(&pp.inner)
         {
             return None;
@@ -689,7 +681,7 @@ impl<S: LaneStructure> LinearAdapter for LanePlacement<S> {
         if lanes == 0 || y.len() != lanes.checked_mul(w)? {
             return None;
         }
-        let fp = fingerprint(pp.fp_seed.as_bytes(), key, self.f).ok()?;
+        let fp = fingerprint_with(pp.fp_seed.as_bytes(), key, self.f);
         let cell = |mu: usize| &y[mu * w..(mu + 1) * w];
         let chosen = match pp.rule {
             LaneRule::Hash => {
@@ -721,7 +713,7 @@ impl<S: LaneStructure> LinearAdapter for LanePlacement<S> {
     fn plan(&self, shape: StoreShape, codec: &PayloadCodec) -> LinearPlan {
         let (rho, lanes) = self.model(shape.m, codec.width());
         let pp = self.structure.derive_public(&Seed::from_u64(0));
-        let bounds = self.walk_bounds(rule_of(&self.policy), lanes, self.f);
+        let bounds = self.walk_bounds(rule_of(&self.policy), lanes, self.f.get());
         LinearPlan {
             rows: rho,
             lanes,
