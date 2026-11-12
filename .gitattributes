@@ -8,3 +8,5 @@
 *.lock text eol=lf
 *.csv text eol=lf
 *.pdf binary
+# The archived paper run is measured data: never convert its bytes (SHA256SUMS).
+/results/aws-20261011/** -text
