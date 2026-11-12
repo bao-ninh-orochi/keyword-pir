@@ -182,14 +182,15 @@ export_provenance
 LOG_FILE="$RESULTS_DIR/reproduce.log"
 
 # The exact command that continues this run, printed by run_step on failure.
-RESUME_PREFIX="scripts/reproduce-paper.sh --results-dir $RESULTS_DIR"
+# The values are shell-quoted (printf %q) so a path with spaces pastes back.
+RESUME_PREFIX="scripts/reproduce-paper.sh --results-dir $(printf '%q' "$RESULTS_DIR")"
 [ "$DEV" -eq 1 ] && RESUME_PREFIX="$RESUME_PREFIX --dev"
-[ -z "$ONLY" ] || RESUME_PREFIX="$RESUME_PREFIX --only $ONLY"
-[ -z "$TABLES" ] || RESUME_PREFIX="$RESUME_PREFIX --tables $TABLES"
+[ -z "$ONLY" ] || RESUME_PREFIX="$RESUME_PREFIX --only $(printf '%q' "$ONLY")"
+[ -z "$TABLES" ] || RESUME_PREFIX="$RESUME_PREFIX --tables $(printf '%q' "$TABLES")"
 [ "$WITH_BASELINES" -eq 0 ] || RESUME_PREFIX="$RESUME_PREFIX --with-baselines"
 [ "$SKIP_SETUP" -eq 0 ] || RESUME_PREFIX="$RESUME_PREFIX --skip-setup"
 [ "$VERIFY_PINS" -eq 0 ] || RESUME_PREFIX="$RESUME_PREFIX --verify-pins"
-[ -z "$MAX_MEM_GB" ] || RESUME_PREFIX="$RESUME_PREFIX --max-mem-gb $MAX_MEM_GB"
+[ -z "$MAX_MEM_GB" ] || RESUME_PREFIX="$RESUME_PREFIX --max-mem-gb $(printf '%q' "$MAX_MEM_GB")"
 export KWPIR_RESUME_PREFIX="$RESUME_PREFIX"
 
 # ---------------------------------------------------------------------------
@@ -241,6 +242,12 @@ _at_or_after_resume() {
   if [ "$1" = "$RESUME_FROM" ]; then _reached_resume_point=1; return 0; fi
   return 1
 }
+
+# --resume-from a step the selection skips would run nothing and still report
+# success (every later selected step looks "before the resume point"): refuse.
+if [ -n "$RESUME_FROM" ] && ! _selected "$RESUME_FROM"; then
+  die "reproduce-paper: --resume-from $RESUME_FROM names a step this selection skips (--only, --tables, --skip-setup or a missing --with-baselines); resume from a selected step"
+fi
 
 # ETA text only, printed by run_step before each step.
 _step_eta() {
@@ -512,15 +519,22 @@ if [ "$DRY_RUN" -eq 1 ]; then
   exit 0
 fi
 
+# results/latest is a relative link, and only to a directory under results/
+# (an absolute link into a scratch directory dangles once that is deleted).
 LATEST_LINK="$ROOT/results/latest"
-mkdir -p "$ROOT/results"
-if [ -L "$LATEST_LINK" ] || [ ! -e "$LATEST_LINK" ]; then
-  # -n keeps the replacement from being fooled by a symlink that points at a
-  # directory; the guard keeps it away from a real file or directory.
-  ln -sfn "$RESULTS_DIR" "$LATEST_LINK"
-else
-  warn "reproduce-paper: $LATEST_LINK exists and is not a symlink -- left untouched"
-fi
+case "$RESULTS_DIR" in
+  "$ROOT"/results/*)
+    mkdir -p "$ROOT/results"
+    if [ -L "$LATEST_LINK" ] || [ ! -e "$LATEST_LINK" ]; then
+      # -n keeps the replacement from being fooled by a symlink that points at a
+      # directory; the guard keeps it away from a real file or directory.
+      ln -sfn "${RESULTS_DIR#"$ROOT"/results/}" "$LATEST_LINK"
+    else
+      warn "reproduce-paper: $LATEST_LINK exists and is not a symlink -- left untouched"
+    fi
+    ;;
+  *) log "reproduce-paper: $RESULTS_DIR is not under $ROOT/results; results/latest left as it is" ;;
+esac
 
 ok "reproduce-paper: complete -- steps:${RAN:- none}"
 ok "reproduce-paper: report -> $RESULTS_DIR/report/summary.md (also est-map.md, tables.tex)"
