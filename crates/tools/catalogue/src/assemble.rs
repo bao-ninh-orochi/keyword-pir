@@ -32,7 +32,9 @@ use keyword_pir_erased::{
     DynWindowedSum, EraseBound, ErasedKeywordPir, erase_adapter,
 };
 use keyword_pir_recipe::{PirKind, Profile, ResolvedRecipe};
-use keyword_pir_registry::{AdapterExpr, AdapterShape, Code, ParamMap, Registry};
+use keyword_pir_registry::{
+    AdapterExpr, AdapterShape, Code, ParamMap, Registry, code_for_missing, shape_code,
+};
 use std::fmt;
 
 /// The row policy of the hash-lane, first-fit (capped) and single-lane arms, which carry no `rho`: the fit starts
@@ -106,16 +108,9 @@ impl AdapterValue {
     }
 }
 
-/// The code of a missing adapter capability (the erased build's twin of the matrix's rule).
+/// The code of a missing adapter capability: the matrix's rule, applied to the erased adapter's flags.
 fn cap_code(missing: &str, have: AdapterCaps) -> Code {
-    match missing {
-        "partite" => Code::PartiteNeeded,
-        "windowed" | "unit-windowed" => Code::Tau,
-        "sum-decode" => Code::SumDecode,
-        "mergeable" if have.contains(AdapterCaps::PICK_DECODE) => Code::MergePick,
-        "mergeable" => Code::MergeCoef,
-        _ => Code::Unservable,
-    }
+    code_for_missing(missing, have.contains(AdapterCaps::PICK_DECODE))
 }
 
 /// Run a checked conversion; its `Unsupported{capability}` becomes the matrix code.
@@ -124,14 +119,6 @@ fn checked<T>(have: AdapterCaps, r: Result<T>) -> Res<T> {
         Error::Unsupported { capability } => AssembleError::coded(cap_code(capability, have), e),
         e => AssembleError::from(e),
     })
-}
-
-fn shape_code(wanted: AdapterShape) -> Code {
-    match wanted {
-        AdapterShape::Probe => Code::ProbeNeeded,
-        AdapterShape::Linear => Code::LinearNeeded,
-        AdapterShape::LaneStructure => Code::Unservable,
-    }
 }
 
 fn wrong_shape(wanted: AdapterShape, got: &AdapterValue, who: &str) -> AssembleError {

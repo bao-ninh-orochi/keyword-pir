@@ -520,6 +520,45 @@ fn error_texts_and_the_golden_align_text() {
             .code,
         Some(Code::Tau)
     );
+    // E-PROBE-NEEDED names what needs a probe adapter and what it got
+    let lanes = leaf("ribbon", "beta", 128).wrap("anylane", ParamMap::new());
+    let v = r
+        .evaluate(ConstructionKind::Generic, "mock", &lanes, 1_000_000)
+        .unwrap();
+    assert_eq!(v.code, Some(Code::ProbeNeeded));
+    assert!(
+        v.detail
+            .starts_with("the `generic` construction needs a probe adapter;")
+            && v.detail.ends_with("is a linear adapter"),
+        "{}",
+        v.detail
+    );
+    let under_compiler = lanes.clone().wrap("interleave", ParamMap::new());
+    let v = r
+        .evaluate(
+            ConstructionKind::Partite,
+            "mock",
+            &under_compiler,
+            1_000_000,
+        )
+        .unwrap();
+    assert_eq!(v.code, Some(Code::ProbeNeeded));
+    assert!(
+        v.detail.starts_with("`interleave` needs a probe adapter;")
+            && v.detail.ends_with("is a linear adapter"),
+        "{}",
+        v.detail
+    );
+    let lane_leaf = leaf("ribbon-lane", "beta", 128).wrap("interleave", ParamMap::new());
+    let v = r
+        .evaluate(ConstructionKind::Partite, "mock", &lane_leaf, 1_000_000)
+        .unwrap();
+    assert_eq!(v.code, Some(Code::ProbeNeeded));
+    assert!(v.detail.ends_with("is a lane structure"), "{}", v.detail);
+    // one rule for the merge codes: pick decode is E-MERGE-PICK, any other decode E-MERGE-COEF
+    assert_eq!(code_for_missing("mergeable", true), Code::MergePick);
+    assert_eq!(code_for_missing("mergeable", false), Code::MergeCoef);
+    assert_eq!(code_for_missing("sum-decode", true), Code::SumDecode);
     // a PIR without the capability
     let hom = r
         .evaluate(ConstructionKind::Homomorphic, "mock-index", ibff, 1_000_000)
