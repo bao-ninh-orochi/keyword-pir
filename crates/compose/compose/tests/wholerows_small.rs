@@ -62,3 +62,43 @@ fn n_at_least_d_is_unchanged() {
         assert!(r.is_ok(), "m = {m}");
     }
 }
+
+/// #122: the matrix check counts the source cells (still held) and the matrix in `u32` words, two `u16` elements per
+/// word. A ceiling of exactly that builds; one word less is refused as `whole rows matrix`.
+#[test]
+fn the_matrix_limit_is_exact_in_words() {
+    let a = adapter();
+    let c = codec(&a);
+    let kv = kv(200);
+    let inner_cells = ToyUnitPick::new(4, 32)
+        .encode(&kv, &c, &mut BuildCtx::new(Seed::from_u64(1)))
+        .unwrap()
+        .db
+        .into_parts()[0]
+        .len();
+    let build = |max: u64| {
+        a.encode(
+            &kv,
+            &c,
+            &mut BuildCtx::new(Seed::from_u64(1)).with_limits(Limits {
+                max_buffer_words: max,
+            }),
+        )
+    };
+    let e = build(u64::MAX).unwrap();
+    let w = u64::from(c.width());
+    let matrix = u64::from(e.db.rows()) * u64::from(e.db.lanes()) * w;
+    let need = (matrix + inner_cells * w).div_ceil(2);
+    assert!(build(need).is_ok());
+    let err = build(need - 1).err().expect("one word less is refused");
+    assert!(
+        matches!(
+            err,
+            Error::TooLarge {
+                what: "whole rows matrix",
+                ..
+            }
+        ),
+        "{err:?}"
+    );
+}

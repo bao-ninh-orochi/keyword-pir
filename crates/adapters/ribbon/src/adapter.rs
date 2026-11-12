@@ -571,4 +571,30 @@ mod tests {
         }
         assert_eq!(max_fit_rho(10, 1e-9, 0.0025, 8, 128), u32::MAX);
     }
+
+    /// #122: the solve estimate in `u32` words is checked at the largest `rho` the fit can reach before the fit
+    /// runs. A ceiling of exactly that builds; one word less is refused before any phase runs.
+    #[test]
+    fn the_ceiling_is_exact_in_words() {
+        use keyword_pir_core::{BuildCtx, ErrorKind, Limits, Seed, VecKv};
+        let a = Ribbon::<u128>::new(32).unwrap();
+        let c = PayloadCodec::new(32, 8, PlainSpace::pow2(9).unwrap()).unwrap();
+        let pairs = (0..300u32)
+            .map(|i| (i.to_le_bytes().to_vec(), vec![7u8; 8]))
+            .collect();
+        let kv = VecKv::new(8, pairs).unwrap();
+        let rho_max = max_fit_rho(300, a.load(), a.step, a.max_retries, 128);
+        let need = solve_words(300, u64::from(rho_max), u64::from(c.width()), 128);
+        let build = |max: u64| {
+            let mut ctx = BuildCtx::new(Seed::from_u64(1)).with_limits(Limits {
+                max_buffer_words: max,
+            });
+            let r = a.encode(&kv, &c, &mut ctx).map(|_| ());
+            (r, ctx.phases().len())
+        };
+        assert!(build(need).0.is_ok());
+        let (err, phases) = build(need - 1);
+        assert_eq!(err.err().map(|e| e.kind()), Some(ErrorKind::TooLarge));
+        assert_eq!(phases, 0);
+    }
 }

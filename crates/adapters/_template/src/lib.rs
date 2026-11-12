@@ -200,13 +200,13 @@ impl Adapter for TemplateAdapter {
         let bin_range = NonZeroU64::new(n_bins).ok_or(Error::invariant("bin count"))?;
         let cell_w = self.cell_width(codec);
         let total = n_bins.saturating_mul(u64::from(cell_w));
-        // `Limits` counts `u32` words and the cells are `u16` elements: two elements per word. Check
-        // every allocation before making it, the duplicate set included (about eight words per key).
-        ctx.limits()
-            .check("template adapter cells", total.div_ceil(2))?;
+        // `Limits` counts `u32` words and the cells are `u16` elements: two elements per word. Sum every
+        // buffer that is live together, the duplicate set included (about eight words per key), and check the
+        // sum once, before allocating any of them.
+        let words = u128::from(total).div_ceil(2) + 8 * u128::from(m64);
         ctx.limits().check(
-            "template adapter duplicate-key set",
-            u64::try_from(8 * u128::from(m64)).unwrap_or(u64::MAX),
+            "template adapter cells and duplicate-key set",
+            u64::try_from(words).unwrap_or(u64::MAX),
         )?;
         let w = codec.width() as usize;
         let cell_len = to_usize(u64::from(cell_w), "bin width")?;

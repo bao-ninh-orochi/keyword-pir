@@ -284,7 +284,7 @@ impl Adapter for ToyBff {
         let cells = segments * u64::from(tau);
         let w = codec.width();
         ctx.limits()
-            .check("toy bff cells", cells.saturating_mul(u64::from(w)))?;
+            .check_u16("toy bff cells", cells.saturating_mul(u64::from(w)))?;
         let n = usize::try_from(cells).map_err(|_| Error::invalid("too many cells"))?;
         let mask = u32::from(codec.space().mask());
         if self.has(BffFlaw::UndeclaredPhase) {

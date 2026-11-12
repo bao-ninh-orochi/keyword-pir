@@ -428,4 +428,32 @@ mod tests {
             assert!(got <= buffers + 16, "arity {arity} m {m} w {w}: {got}");
         }
     }
+
+    /// #122: a ceiling of exactly `peak_words` builds; one word less is refused before any attempt runs.
+    #[test]
+    fn the_ceiling_is_exact_in_words() {
+        use keyword_pir_core::{BuildCtx, Limits, PlainSpace, Seed, VecKv};
+        let a = Bff::new(3, 32).unwrap();
+        let c = PayloadCodec::new(32, 8, PlainSpace::pow2(9).unwrap()).unwrap();
+        let pairs = (0..300u32)
+            .map(|i| (i.to_le_bytes().to_vec(), vec![7u8; 8]))
+            .collect();
+        let kv = VecKv::new(8, pairs).unwrap();
+        let n = u64::from(BffGeometry::for_keys(3, 300).unwrap().array_len());
+        let need = peak_words(300, n, u64::from(c.width()));
+        let build = |max: u64| {
+            let mut ctx = BuildCtx::new(Seed::from_u64(1)).with_limits(Limits {
+                max_buffer_words: max,
+            });
+            let r = a.encode(&kv, &c, &mut ctx).map(|_| ());
+            (r, ctx.phases().len())
+        };
+        assert!(build(need).0.is_ok());
+        let (err, phases) = build(need - 1);
+        assert_eq!(
+            err.err().map(|e| e.kind()),
+            Some(keyword_pir_core::ErrorKind::TooLarge)
+        );
+        assert_eq!(phases, 0);
+    }
 }

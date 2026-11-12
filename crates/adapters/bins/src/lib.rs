@@ -268,14 +268,15 @@ impl Adapter for HashBins {
             });
         }
         let m = kv.len();
-        let n_bins = self.n_bins(u64::try_from(m).unwrap_or(u64::MAX));
+        let m64 = u64::try_from(m).unwrap_or(u64::MAX);
+        let n_bins = self.n_bins(m64);
         // `n_bins >= 1` by its definition; validated once here so the per-key hash has no error case.
         let bin_range = NonZeroU64::new(n_bins).ok_or(Error::invariant("bin count"))?;
         let seed = ctx.seed().derive("bins");
         let fp_seed = seed.derive(FINGERPRINT);
         let w = codec.width() as usize;
         // Every working array of the placement phase is sized from `m` and `n_bins`: refuse before allocating.
-        check_alloc(ctx.limits(), u64::try_from(m).unwrap_or(u64::MAX), n_bins)?;
+        check_alloc(ctx.limits(), m64, n_bins)?;
 
         // Phase 1: bin and fingerprint of every key, loads, duplicate check.
         let (bins, fps, b_max) = ctx.phase("place", || -> Result<(Vec<u64>, Vec<u64>, u32)> {
@@ -313,7 +314,11 @@ impl Adapter for HashBins {
                 words: u64::MAX,
                 max: ctx.limits().max_buffer_words,
             })?;
-        ctx.limits().check("hashbins cells", total)?;
+        // `u32` words live in phase 2: the cells (`u16`, two per word), `bins` and `fps` (two words per key each) and
+        // the fill counters (one word per bin).
+        let words = u128::from(total).div_ceil(2) + 4 * u128::from(m64) + u128::from(n_bins);
+        ctx.limits()
+            .check("hashbins cells", u64::try_from(words).unwrap_or(u64::MAX))?;
 
         // Phase 2: write the slots in input order.
         let data = ctx.phase("solve", || -> Result<Vec<u16>> {

@@ -114,7 +114,7 @@ impl Adapter for ToyUnitPick {
         if m < u64::from(self.window_len()) {
             return Err(Error::invalid("ToyUnitPick needs at least 2 eps + 3 keys"));
         }
-        ctx.limits().check(
+        ctx.limits().check_u16(
             "toy unitpick cells",
             m.saturating_mul(u64::from(codec.width())),
         )?;

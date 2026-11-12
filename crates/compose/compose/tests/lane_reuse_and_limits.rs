@@ -271,3 +271,40 @@ fn a_public_of_another_width_gives_none_and_an_out_of_range_query() {
 fn kv_value(kv: &keyword_pir_testkit::SyntheticKv, i: usize) -> Vec<u8> {
     kv.value(i)
 }
+
+/// #122: the lane matrix check sums what is live at once, in `u32` words (two `u16` elements per word): the payloads
+/// (`m * w`), the per-lane solutions and the matrix (`rho * lanes * w` each). A ceiling of exactly that builds; one
+/// word less is refused as `lane matrix`.
+#[test]
+fn the_lane_matrix_limit_is_exact_in_words() {
+    let kv = store(100, "words");
+    let c = codec();
+    let a = LanePlacement::any_lane(Probe::new(32), 2, 0, RhoPolicy::Explicit(300)).unwrap();
+    let e = a
+        .encode(&kv, &c, &mut BuildCtx::new(Seed::from_u64(5)))
+        .unwrap();
+    let w = u64::from(c.width());
+    let matrix = u64::from(e.public.rho) * u64::from(e.public.lanes) * w;
+    let need = (100 * w + 2 * matrix).div_ceil(2);
+    let build = |max: u64| {
+        a.encode(
+            &kv,
+            &c,
+            &mut BuildCtx::new(Seed::from_u64(5)).with_limits(Limits {
+                max_buffer_words: max,
+            }),
+        )
+    };
+    assert!(build(need).is_ok());
+    let e = build(need - 1).err().expect("one word less is refused");
+    assert!(
+        matches!(
+            e,
+            Error::TooLarge {
+                what: "lane matrix",
+                ..
+            }
+        ),
+        "{e:?}"
+    );
+}

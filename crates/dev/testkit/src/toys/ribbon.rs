@@ -125,7 +125,7 @@ impl Adapter for ToyRibbon {
         let (keys, values) = read_store(kv, codec, false)?;
         let rho = self.rho_for(keys.len() as u64);
         let rho32 = u32::try_from(rho).map_err(|_| Error::invalid("too many rows"))?;
-        ctx.limits().check(
+        ctx.limits().check_u16(
             "toy ribbon cells",
             rho.saturating_mul(u64::from(codec.width())),
         )?;

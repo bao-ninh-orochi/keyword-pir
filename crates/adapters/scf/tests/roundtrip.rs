@@ -444,3 +444,31 @@ fn decode_returns_the_first_of_several_matching_slots() {
     // a cell count other than `arity` is refused
     assert_eq!(decode(&cells[..arity - 1]), None);
 }
+
+/// #122: the table check counts `u16` cells (two per word) and two words per slot fingerprint, the duplicate set
+/// eight words per key; each is checked alone, because the set is freed before the table is allocated. A ceiling of
+/// exactly the larger builds; one word less is refused.
+#[test]
+fn the_ceiling_is_exact_in_words() {
+    let a = Scf::new(4, 1, 32, SegmentRule::Pow2AtMostLoad(0.9)).unwrap();
+    let c = codec(32, 4);
+    let kv = store(100, 4);
+    let e = a.encode(&kv, &c, &mut ctx(1)).unwrap();
+    let slots = u64::from(e.public.arity()) * e.public.segment() * u64::from(e.public.bucket());
+    let table = (slots * u64::from(c.width())).div_ceil(2) + 2 * slots;
+    let need = table.max(8 * 100);
+    let build = |max: u64| {
+        a.encode(
+            &kv,
+            &c,
+            &mut ctx(1).with_limits(Limits {
+                max_buffer_words: max,
+            }),
+        )
+    };
+    assert!(build(need).is_ok());
+    assert_eq!(
+        build(need - 1).err().map(|e| e.kind()),
+        Some(ErrorKind::TooLarge)
+    );
+}

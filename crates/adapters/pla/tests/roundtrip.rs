@@ -443,3 +443,29 @@ fn decode_returns_the_first_of_several_matching_cells() {
     assert_eq!(decode(&cells[..cells.len() - 1]), None);
     assert_eq!(all[0].len(), w);
 }
+
+/// #122: the cells and rows take half a word per `u16` cell element plus six words per sorted row, the duplicate set
+/// eight words per key; each is checked alone (the set is freed before the rows are built). A ceiling of exactly the
+/// larger builds; one word less is refused.
+#[test]
+fn the_ceiling_is_exact_in_words() {
+    let a = Pla::new(4, 32).unwrap();
+    let c = codec(32, 4);
+    let kv = store(100, 4);
+    let w = u64::from(c.width());
+    let need = ((100 * w).div_ceil(2) + 6 * 100).max(8 * 100);
+    let build = |max: u64| {
+        a.encode(
+            &kv,
+            &c,
+            &mut ctx(1).with_limits(Limits {
+                max_buffer_words: max,
+            }),
+        )
+    };
+    assert!(build(need).is_ok());
+    assert_eq!(
+        build(need - 1).err().map(|e| e.kind()),
+        Some(ErrorKind::TooLarge)
+    );
+}

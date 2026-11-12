@@ -657,8 +657,12 @@ impl QueryVector {
     }
 }
 
-/// Allocation ceiling in `u32` words, checked against the full product BEFORE allocating. A caller that holds a
-/// count of `u16` elements may pass that count as is: it over-counts the words by up to 2x, which is conservative.
+/// Allocation ceiling in `u32` words, checked against the full product BEFORE allocating.
+///
+/// The unit is always stated at the call: [`Limits::check`] takes `u32` words, [`Limits::check_u16`] takes a count
+/// of `u16` elements (cell elements, payload cells) and converts it, two elements per word rounded up. A site that
+/// allocates several buffers at once sums them in words and checks once, so the ceiling bounds what is live
+/// together, not each buffer alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     /// The ceiling in `u32` words.
@@ -671,7 +675,7 @@ impl Limits {
         max_buffer_words: 1 << 31,
     };
 
-    /// `Ok` if `words <= max_buffer_words`, else [`Error::TooLarge`].
+    /// `Ok` if `words` `u32` words are at most `max_buffer_words`, else [`Error::TooLarge`].
     pub fn check(&self, what: &'static str, words: u64) -> Result<()> {
         if words > self.max_buffer_words {
             Err(Error::TooLarge {
@@ -682,6 +686,11 @@ impl Limits {
         } else {
             Ok(())
         }
+    }
+
+    /// [`Limits::check`] for `elems` `u16` elements: `ceil(elems / 2)` words (the error reports words).
+    pub fn check_u16(&self, what: &'static str, elems: u64) -> Result<()> {
+        self.check(what, elems.div_ceil(2))
     }
 }
 
@@ -814,5 +823,24 @@ mod tests {
                 .kind(),
             crate::ErrorKind::TooLarge
         );
+    }
+
+    /// `check_u16` counts two elements per word, rounded up, and reports words.
+    #[test]
+    fn limits_u16_elements_are_half_as_many_words() {
+        let l = Limits {
+            max_buffer_words: 10,
+        };
+        assert!(l.check_u16("a", 20).is_ok());
+        assert!(l.check_u16("a", 0).is_ok());
+        for elems in [21, 22] {
+            match l.check_u16("a", elems).unwrap_err() {
+                Error::TooLarge {
+                    words: 11, max: 10, ..
+                } => {}
+                e => panic!("{elems}: {e:?}"),
+            }
+        }
+        assert!(l.check_u16("a", u64::MAX).is_err());
     }
 }

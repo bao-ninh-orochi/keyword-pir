@@ -431,11 +431,14 @@ impl Adapter for Mphf {
                 words: u64::MAX,
                 max: ctx.limits().max_buffer_words,
             })?;
-        ctx.limits().check("mphf cells", total)?;
-        // The duplicate set is counted before it is allocated: about eight `u32` words per key (D106).
+        // `u32` words, checked before anything is allocated (D106): the `m * w` `u16` cells, two per word, and
+        // the duplicate-key set, about eight words per key. The set is freed before the cells are filled, and
+        // the per-attempt digests and positions take about six words per key; counting the set on top of the cells
+        // bounds every phase.
+        let words = u128::from(total).div_ceil(2) + 8 * u128::from(m64);
         ctx.limits().check(
-            "mphf duplicate-key set",
-            u64::try_from(8 * u128::from(m64)).unwrap_or(u64::MAX),
+            "mphf cells and duplicate-key set",
+            u64::try_from(words).unwrap_or(u64::MAX),
         )?;
 
         // Exact duplicate keys are an error, not a reseed.

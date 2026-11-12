@@ -545,11 +545,12 @@ impl<S: LaneStructure> LinearAdapter for LanePlacement<S> {
             }
             let lanes = u32::try_from(placement.lanes.len())
                 .map_err(|_| Error::invariant("lane count exceeds u32"))?;
-            let matrix_words = u64::from(rho)
-                .checked_mul(u64::from(lanes))
-                .and_then(|x| x.checked_mul(u64::from(w)))
-                .unwrap_or(u64::MAX);
-            limits.check("lane matrix", matrix_words)?;
+            // `u32` words live at once from here on, two `u16` elements per word: the payloads (`m * w`), the
+            // per-lane solutions (`rho * lanes * w` in all) and the matrix they are copied into (`rho * lanes * w`).
+            let matrix_elems = u128::from(rho) * u128::from(lanes) * u128::from(w);
+            let payload_elems = u128::from(m32) * u128::from(w);
+            let words = (payload_elems + 2 * matrix_elems).div_ceil(2);
+            limits.check("lane matrix", u64::try_from(words).unwrap_or(u64::MAX))?;
             let payload_len = m
                 .checked_mul(w as usize)
                 .ok_or(Error::invalid("too many payload cells"))?;
