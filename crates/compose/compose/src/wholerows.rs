@@ -109,7 +109,7 @@ impl<A: UnitWindowed> WholeRows<A> {
         let cover = |rows: u64, stride: u64| {
             rows.checked_mul(stride)
                 .and_then(|x| x.checked_add(u64::from(self.slack)))
-                .is_some_and(|c| c >= n - u64::from(d) + 1)
+                .is_some_and(|c| c > n - u64::from(d))
         };
         let kpir = || -> (u64, u64) {
             let rows =
