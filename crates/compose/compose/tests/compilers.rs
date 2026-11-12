@@ -190,7 +190,16 @@ compiler_conformance!(
     stride = |pp: &WholeRowsPublic<_>| u64::from(pp.stride)
 );
 
-// LanePlacement.
+// LanePlacement. The plan tolerances (#204) are the measured drift of the planned `rho * L` from the built one
+// (seeds fixed by the testkit, measured at m = 50 and the tier's store size, all three tiers), rounded up:
+//   any-lane    0.0741 (tiny) 0.0684 (small) 0.0581 (heavy)              -> 0.10
+//   first-fit   0.0854 (tiny) 0.0973 (small) 0.0995 (heavy)              -> 0.13
+//   hash-lane   0.3333 (tiny: the 8-bit toy band bumps rho) 0 above tiny  -> 0.40 / 0.02
+//   rank-one    0.5000 to 0.6626 at every tier (the toy structure needs ~3x the modelled rows) -> 0.72
+fn tol(tiny: f64, above_tiny: f64) -> f64 {
+    Tier::from_env().pick(tiny, above_tiny, above_tiny)
+}
+
 fn any(l: ToyRibbonLane) -> LanePlacement<ToyRibbonLane> {
     LanePlacement::any_lane(l, 2, 0, RhoPolicy::FitSquare { fill: 0.9 })
         .unwrap()
@@ -219,14 +228,14 @@ linear_adapter_conformance!(
     any(support::lane()),
     small_f = any8(support::lane()),
     mismatch = hash(4, 32),
-    plan_tolerance = 0.5
+    plan_tolerance = 0.10
 );
 linear_adapter_conformance!(
     lane_hash,
     hash(4, 32),
     small_f = hash(4, 8),
     mismatch = any(support::lane()),
-    plan_tolerance = 0.5
+    plan_tolerance = tol(0.40, 0.02)
 );
 linear_adapter_conformance!(
     lane_first_fit,
@@ -239,7 +248,7 @@ linear_adapter_conformance!(
         .with_fingerprint_bits(8)
         .unwrap(),
     mismatch = hash(4, 32),
-    plan_tolerance = 0.5
+    plan_tolerance = 0.13
 );
 linear_adapter_conformance!(
     lane_single,
@@ -275,7 +284,7 @@ linear_adapter_conformance!(
     .unwrap()
     .with_fingerprint_bits(32)
     .unwrap(),
-    plan_tolerance = 0.9
+    plan_tolerance = 0.72
 );
 compiler_conformance!(lane_any_decodes, any(support::lane()), kind = laneplacement);
 
