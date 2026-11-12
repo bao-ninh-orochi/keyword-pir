@@ -1,4 +1,4 @@
-//! `assemble` (`07` section 2.3): build a keyword PIR from a construction, an erased PIR and an adapter
+//! `assemble`: build a keyword PIR from a construction, an erased PIR and an adapter
 //! expression, at run time.
 //!
 //! The expression is evaluated through the compiler functors: a compiler applied to an erased adapter is the typed

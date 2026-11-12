@@ -1,6 +1,6 @@
 //! # keyword-pir-registry
 //!
-//! The catalogue's data model and logic (`07` section 1): entry types, the explicit [`Registry`] aggregator, the
+//! The catalogue's data model and logic: entry types, the explicit [`Registry`] aggregator, the
 //! `declare_*!` macros that keep capability flags honest, the compatibility matrix and the why-not suggestions.
 //!
 //! The registry knows no concrete plugin. The v1 `register` wrappers live in `keyword-pir-catalogue`; the

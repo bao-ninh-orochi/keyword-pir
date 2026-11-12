@@ -74,7 +74,11 @@ on the index, a secret copied into a public value, or a decoder that trusts a co
 nothing about the hardness of LWE. Every function is named `smoke_*`, and each file's module doc
 starts with that sentence. Subjects: `LwePir` (both flavors) at its conformance parameters
 (n = 64, kappa = 8), Sigma_lane over `MockPir` (compose) and over LWE (zoo, typed arm
-`LinearReduction<LwePir<Frodo>, LanePlacement<RibbonLanes<u128>>>`).
+`LinearReduction<LwePir<Frodo>, LanePlacement<RibbonLanes<u128>>>`). Compose's smoke also covers the client paths of
+all four reductions (`smoke_client_paths_of_the_four_reductions`: mutated `Public`s through `client_init`, `query` and
+`recover`, mutated answers through `recover`), the compiler `Public`s (`smoke_compiler_publics`,
+`smoke_linear_compiler_publics`), the distinct seeds of the `d` instances (`smoke_instances_have_distinct_seeds`) and
+present against absent keys (`smoke_present_and_absent_keys_probe_alike`).
 
 | Test | What it does |
 |---|---|
@@ -90,6 +94,12 @@ error, so `qu = Delta * u_row`). A bare `e = 0` is invisible to marginal statist
 is uniform whatever the error; seeing it needs the public matrix and `rho > n`, which these tests
 do not attempt. The probe-uniformity test has its own control (one key asked 6000 times). The
 search for secrets has a planted-secret control.
+
+`MockPir` is strict by default: it binds a state to its own query and instance, so a state handed to the wrong probe,
+or states in the wrong order to `recover_sum`, give garbage (`MockPir::with_strict(false)` restores the old behaviour,
+in which the plain mock read only the lane of the state; control:
+`review_compose_2.rs::the_strict_mock_catches_states_handed_to_the_wrong_probe`). The keyword laws also run on real
+LWE for `Sigma_gen`, `Sigma_part` and `Sigma_hom` in `crates/adapters/bff/tests/keyword_lwe.rs`.
 
 The compose hardening test also runs `cost` and `bounds` on every accepted mutated construction `Public`
 (MockPir plan arithmetic is checked, so these return `Err`, never panic).

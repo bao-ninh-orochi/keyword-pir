@@ -1,4 +1,4 @@
-//! `compose_bounds`: Theorems 1-4 as a [`Bounds`] value (design `06` section 5).
+//! `compose_bounds`: Theorems 1-4 as a [`Bounds`] value.
 //!
 //! | Construction | delta (present key) | xi (absent key) | eps | Q relation |
 //! |---|---|---|---|---|

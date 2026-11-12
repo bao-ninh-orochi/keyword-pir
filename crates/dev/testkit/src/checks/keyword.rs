@@ -155,7 +155,7 @@ pub fn e2e<K: KeywordPir>(kp: &K, k: &Knobs) -> Check {
     PASS
 }
 
-/// KW2, 06 section 6.5: `CostReport` columns equal the measured payload lengths, and (with a `Counting` PIR)
+/// KW2: `CostReport` columns equal the measured payload lengths, and (with a `Counting` PIR)
 /// the number of queries, answers and `Answer` runs, and the cells those runs declare in the PIR's plan
 /// (`answer_cells` is built from the same plan field, so that comparison checks the run multiplicity and which
 /// instance's plan each run used, not the work itself). A `Counting` PIR with a cell probe
@@ -310,7 +310,7 @@ pub fn plan_vs_built<K: KeywordPir>(kp: &K, k: &Knobs) -> Check {
     for d in plan.cost.drift(&built) {
         if d.class == DriftClass::Exact {
             // A modelled linear shape (lane placement) may drift within `plan_tolerance`; the byte columns
-            // are exact once the built shape is substituted (06 section 6.5).
+            // are exact once the built shape is substituted.
             kp_ensure!(
                 k,
                 PROP,

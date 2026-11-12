@@ -119,8 +119,9 @@ It is not registered anywhere; yours will be.
    `plan_for(pp)`, every payload size in the plan must equal the wire payload, and the arrangement must cover `N`
    cells. Public and server-side
    material is a pure function of `(config, db, ctx.seed())`; client secrets come only from `rng`.
-   Validate every size from a `Public` against `Limits` before allocating (`Limits` counts `u32` words: a count of
-   `u16` cells over-counts by up to 2x, which is conservative).
+   Validate every size from a `Public` against `Limits` before allocating (`Limits` counts `u32` words: use
+   `Limits::check_u16` for a count of `u16` elements, which converts it (two per word), and sum the buffers that are
+   live together before one check).
 3. **Add capabilities only if true.** `AdditivePir` (`Partial`, `answer_partial`, `finalize`,
    `aggregate`, `recover_sum`, `alignment(pp)`, `log2_correctness_sum`; the sum happens before the
    final switch) and/or `LinearAnswerPir` (`plan_matrix`, `setup_matrix`, `query_vector`,

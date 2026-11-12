@@ -1,4 +1,4 @@
-//! Every PIR macro runs on `MockPir`; every adapter macro runs on its toy (design `08` section 3).
+//! Every PIR macro runs on `MockPir`; every adapter macro runs on its toy.
 use keyword_pir_testkit::rlwe::ToyRlwe;
 use keyword_pir_testkit::toys::*;
 use keyword_pir_testkit::*;
@@ -8,7 +8,7 @@ index_pir_conformance!(mock16_lanes4, MockPir::new(16).with_lanes(4));
 index_pir_conformance!(mock9_stateful, MockPir::new(9).stateful(40), stateful = 40);
 // A failure model is present so that `log2_correctness` is not zero, but `roundtrip` and the other exact laws
 // need a PIR that essentially never fails: at 0.01 per recovered cell about 150 queries fail at least once with
-// probability 0.78, and the suite passed only because the old random stream happened to miss (review #203).
+// probability 0.78, and the suite passed only because the old random stream happened to miss.
 index_pir_conformance!(
     mock8_lwe_like,
     MockPir::new(8)
@@ -29,7 +29,7 @@ linear_answer_conformance!(mock8_lin, MockPir::new(8));
 linear_answer_conformance!(mock11_lanes3_lin, MockPir::new(11).with_lanes(3));
 
 // `exact_xi`: the toy filters accept an absent key with probability exactly 2^-f, so the two-sided law
-// (rate within [xi/4, xi]) also runs and an over-pessimistic claim is caught (review #196).
+// (rate within [xi/4, xi]) also runs and an over-pessimistic claim is caught.
 adapter_conformance!(
     bff3,
     ToyBff::new(3, 32),

@@ -1,6 +1,6 @@
 // PORTED-FROM: LanePIR crates/lanepir-lwe/src/size.rs @ 13b6a5a4cc3f17970893baf998638be9bd0509ad (Apache-2.0)
-// Changed: adds `HEADER_BYTES`, `SEED_BYTES`, `public_bytes` and `client_resident_bytes` (design
-// 04 10.1) and one test for them. The four original functions are unchanged.
+// Changed: adds `HEADER_BYTES`, `SEED_BYTES`, `public_bytes` and `client_resident_bytes` and one
+// test for them. The four original functions are unchanged.
 
 //! Analytic byte sizes of queries, answers, hints, and databases.
 //!
@@ -58,7 +58,7 @@ pub const HEADER_BYTES: u64 = 20;
 /// Bytes of the public-matrix seed carried by a public object.
 pub const SEED_BYTES: u64 = 32;
 
-/// Payload bytes of a public object: header, matrix seed and hint, `4nω + 52` (design 04 10.1).
+/// Payload bytes of a public object: header, matrix seed and hint, `4nω + 52`.
 pub fn public_bytes(lwe_dim: u32, shape: Shape) -> u64 {
     HEADER_BYTES + SEED_BYTES + hint_bytes(lwe_dim, shape)
 }

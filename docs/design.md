@@ -160,7 +160,7 @@ the CLI, `--dev`, a debug build, the `fast` profile, `MockPir`, or any override 
 | Def. 5 / 6, mergeable, homomorphic fit | `core::{Mergeable, AdditivePir}` |
 | Thm 3, Prop. 2 (Frodo fit), Sigma_hom | `compose::HomomorphicReduction` (`reduction/hom.rs`), `lwe::LwePir` as `AdditivePir` (`crates/pir/lwe/src/lwe.rs`) |
 | Def. 7 / Prop. 3, linear-answer PIR | `core::LinearAnswerPir`, `lwe::LwePir` as `LinearAnswerPir` |
-| Prop. 4, one query reads a rectangle | no code: it is a statement about every `DB`, with no claim test (`docs/math.md`) |
+| Prop. 4, one query reads a rectangle | no code: it is a statement about every `DB`; checked by brute force on tiny shapes in `crates/core/core/tests/prop_rect.rs` (`docs/math/prop-rect.md`) |
 | Def. 8, linear adapter | `core::LinearAdapter` |
 | Fig. 6, Lemma 1 (lift), Prop. 5, any-lane Ribbon | `ribbon::RibbonLanes` (`crates/adapters/ribbon/src/lanes.rs`), `core::lane` (`crates/core/core/src/lane/`), `compose::LanePlacement` (`laneplace.rs`) |
 | Fig. 5 / Thm 4 / Cor. 2, Sigma_lane, LanePIR | `compose::LinearReduction` (`reduction/linear.rs`), recipes `lanepir-s` and `lanepir-f` |
@@ -168,3 +168,12 @@ the CLI, `--dev`, a debug build, the `fast` profile, `MockPir`, or any override 
 | Tables I to V, Fig. 7 (expansion), setup times | `recipes/*.toml` and the report of `keyword-pir-bench` (`crates/bench/bench/src/report/`) |
 
 Each claim also has a page `docs/math/<label-slug>.md` and claim-named tests (`docs/math.md`, `docs/testing.md`).
+
+## References to the design phase
+
+The design was written in a separate working folder before this repository existed, and a few comments and pages still
+use its vocabulary: decision ids (`D12`), the paper-note ids `N1` to `N12`, law ids such as `N4`, `A1` to `A9` and `KW1`
+to `KW8` (each is defined where the testkit states its laws, `crates/dev/testkit/README.md`), and the prototype labels
+"pitfall P3" and `S1`/`S2`. Those documents are not part of this repository: the decision log (`docs/decisions.md`)
+and this document bind, and where a comment names a paper note it also says what the note is about (for example the
+sub-Gaussian form that the paper does not prove, `docs/parameters.md`).

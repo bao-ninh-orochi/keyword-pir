@@ -1,4 +1,4 @@
-//! The compatibility matrix of the catalogue (`07` section 1.4): the adapter expressions that name its rows, and
+//! The compatibility matrix of the catalogue: the adapter expressions that name its rows, and
 //! the evaluation of one cell. Evaluation never builds a scheme.
 //!
 //! A row is written as source text with defaults and `auto` left open. `auto` means something else for each PIR

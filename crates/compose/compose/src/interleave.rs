@@ -1,4 +1,4 @@
-//! `Interleave<A: Windowed>` (paper Fig. 4, Proposition 1): turns a windowed adapter into a `d`-partite one
+//! `Interleave<A: Windowed>` (paper Proposition 1; the compiler is Fig. 9, Appendix D): turns a windowed adapter into a `d`-partite one
 //! without changing the expansion or the error terms.
 //!
 //! Segment `b` of the array goes to part `b mod d` at segment `b / d`; a window of `d` consecutive segments

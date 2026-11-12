@@ -1,6 +1,6 @@
 # keyword-pir-testkit
 
-`MockPir`, toy adapters, the conformance macros, the statistics and the negative controls (design `08`).
+`MockPir`, toy adapters, the conformance macros, the statistics and the negative controls.
 A dev-dependency of every plugin crate; it depends on `keyword-pir-core` and `keyword-pir-hash` only, so the
 compilers and reductions of `keyword-pir-compose` are tested from compose's own `tests/`.
 
@@ -41,7 +41,7 @@ helpers (a two-sided test counts twice) and fails above 1000.
 ## Macros and their laws
 
 Comments cite prefixed ids (D84 (4)): `PIR-I*`, `ADD-A*`, `LIN-N*`, `ADP-A*`, and the unprefixed capability
-ids of 05 section 1.8.
+ids of the adapter-family laws (`P1, W1, W2, U1, K1, S1, S2, M1, L1-L3, T1-T4`).
 
 | Macro | Properties (law) |
 |---|---|
@@ -80,6 +80,6 @@ it. Every property has a control, including `index_pir::state_single_use` (`Flaw
 packing mock), `additive::sizes_match` (`Flaw::AggregateLenLiar`), the linear-adapter `config_mismatch` and the
 keyword `client_from_bytes` (both in compose's controls). The halves of `wire_laws` have one `Wire` type each.
 Still without a control: the Public round-trip half of the linear-adapter `deterministic`.
-`adapter::access_count_constant` of design 08 is not implemented (a plain `&[u16]` cannot count reads; sketch in
+`adapter::access_count_constant` is not implemented (a plain `&[u16]` cannot count reads; sketch in
 `checks/adapter.rs`, review #208). The compose controls (compiler mutants, reduction mutants, `KwMutant`) are in
 `crates/compose/compose/tests/negative_controls.rs`.

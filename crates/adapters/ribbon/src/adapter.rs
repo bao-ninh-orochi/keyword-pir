@@ -1,4 +1,4 @@
-//! The plain Ribbon adapter `Ribbon<W>` (`05` section 3.2, D26): one array of `rho` cells, `beta`
+//! The plain Ribbon adapter `Ribbon<W>` (D26): one array of `rho` cells, `beta`
 //! probes at the band rows, decoded by a sum with the band's coefficients.
 //!
 //! Capabilities: `Adapter + Windowed + UnitWindowed + SumDecode`. It is **not** `Mergeable`: its

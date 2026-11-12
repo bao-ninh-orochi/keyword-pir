@@ -290,6 +290,7 @@ fn cost_json(c: &CostReport) -> Value {
         "m": c.m, "value_bytes": c.value_bytes, "kappa": c.kappa, "w": c.w, "instances": c.instances,
         "queries": c.queries, "answers": c.answers, "n_cells": c.n_cells, "expansion": c.expansion,
         "rho": c.rho, "lanes": c.lanes, "answer_cells": c.answer_cells, "work_multiple": c.work_multiple,
+        "work_elements": c.work_elements(),
         "server_extra_ops": c.server_extra_ops, "padding_cells": c.padding_cells,
         "query_bytes": c.query_bytes, "answer_bytes": c.answer_bytes, "hint_bytes": c.hint_bytes,
         "pir_public_bytes": c.pir_public_bytes, "client_key_bytes": c.client_key_bytes,
@@ -346,6 +347,15 @@ fn estimate_table(t: &Target, p: &KeywordPlan) -> String {
             group(c.padding_cells)
         ),
     );
+    if let Some(work) = c.work_elements() {
+        row(
+            "work (M elements)",
+            format!(
+                "{:.1}    elements of Z_p that Answer multiplies per keyword query (the paper's work column)",
+                work / 1e6
+            ),
+        );
+    }
     row(
         "payload",
         format!(

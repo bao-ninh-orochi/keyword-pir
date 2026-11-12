@@ -14,6 +14,7 @@ in this index. The number is front matter only (D71); renumbering the paper chan
 | `thm:lane` | Theorem 4 | statistical | `crates/compose/compose/tests/thm_lane.rs` | [thm-lane](math/thm-lane.md) |
 | `cor:bff-merge` | Corollary 1 | statistical | `crates/adapters/bff/tests/cor_bff_merge.rs` | [cor-bff-merge](math/cor-bff-merge.md) |
 | `lem:lift` | Lemma 1 | exact | `crates/adapters/ribbon/tests/lem_lift.rs` | [lem-lift](math/lem-lift.md) |
+| `prop:rect` | Proposition 4 | exact | `crates/core/core/tests/prop_rect.rs` | [prop-rect](math/prop-rect.md) |
 | `prop:anylane` | Proposition 5 | statistical | `crates/adapters/ribbon/tests/prop_anylane.rs` | [prop-anylane](math/prop-anylane.md) |
 | `app:anylane` | Appendix C (any-lane) | statistical | `crates/adapters/ribbon/tests/app_anylane.rs` | [app-anylane](math/app-anylane.md) |
 | `fig:expansion` | Figure 7 (expansion) | statistical | `crates/adapters/ribbon/tests/fig_expansion.rs` | [fig-expansion](math/fig-expansion.md) |
@@ -30,10 +31,6 @@ in this index. The number is front matter only (D71); renumbering the paper chan
 - **`app:interleave` is an alias of `prop:interleave`.** Appendix D gives the interleaving compiler in full; it has no
   row, page or test of its own, as for `app:lanepir`, and the alias is recorded on the page
   [prop-interleave](math/prop-interleave.md).
-- **`prop:rect` (Proposition 4, "One query reads a rectangle") has no row.** The final paper states that the named
-  tests cover every theorem, lemma and corollary and Propositions 1 to 3 and 5, so this proposition is deliberately
-  untested, and `scripts/claims-exempt.txt` lists it. A row needs a page and a claim-named `prop_rect.rs`; an
-  exhaustive test on tiny shapes (`rho, L <= 3`, `p` in `{2, 4}`) is feasible and is open (issue #210).
 - **`scripts/check-claims.sh --paper FILE`** (the paper's `main.tex`, which is not in this repository) checks that every
   `\label{thm|prop|lem|cor|app:...}` is an index row or is listed with its reason in `scripts/claims-exempt.txt`, and
   that every index label exists in the paper; run it by hand after editing the paper's claims. The numbers in the

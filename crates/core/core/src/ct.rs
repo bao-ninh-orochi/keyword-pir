@@ -4,7 +4,7 @@
 
 //! `ct_eq_u64_mask`, a constant-time equality check, used by the client's
 //! branchless fingerprint comparison over the `L` lanes it recovers
-//! (Construction 2's "lane selection is branchless"): each lane's decoded
+//! (LanePIR's Construction 2, the any-lane Ribbon of paper Fig. 6: "lane selection is branchless"): each lane's decoded
 //! fingerprint is compared against `fp(k)` with this mask so that which
 //! lane matched (or that none did) never depends on a data-dependent
 //! branch.

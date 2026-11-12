@@ -5,7 +5,7 @@ rand_chacha's ChaCha20Rng::from_seed(seed) with next_u32() is the RFC 8439 ChaCh
 (key = seed, nonce = 0, block counter 0, little-endian words). H = A^T D mod 2^32.
 Usage: python3 -I golden_verify.py   (needs numpy only)
 
-Vendored from the research repository (`agents/kpir/prep/s1-golden-digest/verify.py`) and extended
+Vendored from the authors' research repository (not part of this one) and extended
 with the centered FrodoPIR set (this crate's default, D116). Prints the `D`, `A`, `H` digests pinned
 in `src/engine_tests/golden.rs`: the four LanePIR sets (`primary_set_*`, `tiny_set_*`) and the
 centered FrodoPIR primary set (`default_frodo_centering_keeps_the_query_and_the_row`). The query,

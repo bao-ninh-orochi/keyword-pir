@@ -1,4 +1,4 @@
-//! Compile-fail test CF11 `declare_overclaim` (design `08` section 7, trybuild =1.0.119, D41): a
+//! Compile-fail test CF11 `declare_overclaim` (trybuild =1.0.119, D41): a
 //! `declare_adapter!` that claims a capability its type lacks must not compile. The other compile-fail cases
 //! (CF1 to CF10, CF12, CF9b) live in `keyword-pir-compose`, which cannot reach `declare_adapter!`. The passing
 //! control in `compile_pass/` is the same declaration without `Mergeable`. The `.stderr` snapshot is tied to

@@ -1,4 +1,4 @@
-//! The recipe schema `keyword-pir/recipe/v1` (design `07` section 4.1; D36, D65, D69, D74).
+//! The recipe schema `keyword-pir/recipe/v1` (D36, D65, D69, D74).
 //!
 //! [`Recipe::parse`] reads a recipe file, [`Recipe::variants`] lists its variant ids
 //! (`<base>@<value_bytes>[,d<arity>]`), and [`Recipe::resolve`] turns one variant into

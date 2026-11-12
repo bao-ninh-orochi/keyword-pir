@@ -1,4 +1,4 @@
-//! The index PIR trait family (`04` section 7): [`IndexPir`], [`AdditivePir`], [`LinearAnswerPir`].
+//! The index PIR trait family: [`IndexPir`], [`AdditivePir`], [`LinearAnswerPir`].
 //!
 //! Every associated type is `'static + Send` (`+ Sync` where it is shared): without `'static`, boxing into
 //! `dyn Any` in the erased layer fails with E0310.
@@ -71,6 +71,11 @@ pub trait IndexPir {
     }
 
     /// `Pi.Query`. `index` is a `u64` so counts above 2^32 do not break signatures.
+    ///
+    /// **Query randomness.** `rng` supplies the client's secret and errors: it must be a cryptographic generator
+    /// seeded from the operating system, fresh for every client. A generator that the server can recompute (a
+    /// constant seed, the recipe's seed) lets it read the queried index off the query. [`Seed`](crate::Seed) is for
+    /// the reproducible public setup only (`SECURITY.md`).
     fn query<R: CryptoRng + ?Sized>(
         &self,
         pp: &Self::Public,
@@ -260,7 +265,8 @@ pub trait LinearAnswerPir: IndexPir {
         rng: &mut R,
     ) -> Result<PirSetup<Self>>;
 
-    /// Query for the vector `x` (validated against `rho` and `p`).
+    /// Query for the vector `x` (validated against `rho` and `p`). `rng` must be fresh and secret, as for
+    /// [`IndexPir::query`] (**Query randomness**).
     fn query_vector<R: CryptoRng + ?Sized>(
         &self,
         pp: &Self::Public,

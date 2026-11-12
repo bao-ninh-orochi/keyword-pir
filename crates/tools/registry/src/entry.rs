@@ -1,4 +1,4 @@
-//! Entry types of the registry (`07` section 1.2, 1.3): metadata, PIR, adapter, compiler and construction
+//! Entry types of the registry (1.3): metadata, PIR, adapter, compiler and construction
 //! entries, the compiler signature with its functor rule, and the facts the matrix evaluator reads.
 use crate::params::{ParamMap, ParamSpec};
 use keyword_pir_core::{Caps, ConstructionKind, DbShape, Plan, Result};
@@ -377,7 +377,7 @@ pub fn standard_constructions() -> [ConstructionEntry; 4] {
             pir_requires: Caps::ADDITIVE,
             adapter_requires: probe(AdapterCaps::PARTITE.union(AdapterCaps::MERGEABLE)),
             theorem: "Thm 3",
-            figure: "Fig. 5",
+            figure: "Fig. 3 (shaded lines)",
         },
         ConstructionEntry {
             meta: construction_meta(
@@ -392,7 +392,7 @@ pub fn standard_constructions() -> [ConstructionEntry; 4] {
                 caps: AdapterCaps::NONE,
             },
             theorem: "Thm 4",
-            figure: "Fig. 7",
+            figure: "Fig. 5",
         },
     ]
 }

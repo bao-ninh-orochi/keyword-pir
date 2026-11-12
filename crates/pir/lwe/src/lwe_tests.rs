@@ -1,8 +1,7 @@
 //! Unit tests of `LwePir` through the public trait surface: round trips on every shape policy and
 //! both flavors, the linear-answer queries, the additive merge, payload sizes against the plan,
-//! wire round trips and hardening, and the analytic bound tables of design 04 section 10.4.
+//! wire round trips and hardening, and the analytic bound tables.
 //!
-//! (The conformance suites of the testkit are added in phase 2.)
 
 use keyword_pir_core::{
     AdditivePir, Alignment, AlignmentHint, BuildCtx, CellArray, CellMatrix, DbShape, Error,
@@ -878,7 +877,7 @@ fn shape_policy_resolve() {
     assert!(r(ShapePolicy::Lanes(0), 10, 3).is_err());
     assert!(r(ShapePolicy::OnePerRow, 0, 3).is_err());
     assert!(r(ShapePolicy::OnePerRow, 10, 0).is_err());
-    // Design 04 10.1: N = 1.01e6, l = 1024 B (w = 918): L = 33, rho = 30 607, omega = 30 294.
+    // N = 1.01e6, l = 1024 B (w = 918): L = 33, rho = 30 607, omega = 30 294.
     assert_eq!(
         r(ShapePolicy::Square, 1_010_000, 918).unwrap(),
         (30_607, 33)
@@ -1122,7 +1121,7 @@ fn fast_profile_is_bit_equal_to_reference() {
     );
 }
 
-// ---- the analytic bound tables of design 04 section 10.4 (no allocation) ----
+// ---- the analytic bound tables (no allocation) ----
 
 fn paper_delta(pir: &impl IndexPir, cells: u64, w: u32, kappa: u32) -> (f64, f64) {
     let plan = pir

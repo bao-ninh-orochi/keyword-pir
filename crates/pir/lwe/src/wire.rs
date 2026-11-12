@@ -1,4 +1,4 @@
-//! `Wire` forms of the LWE objects (design 04 sections 2 and 10.1, D51).
+//! `Wire` forms of the LWE objects (D51).
 //!
 //! - [`LweQuery`] and [`LweAnswer`] are one leaf vector: a `u32` count, then the elements
 //!   (`payload_len = 4·len`, `encoded_len = 4 + payload_len`).

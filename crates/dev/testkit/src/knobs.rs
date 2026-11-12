@@ -1,4 +1,4 @@
-//! Profiles, sizes, seeds and failures shared by every check (design `08` section 1).
+//! Profiles, sizes, seeds and failures shared by every check.
 //!
 //! Randomness is a `ChaCha20Rng` seeded from SHAKE128 of `(suite, property, case, tier)` and the optional
 //! `KWPIR_TESTKIT_SEED` override, so a failure prints everything needed to reproduce it. A check derives
@@ -93,7 +93,7 @@ pub fn parse_seed_override(s: &str) -> core::result::Result<[u8; 32], String> {
     Ok(b)
 }
 
-/// What a check found wrong. One kind per negative control (design `08` section 2).
+/// What a check found wrong. One kind per negative control.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 #[allow(missing_docs)] // names mirror the property that raises them

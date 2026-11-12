@@ -1,4 +1,4 @@
-//! `prop:anylane` (Proposition 4, any-lane Ribbon): on the real Ribbon (`RibbonLanes<u128>`),
+//! `prop:anylane` (Proposition 5, any-lane Ribbon): on the real Ribbon (`RibbonLanes<u128>`),
 //!
 //! 1. `Encode` never fails for `rho >= beta`: AnyLane opens a lane whenever the `eta` newest reject, and a
 //!    fresh lane accepts every band (`c_0 = 1`). Checked here through `LanePlacement::encode` on many
@@ -111,7 +111,7 @@ fn failure_and_false_positive_rates_respect_the_bounds() {
 #[test]
 fn placement_is_independent_of_the_fingerprint() {
     // The same seed with another fingerprint width: every lane assignment and every query vector is identical,
-    // because placement sees band items only (proof of Prop. 4, claim 1).
+    // because placement sees band items only (proof of Prop. 5, claim 1).
     let kv = SyntheticKv::new(900, 16, "prop-anylane-indep");
     let enc = |f: u32| {
         let a = any(4, 0, 256, f);

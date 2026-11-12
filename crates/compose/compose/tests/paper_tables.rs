@@ -198,6 +198,12 @@ fn assert_row(name: &str, r: &CostReport, cell_elems: u64, p: &Printed) {
         p.work_m,
         "{name}: work (M)"
     );
+    // the same column from the report itself, by the definition of the bench report (`answer_runs * rho * omega`)
+    assert_eq!(
+        round(r.work_elements().expect("a report with queries") / 1e6, 1),
+        p.work_m,
+        "{name}: work_elements (M)"
+    );
     let t = r.table2_row();
     assert_eq!(
         round(t.query_kb, p.query_kb.1),

@@ -1,4 +1,4 @@
-//! The composition grid of Theorems 1-4 (design 06 section 5), including the Q-budget clauses (D71): for each
+//! The composition grid of Theorems 1-4, including the Q-budget clauses (D71): for each
 //! construction, `d`, `delta_Pi` and adapter error pair, `compose_bounds` equals an independent f64 derivation.
 mod support;
 use keyword_pir_compose::*;
@@ -76,7 +76,7 @@ fn inputs(kind: ConstructionKind, d: u32, dpi: f64, dr: f64, xi: f64) -> Compone
             bounds: AdapterBounds {
                 log2_delta: lp(dr),
                 log2_xi: lp(xi),
-                basis: Basis::Proven("Prop. 4"),
+                basis: Basis::Proven("Prop. 5"),
             },
             seed_bytes: 64,
             map_bytes: 0,

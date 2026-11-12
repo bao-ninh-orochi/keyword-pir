@@ -370,6 +370,14 @@ fn estimate_plans_without_a_setup() {
     assert_eq!(v["plan_only"], true);
     assert_eq!(v["cost"]["m"], 1_000_000);
     assert_eq!(v["cost"]["w"], 235);
+    // the paper's "work (M)" column: the elements Answer multiplies, as the report derives them (rho x omega =
+    // 15 305 x 15 510 from the plan's model of the fit; the built run of the paper has 236.9 M, Table II)
+    assert!(
+        s.contains("work (M elements)") && s.contains("237.4"),
+        "{s}"
+    );
+    let work = v["cost"]["work_elements"].as_f64().unwrap();
+    assert_eq!(work, 15_305.0 * 15_510.0);
     assert_eq!(v["bounds"]["theorem"], "Theorem 4 (Sigma_lane)");
     let small = json(&[
         "estimate",

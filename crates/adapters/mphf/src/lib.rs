@@ -1,6 +1,6 @@
 //! # keyword-pir-mphf
 //!
-//! [`Mphf`], the minimal-perfect-hash adapter of Liang et al.'s layout (design `05` sections 3.7 and 6).
+//! [`Mphf`], the minimal-perfect-hash adapter of Liang et al.'s layout.
 //!
 //! A key `k` has a 64-bit digest `D(k)`. A minimal perfect hash function (MPHF) over the digests of the `m` stored
 //! keys gives each key a distinct position in `[m]`; the cell at that position is the payload `fp(k) || v`. There
@@ -71,7 +71,7 @@ use hasher::DigestBuild;
 
 /// Total build attempts, one per derived seed, before [`Error::Build`]; fixed, not configurable (digest collisions have probability about `m^2 / 2^65` per attempt).
 pub const MAX_ATTEMPTS: u32 = 16;
-/// Modelled size of a PHast function, bits per key (measured 2.117 at `m = 10^6`, design `05` section 6).
+/// Modelled size of a PHast function, bits per key (measured 2.117 at `m = 10^6`).
 pub const PHAST_BITS_PER_KEY: f64 = 2.12;
 /// Modelled size of an FMPHGO function, bits per key (measured 2.160).
 pub const FMPH_BITS_PER_KEY: f64 = 2.16;

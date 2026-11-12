@@ -94,9 +94,9 @@ D82 (7)) and `None` otherwise. What the repository and the final paper state abo
 | error | ternary | discrete Gaussian, sigma = 6.4 |
 | claim | 128 bits of core-SVP hardness | 128 bits of core-SVP hardness |
 
-The paper (Section VII-A, "Parameters") takes `n = 1275` and `n = 1566` from RisePIR "for 128 bits of
-core-SVP hardness" and cites the lattice estimator; the secret and error laws are in its appendix
-"Settings". **Not recorded in this repository:** the estimator invocation and its output, namely the
+The paper (Section VIII-A, paragraph "Parameters") takes `n = 1275` and `n = 1566` from RisePIR "for 128 bits of
+core-SVP hardness" and cites the lattice estimator; the secret and error laws are in the paragraph "Settings" of its
+Appendix F. **Not recorded in this repository:** the estimator invocation and its output, namely the
 number of samples `m` the estimate assumes (the query uses `m = rho` samples), the cost model, the
 estimator version and the reported bit-security per row. The LanePIR page that the claim string cites
 also states only the 128-bit figure. The author must supply the script and output before the claim is

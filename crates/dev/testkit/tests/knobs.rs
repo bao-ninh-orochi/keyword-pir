@@ -1,4 +1,4 @@
-//! Seeds, profiles and replay (review #203): a failure's printed seed and case reproduce that case, and a
+//! Seeds, profiles and replay: a failure's printed seed and case reproduce that case, and a
 //! malformed override is an error, not an ignored setting.
 use keyword_pir_testkit::checks::index_pir;
 use keyword_pir_testkit::knobs::parse_seed_override;

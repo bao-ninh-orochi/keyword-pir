@@ -1,5 +1,4 @@
-//! `LwePir<S>`: FrodoPIR and SimplePIR as one engine behind the three PIR traits (design 04
-//! section 10, D20, D82).
+//! `LwePir<S>`: FrodoPIR and SimplePIR as one engine behind the three PIR traits (D20, D82).
 //!
 //! The flavor `S` picks the secret and error laws, the default LWE dimension and the default
 //! centering; the [`ShapePolicy`] picks the arrangement of `N` cells into `rho x (L·w)`. Flavor
@@ -13,7 +12,7 @@
 //! back to the caller (the caller asked for them) and everything public (the matrix seed a state
 //! carries to bind it to its instance). No `Debug` prints a secret or the queried lane.
 //!
-//! Setup follows design 04 section 10.4 (limits first, then `lift`, `expand`, `hint`); the
+//! Setup runs in this order: limits first, then `lift`, `expand`, `hint`; the
 //! reference path is single-threaded and the parallel twins (used when `BuildCtx::threads() > 1`)
 //! are bit-identical.
 
@@ -36,7 +35,7 @@ use crate::params::{Centering, LweParams, Shape};
 use crate::scheme::{ErrorDist, Frodo, LweScheme, Simple};
 use crate::size;
 
-/// How `N` cells are arranged into `rho` rows and `L` lanes of width `w` (design 04 10.1).
+/// How `N` cells are arranged into `rho` rows and `L` lanes of width `w`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ShapePolicy {
@@ -101,7 +100,11 @@ impl ShapePolicy {
     }
 }
 
-/// Which Answer kernel runs (design 04 10.3). The match sits outside the kernel, once per
+/// The label of the derived seed of the public matrix `A` (`ctx.seed().derive(MATRIX_SEED_LABEL)`). The derived seed is
+/// pinned by `crates/core/core/tests/seed_kat.rs` and by every setup known answer: the value never changes.
+const MATRIX_SEED_LABEL: &str = "lwe/matrix";
+
+/// Which Answer kernel runs. The match sits outside the kernel, once per
 /// `answer`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -430,7 +433,7 @@ impl<S: LweScheme> LwePir<S> {
         to_u16(part)
     }
 
-    /// The limit checks of design 04 10.4 step 2, before anything is allocated.
+    /// The limit checks of Setup (step 2), before anything is allocated.
     fn check_buffers(&self, limits: &Limits, rows: u32, lanes: u32, width: u32) -> Result<()> {
         let lwe = self.lwe_params()?;
         let omega = lanes
@@ -453,7 +456,7 @@ impl<S: LweScheme> LwePir<S> {
         let flavor = flavor_id::<S>()?;
         let kappa = u8::try_from(lwe.plaintext_bits()).map_err(|_| Error::invariant("kappa"))?;
         // Derive BEFORE the closures: `phase` holds `&mut ctx` (E0502).
-        let seed_bytes = *ctx.seed().derive("lwe/matrix").as_bytes();
+        let seed_bytes = *ctx.seed().derive(MATRIX_SEED_LABEL).as_bytes();
         let threads = ctx.threads().min(MAX_SETUP_THREADS);
 
         let database = ctx.phase("lift", || Database::lift(matrix, lwe, &limits))?;

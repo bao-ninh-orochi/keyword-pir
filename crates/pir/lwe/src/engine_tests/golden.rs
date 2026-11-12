@@ -1,4 +1,4 @@
-//! Golden digests of the engine against `lanepir-lwe` @ 13b6a5a (PR-10 acceptance, prep S1 section 7).
+//! Golden digests of the engine against `lanepir-lwe` @ 13b6a5a (PR-10 acceptance).
 //!
 //! The matrix seed is fed RAW to the engine entry points (`engine::setup`), bypassing
 //! `ctx.seed().derive("lwe/matrix")`: a SHAKE-derived seed gives a different `A` and `H` by design,

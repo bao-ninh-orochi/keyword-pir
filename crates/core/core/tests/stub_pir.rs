@@ -357,7 +357,7 @@ fn sigma_hom_shape_sum_of_three_instances_in_one_slot() {
     let mut ctx = BuildCtx::new(Seed::from_u64(9));
     let sizes = [10u64, 7, 13]; // unequal row counts are allowed
     // Parallel vectors, not a Vec<PirSetup<P>>: one setup cannot lend `&pp` and `&mut cpriv` of a Vec element
-    // while the other instances' `&pp` are also borrowed (design 04 section 7.2).
+    // while the other instances' `&pp` are also borrowed.
     let (mut publics, mut clients, mut servers, mut srcs) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for (j, n) in sizes.iter().enumerate() {
@@ -402,7 +402,7 @@ fn sigma_hom_shape_sum_of_three_instances_in_one_slot() {
     assert_eq!(ctx.take_phases().len(), 0);
 }
 
-/// The length contract of `aggregate` and `recover_sum` (trait docs, review #278): equal lengths, `slot < lanes`.
+/// The length contract of `aggregate` and `recover_sum` (trait docs): equal lengths, `slot < lanes`.
 #[test]
 fn additive_length_contract_is_checked() {
     let p = pir(4);

@@ -277,7 +277,7 @@ fn linear_adapter_controls() {
         linear_adapter::deterministic(&bff(3, Some(BffFlaw::LeakMasterSeed)), &k),
         FailureKind::PublicLeak,
     );
-    // A claimed delta above 2^-30 is tested over many setups (D84 (7), review #205).
+    // A claimed delta above 2^-30 is tested over many setups (D84 (7)).
     let lossy = |claim: f64| OneLane::new(Lossy::new(ToyBff::new(3, 32), 0.3).claiming(claim));
     linear_adapter::present_decode(&lossy(0.3), &k).unwrap();
     trips(
@@ -436,7 +436,7 @@ fn keyword_mutants_trip_their_checks() {
 
 #[test]
 fn a_pir_that_processes_fewer_cells_than_its_plan_claims_fails_costs() {
-    // The declared cells come from the plan, so only the cell probe can see this (review #202).
+    // The declared cells come from the plan, so only the cell probe can see this.
     use keyword_pir_testkit::mock::Flaw;
     use keyword_pir_testkit::wrappers::Counting;
     let k = knobs("ctl-cells");

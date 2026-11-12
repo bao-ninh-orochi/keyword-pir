@@ -1,4 +1,4 @@
-//! `Bounds`: Theorems 1-4 as a value (`06` section 5). `compose_bounds` itself lives in `keyword-pir-compose`; the
+//! `Bounds`: Theorems 1-4 as a value. `compose_bounds` itself lives in `keyword-pir-compose`; the
 //! plain data lives here so every `KeywordPir` can return it.
 use crate::error::{Error, Result};
 use crate::plan::{Basis, ConstructionKind};

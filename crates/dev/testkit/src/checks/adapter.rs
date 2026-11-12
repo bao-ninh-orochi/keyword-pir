@@ -1,4 +1,4 @@
-//! `adapter_conformance!`: the invariants A1-A9 of 05 section 1.8 (prefixed `ADP-`), 08 section 3.
+//! `adapter_conformance!`: the invariants A1-A9 (prefixed `ADP-`).
 use super::*;
 use crate::data::hex;
 use crate::kv::{DupKv, LongValueKv, SyntheticKv};
@@ -874,7 +874,7 @@ pub fn config_mismatch<A: Adapter>(a: &A, mismatch: Option<&A>, k: &Knobs) -> Ch
     PASS
 }
 
-// `access_count_constant` (design 08 section 3, item 9; review #208) is not implemented. It would check that
+// `access_count_constant` (item 9) is not implemented. It would check that
 // `decode` reads the same cells for present and absent keys, so that no early return leaks which key matched. A
 // plain `&[u16]` cannot count reads, and nothing observable in `decode`'s result tells whether a cell was
 // touched, so the check needs a seam in core and is DEFERRED. Sketch: give `Adapter::decode` a `Cells<'_>` view

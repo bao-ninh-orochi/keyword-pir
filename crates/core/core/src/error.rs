@@ -84,7 +84,8 @@ pub enum Error {
         /// The broken invariant.
         what: &'static str,
     },
-    /// Encoding or placement failed after `attempts` tries.
+    /// Encoding or placement failed after `attempts` tries. The shape is fixed (D54, D132): it carries no target or last
+    /// `rho` of a failed fit; those numbers are in the `Display` of the plugin's own fit error.
     Build {
         /// What could not be built.
         what: &'static str,
@@ -121,8 +122,8 @@ pub enum ErrorKind {
     Plugin,
 }
 
-/// The one text of the alignment error (design 06 section 4): shown by every layer, golden-tested in compose.
-pub const MISALIGNED_TEXT: &str = "Misaligned: the PIR returns several cells per answer record and Sigma_hom sums the d answers slot by slot, so the d probes of a key must share a slot. The adapter does not guarantee it (a key aligns with probability about L^-(d-1) for L cells per record). Use a one-record-per-answer PIR (frodo), or a slot-aligned adapter (hashedslots, deferred).";
+/// The one text of the alignment error: shown by every layer, golden-tested in compose.
+pub const MISALIGNED_TEXT: &str = "Misaligned: the PIR returns several cells per answer record and Sigma_hom sums the d answers slot by slot, so the d probes of a key must share a slot. The adapter does not guarantee it (a key aligns with probability about L^-(d-1) for L cells per answer). Use a one-record-per-answer PIR (frodo), or a slot-aligned adapter (hashedslots, deferred).";
 
 impl Error {
     /// The discriminant of this error.

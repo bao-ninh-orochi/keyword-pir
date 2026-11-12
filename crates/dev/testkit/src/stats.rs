@@ -1,4 +1,4 @@
-//! Hand-rolled Clopper-Pearson intervals and the two assertions built on them (design `08` section 4, D39).
+//! Hand-rolled Clopper-Pearson intervals and the two assertions built on them (D39).
 //!
 //! No dependency: `statrs` 0.19.1 needs Rust 1.89. The binomial probabilities use Loader's saddle-point
 //! algorithm (`stirlerr` and `bd0`), which keeps relative error near 1e-15 for `n` up to 2^23 where a
@@ -279,7 +279,7 @@ mod tests {
 
     #[test]
     fn spot_values() {
-        // (k=32, n=2^15): lo 3.6247e-4, hi 2.0682e-3 (prep S8 section 3.2).
+        // (k=32, n=2^15): lo 3.6247e-4, hi 2.0682e-3.
         let (lo, hi) = clopper_pearson(32, 1 << 15, ALPHA);
         assert!((lo / 3.6247e-4 - 1.0).abs() < 1e-3 && (hi / 2.0682e-3 - 1.0).abs() < 1e-3);
         assert!(claim_not_refuted("spot", 137, 20_000, 6.836e-3).is_ok());

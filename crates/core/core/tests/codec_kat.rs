@@ -2,7 +2,7 @@
 // Independent Python reference of the codec bit layout (pure integer arithmetic).
 // Regenerate (from the repo root): python3 -I crates/core/hash/tests/kat/reference.py
 
-//! Known-answer tests for `PayloadCodec` (04 section 6; D6, D56).
+//! Known-answer tests for `PayloadCodec` (D6, D56).
 //! Bit-stream rule: low `f` bits of the fingerprint LSB first, then every value
 //! byte LSB first, then zero padding up to `w * kappa` bits; cell `j` holds
 //! stream bits `[j * kappa, (j + 1) * kappa)`. API:
