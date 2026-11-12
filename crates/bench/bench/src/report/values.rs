@@ -3,28 +3,30 @@
 //! [`compute`] returns, for each ID it can compute, the printed text in plain
 //! digits (no LaTeX), formatted by [`super::print`] so that it is directly
 //! comparable with the *current* string of [`super::ids`]. An ID whose inputs were
-//! not run is simply absent. Nothing is invented: a ratio needs both of its rows.
+//! not run is simply absent. Nothing is invented: a ratio needs both of its rows,
+//! and a value the data does not carry (no `m`, no `params` row) is absent.
 
 use super::csv::{Rec, RecExt};
 use super::drift::DriftTable;
 use super::expansion::ExpSummary;
-use super::model::{T2Model, T3Model, t2_field, t3_field};
+use super::model::{
+    self, Model, PHASE_ROWS, SIZES, SetupModel, Vals, phase_field, t2_field, t3_field, t4_field,
+    t5_field,
+};
 use super::print;
 use super::select::{Cell, Selection};
 use std::collections::BTreeMap;
 
 /// Everything the values are computed from.
 pub struct Ctx<'a> {
-    /// Table II answer rows.
-    pub t2: &'a Selection,
-    /// Table III answer rows (native).
-    pub t3: &'a Selection,
-    /// Table II as printed.
-    pub m2: &'a T2Model,
-    /// Table III as printed (after the drift rule).
-    pub m3: &'a T3Model,
-    /// Setup rows.
+    /// The selected answer rows.
+    pub sel: &'a Selection,
+    /// Tables II to IV as printed.
+    pub m: &'a Model,
+    /// The selected setup rows.
     pub setup: &'a Selection,
+    /// Table V as printed.
+    pub sm: &'a SetupModel,
     /// Analytic rows.
     pub params: &'a Selection,
     /// The expansion study.
@@ -40,15 +42,12 @@ type Out = BTreeMap<String, String>;
 impl Ctx<'_> {
     /// A cell of the analytic rows, else of the answer rows.
     fn p(&self, variant: &str) -> Option<&Cell> {
-        self.params
-            .get(variant)
-            .or_else(|| self.t3.get(variant))
-            .or_else(|| self.t2.get(variant))
+        self.params.get(variant).or_else(|| self.sel.get(variant))
     }
 
-    /// A cell of either answer table (Table II first).
-    fn a(&self, variant: &str) -> Option<&Cell> {
-        self.t2.get(variant).or_else(|| self.t3.get(variant))
+    /// The complete values of a row at `SIZES[i]`.
+    fn v(&self, id: &str, i: usize) -> Option<&Vals> {
+        self.m.v(id, i)
     }
 }
 
@@ -65,15 +64,20 @@ fn ratio(a: Option<f64>, b: Option<f64>) -> Option<f64> {
     }
 }
 
-/// Integer percentages `1 - r` of several ratios, as `a` or `a–b`.
-fn percent_range(ratios: &[Option<f64>]) -> Option<String> {
-    let vals: Vec<f64> = ratios
-        .iter()
-        .map(|r| r.map(|r| (100.0 * (1.0 - r)).round()))
-        .collect::<Option<Vec<_>>>()?;
-    let lo = vals.iter().copied().fold(f64::INFINITY, f64::min);
-    let hi = vals.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    Some(print::range(&format!("{lo:.0}"), &format!("{hi:.0}")))
+/// `f(0)` and `f(1)` (the two value sizes), joined with `, `.
+fn both(f: impl Fn(usize) -> Option<String>) -> Option<String> {
+    Some(format!("{}, {}", f(0)?, f(1)?))
+}
+
+/// `x / y` of a value of two rows at one size.
+fn ratio_at(
+    c: &Ctx<'_>,
+    num: &str,
+    den: &str,
+    i: usize,
+    get: impl Fn(&Vals) -> f64,
+) -> Option<f64> {
+    ratio(c.v(num, i).map(&get), c.v(den, i).map(&get))
 }
 
 fn min_max(xs: &[f64]) -> Option<(f64, f64)> {
@@ -161,19 +165,21 @@ fn constants(c: &Ctx<'_>, out: &mut Out) {
         "S-N-TALL",
         lf256.and_then(|x| x.u("n")).map(|n| n.to_string()),
     );
-    if ls256.is_some() {
-        put(out, "S-Q", Some("2^32".into()));
-        put(out, "S-BYTES", Some("4".into()));
-    }
-    let kappa = ls256.and_then(|x| x.u("kappa"));
-    put(out, "S-P", kappa.map(|k| format!("2^{k}")));
-    let kappa_kpi = c.p("kpir-index-s@1024").and_then(|x| x.u("kappa"));
-    put(out, "S-P-KPI-1K", kappa_kpi.map(|k| format!("2^{k}")));
-    if let (Some(k), Some(k2)) = (kappa, kappa_kpi) {
+    // The distinct kappa of the selected rows, ascending.
+    let mut kappas: Vec<u64> = c.sel.cells.values().filter_map(|x| x.u("kappa")).collect();
+    kappas.sort_unstable();
+    kappas.dedup();
+    if !kappas.is_empty() {
         put(
             out,
             "S-KAPPA",
-            Some(format!("{k} ({k2} for KPIR-index at 1 kB)")),
+            Some(
+                kappas
+                    .iter()
+                    .map(u64::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            ),
         );
     }
     put(
@@ -191,15 +197,11 @@ fn constants(c: &Ctx<'_>, out: &mut Out) {
         "S-ETA",
         ls256.and_then(|x| x.u("eta")).map(|v| v.to_string()),
     );
-    if let (Some(f), Some(f2)) = (
-        ls256.and_then(|x| x.u("f")),
-        c.p("chalamet-f@256").and_then(|x| x.u("f")),
-    ) {
-        put(out, "S-F", Some(format!("{f} ({f2} Chalamet)")));
-    }
-    if let (Some(a), Some(b)) = (ls256.and_then(|x| x.u("l0")), lf256.and_then(|x| x.u("l0"))) {
-        put(out, "S-L0", Some(format!("{a} (S), {b} (F)")));
-    }
+    put(
+        out,
+        "S-F",
+        ls256.and_then(|x| x.u("f")).map(|v| v.to_string()),
+    );
     put(
         out,
         "S-W-256",
@@ -210,27 +212,15 @@ fn constants(c: &Ctx<'_>, out: &mut Out) {
         "S-W-1K",
         ls1k.and_then(|x| x.u("w")).map(|v| v.to_string()),
     );
-    put(
-        out,
-        "S-L-S256",
-        c.a("lanepir-s@256")
+    let lanes = |v: &str| {
+        c.sel
+            .get(v)
             .and_then(|x| x.u("lanes"))
-            .map(|v| v.to_string()),
-    );
-    put(
-        out,
-        "S-L-S1K",
-        c.a("lanepir-s@1024")
-            .and_then(|x| x.u("lanes"))
-            .map(|v| v.to_string()),
-    );
-    put(
-        out,
-        "S-L-F",
-        c.a("lanepir-f@256")
-            .and_then(|x| x.u("lanes"))
-            .map(|v| v.to_string()),
-    );
+            .map(|v| v.to_string())
+    };
+    put(out, "S-L-S256", lanes("lanepir-s@256"));
+    put(out, "S-L-S1K", lanes("lanepir-s@1024"));
+    put(out, "S-L-F", lanes("lanepir-f@256"));
     let lane_cells: Vec<&Cell> = [
         "lanepir-s@256",
         "lanepir-s@1024",
@@ -238,7 +228,7 @@ fn constants(c: &Ctx<'_>, out: &mut Out) {
         "lanepir-f@1024",
     ]
     .iter()
-    .filter_map(|v| c.params.get(v))
+    .filter_map(|v| c.p(v))
     .collect();
     let worst = |cols: &[&str]| -> Option<f64> {
         let xs: Vec<f64> = lane_cells
@@ -247,7 +237,7 @@ fn constants(c: &Ctx<'_>, out: &mut Out) {
             .collect();
         xs.iter().copied().reduce(f64::max)
     };
-    if let Some(w) = worst(&["log2_delta_col"]).or_else(|| worst(&["log2_delta_pi"])) {
+    if let Some(w) = worst(&["log2_delta_pi"]) {
         put(
             out,
             "S-DLIN",
@@ -258,187 +248,157 @@ fn constants(c: &Ctx<'_>, out: &mut Out) {
             }),
         );
     }
-    if let Some(w) = worst(&["log2_fp_present", "log2_fp_absent"]) {
-        put(
-            out,
-            "S-FPTERM",
-            Some(if w <= -57.0 {
-                "below 2^-57".to_string()
-            } else {
-                format!("NOT below 2^-57 (worst {w:.1})")
-            }),
-        );
-    }
-    if let Some(k) = c.t2.get("kpir-kvs-s@256,d3") {
-        if let (Some(e), Some(n)) = (k.f("expansion"), k.u("cells_total")) {
-            put(
-                out,
-                "S-E-BFF",
-                Some(format!("{}, N = {n}", print::expansion2(e))),
-            );
-        }
-    }
     put(
         out,
-        "S-RHO-S256",
-        c.a("lanepir-s@256")
-            .and_then(|x| x.u("rho"))
-            .map(|v| v.to_string()),
+        "S-FPTERM",
+        worst(&["log2_fp_present", "log2_fp_absent"]).map(|w| format!("{w:.1}")),
     );
     put(
         out,
-        "S-RHO-S1K",
-        c.a("lanepir-s@1024")
-            .and_then(|x| x.u("rho"))
-            .map(|v| v.to_string()),
+        "S-E-BFF",
+        c.sel
+            .get("kpir-kvs-s@256,d3")
+            .and_then(|k| k.f("expansion"))
+            .map(print::expansion),
     );
-    put(
-        out,
-        "S-RHO-F",
-        c.a("lanepir-f@256")
-            .and_then(|x| x.u("rho"))
-            .map(|v| v.to_string()),
-    );
+    let rho = |i: usize, id: &str| c.v(id, i).map(|v| v.rho.to_string());
+    put(out, "S-RHO-S256", rho(0, "LANE-S"));
+    put(out, "S-RHO-S1K", rho(1, "LANE-S"));
+    put(out, "S-RHO-F", rho(0, "LANE-F"));
     put(
         out,
         "S-PPR",
-        c.a("lanepir-s@256")
+        c.sel
+            .get("lanepir-s@256")
             .and_then(|x| x.u("public_bytes"))
             .map(|v| format!("{v} B")),
     );
     put(
         out,
         "S-NRUNS",
-        c.a("lanepir-s@256")
+        c.sel
+            .get("lanepir-s@256")
             .and_then(|x| x.u("sample_size"))
             .map(|v| v.to_string()),
     );
     put(
         out,
         "S-CHECK",
-        c.a("lanepir-s@256")
+        c.sel
+            .get("lanepir-s@256")
             .and_then(|x| x.u("selfcheck_absent"))
             .map(|v| v.to_string()),
     );
+    // Spread of the timed runs: the worst mean-to-median gap and the worst relative sd.
+    let rel = |num: &dyn Fn(&Cell) -> Option<f64>| -> Option<f64> {
+        c.sel.cells.values().filter_map(num).reduce(f64::max)
+    };
+    let gap = rel(&|x| {
+        let (m, med) = (x.f("answer_mean_ns")?, x.f("answer_median_ns")?);
+        ratio(Some((m - med).abs()), Some(med))
+    });
+    put(out, "S-MEDIAN", gap.map(|g| print::percent1(100.0 * g)));
+    let rsd = rel(&|x| ratio(x.f("answer_stddev_ns"), x.f("answer_mean_ns")));
+    put(out, "S-RSD", rsd.map(|g| print::percent1(100.0 * g)));
 }
 
 fn tables(c: &Ctx<'_>, out: &mut Out) {
-    for r in &c.m2.rows {
-        let Some(v) = &r.vals else { continue };
-        for f in ["WORK", "Q", "A", "CELLS", "QRY", "ANS", "HINT", "TIME"] {
-            put(out, &format!("{}-{f}", r.def.prefix), t2_field(v, f));
+    for r in &c.m.rows {
+        let id = r.def.id;
+        for f in ["Q", "A", "E", "WORK", "QRY", "ANS", "HINT", "T256", "T1K"] {
+            put(out, &format!("T2-{id}-{f}"), t2_field(r, f));
         }
-    }
-    let hom = c.m2.row("T2-F-HOM");
-    put(
-        out,
-        "T2-F-HOM-AGG",
-        hom.and_then(|h| h.agg_ns)
-            .map(|a| format!("{:.2} us", a / 1e3)),
-    );
-    put(
-        out,
-        "T2-F-HOM-VS-PART",
-        ratio(
-            hom.map(|h| h.time_ms),
-            c.m2.row("T2-F-PART").map(|p| p.time_ms),
-        )
-        .map(|r| format!("{r:.2}")),
-    );
-    for r in &c.m3.rows {
-        for f in ["QRY", "ANS", "HINT", "MAP", "E", "T256", "T1K"] {
-            put(out, &format!("{}-{f}", r.def.prefix), t3_field(r, f));
+        for f in ["QRY", "ANS", "HINT", "E", "WORK", "TIME"] {
+            put(out, &format!("T3-{id}-{f}"), t3_field(r, f));
         }
-    }
-    // The worst difference of a variant measured in both tables.
-    let mut worst: Option<f64> = None;
-    for (v, cell2) in &c.t2.cells {
-        let both = (
-            cell2.f("answer_mean_ns"),
-            c.t3.get(v).and_then(|x| x.f("answer_mean_ns")),
-        );
-        if let (Some(a), Some(b)) = both {
-            let d = ((a - b) / ((a + b) / 2.0)).abs();
-            worst = Some(worst.map_or(d, |w: f64| w.max(d)));
-        }
-    }
-    put(
-        out,
-        "T3-SESSION-VAR",
-        worst.map(|w| format!("{:.1} percent", 100.0 * w)),
-    );
-}
-
-fn time(c: &Ctx<'_>, v: &str) -> Option<f64> {
-    c.t2.get(v)
-        .and_then(|x| x.f("answer_mean_ns"))
-        .map(|x| x / 1e6)
-}
-
-fn bytes(c: &Ctx<'_>, v: &str, col: &str) -> Option<f64> {
-    c.t2.get(v).and_then(|x| x.f(col))
-}
-
-fn steps(c: &Ctx<'_>, out: &mut Out) {
-    // GEN-OVER-PART and WITHIN5 over the settings measured.
-    let mut ratios: Vec<(f64, f64)> = Vec::new();
-    for shape in ["s", "f"] {
-        for vb in [256, 1024] {
-            for d in [3_u32, 4] {
-                let kvs = time(c, &format!("kpir-kvs-{shape}@{vb},d{d}"));
-                let part = time(c, &format!("ibff-{shape}@{vb},d{d}"));
-                if let Some(r) = ratio(kvs, part) {
-                    ratios.push((r, f64::from(d)));
-                }
+        for (i, size) in ["256", "1K"].iter().enumerate() {
+            for f in ["KAPPA", "W", "N", "E", "DL", "RHO", "OMEGA", "DELTA"] {
+                put(out, &format!("T4-{id}-{size}-{f}"), t4_field(r, i, f));
             }
         }
     }
-    if !ratios.is_empty() {
-        let xs: Vec<f64> = ratios.iter().map(|(r, _)| *r).collect();
-        put(out, "GEN-OVER-PART", range_with(&xs, |x| format!("{x:.2}")));
-        let bad = ratios
-            .iter()
-            .filter(|(r, d)| (r / d - 1.0).abs() > 0.05)
-            .count();
-        put(
-            out,
-            "WITHIN5",
-            Some(if bad == 0 {
-                "yes".to_string()
-            } else {
-                format!("no ({bad} of {} settings)", ratios.len())
-            }),
-        );
+    for r in &c.sm.rows {
+        let id = r.def.id;
+        for (i, size) in ["256", "1K"].iter().enumerate() {
+            for f in ["TOTAL", "SD", "HINT"] {
+                put(out, &format!("T5-{id}-{size}-{f}"), t5_field(r, i, f));
+            }
+        }
     }
+    for (key, id, size) in PHASE_ROWS {
+        if let Some(s) = c.sm.s(id, size) {
+            for f in ["SEARCH", "PLACE", "SOLVE", "HINT", "OTHER"] {
+                put(out, &format!("PH-{key}-{f}"), phase_field(s, f));
+            }
+        }
+    }
+}
+
+fn steps(c: &Ctx<'_>, out: &mut Out) {
+    // The time that the BFF with d = 3 saves: kvs over part, per shape and size.
+    let gen_over_part = |shape: &str, i: usize| {
+        ratio_at(
+            c,
+            &format!("KVS-{shape}"),
+            &format!("PART-{shape}"),
+            i,
+            |v| v.time_ms,
+        )
+    };
+    let mut devs = Vec::new();
+    for key in ["S", "F"] {
+        let shape = key;
+        for (i, size) in ["256", "1K"].iter().enumerate() {
+            let r = gen_over_part(shape, i);
+            put(
+                out,
+                &format!("GEN-OVER-PART-{key}{size}"),
+                r.map(print::ratio2),
+            );
+            if let Some(r) = r {
+                devs.push((format!("{key}{size}"), 100.0 * (r / 3.0 - 1.0)));
+            }
+        }
+    }
+    // The paper: within 1.4 percent of d except FrodoPIR at 256 B.
+    let others: Vec<f64> = devs
+        .iter()
+        .filter(|(k, _)| k != "F256")
+        .map(|(_, d)| d.abs())
+        .collect();
+    put(
+        out,
+        "WITHIN-D",
+        others.iter().copied().reduce(f64::max).map(print::percent1),
+    );
+    put(
+        out,
+        "F256-ABOVE-D",
+        devs.iter()
+            .find(|(k, _)| k == "F256")
+            .map(|(_, d)| print::int(*d)),
+    );
     put(
         out,
         "QSHRINK-S",
-        ratio(
-            bytes(c, "kpir-kvs-s@256,d3", "query_bytes"),
-            bytes(c, "ibff-s@256,d3", "query_bytes"),
-        )
-        .map(print::ratio2),
+        ratio_at(c, "KVS-S", "PART-S", 0, |v| v.qry_kb).map(print::ratio2),
     );
     put(
         out,
         "QSHRINK-F",
-        ratio(
-            bytes(c, "kpir-kvs-f@256,d3", "query_bytes"),
-            bytes(c, "ibff-f@256,d3", "query_bytes"),
-        )
-        .map(print::ratio2),
+        ratio_at(c, "KVS-F", "PART-F", 0, |v| v.qry_kb).map(print::ratio2),
     );
-    put(
-        out,
-        "HINT-S",
-        c.m2.row("T2-S-PART").map(|v| print::size(v.hint_mb)),
-    );
-    put(
-        out,
-        "HINT-F",
-        c.m2.row("T2-F-PART").map(|v| print::size(v.hint_mb)),
-    );
-    if let (Some(h), Some(p)) = (c.m2.row("T2-F-HOM"), c.m2.row("T2-F-PART")) {
+    if let (Some(s), Some(f)) = (
+        ratio_at(c, "PART-S", "KVS-S", 0, |v| v.hint_mb),
+        ratio_at(c, "PART-F", "KVS-F", 0, |v| v.hint_mb),
+    ) {
+        put(
+            out,
+            "HINT-GROW",
+            Some(format!("{}, {}", print::ratio2(s), print::ratio2(f))),
+        );
+    }
+    if let (Some(h), Some(p)) = (c.v("HOM-F", 0), c.v("PART-F", 0)) {
         put(
             out,
             "HOM-ANS",
@@ -448,251 +408,189 @@ fn steps(c: &Ctx<'_>, out: &mut Out) {
                 print::size(p.ans_kb)
             )),
         );
-    }
-    if let (Some(ch), Some(p)) = (c.m2.row("T2-F-CHL"), c.m2.row("T2-F-PART")) {
-        let within = if (ch.time_ms / p.time_ms - 1.0).abs() <= 0.05 {
-            "within 5 percent"
-        } else {
-            "NOT within 5 percent"
-        };
         put(
             out,
-            "CHL-VS-PART",
-            Some(format!("{}, {within}", print::time_ms(ch.time_ms))),
+            "HOM-SLOWER",
+            Some(print::percent1(100.0 * (h.time_ms / p.time_ms - 1.0))),
         );
+        put(out, "HOM-AGG", h.agg_ns.map(|a| format!("{:.2}", a / 1e3)));
     }
     put(
         out,
-        "CHL-HINT",
-        c.m2.row("T2-F-CHL").map(|v| print::size(v.hint_mb)),
+        "LANE-S-WORK",
+        ratio_at(c, "KVS-S", "LANE-S", 0, |v| v.work_m).map(print::ratio2),
     );
-    let (gs, ls) = (c.m2.row("T2-S-GEN"), c.m2.row("T2-S-LANE"));
+    let comm = |v: &Vals| v.qry_kb + v.ans_kb;
+    put(
+        out,
+        "LANE-S-COMM",
+        ratio_at(c, "KVS-S", "LANE-S", 0, comm).map(print::ratio2),
+    );
     put(
         out,
         "LANE-S-TIME",
-        ratio(ls.map(|v| v.time_ms), gs.map(|v| v.time_ms)).map(print::percent_less),
-    );
-    if let (Some(g), Some(l)) = (gs, ls) {
-        put(
-            out,
-            "LANE-S-COMM",
-            Some(format!(
-                "{:.2}, {:.2}",
-                l.qry_kb / g.qry_kb,
-                l.ans_kb / g.ans_kb
-            )),
-        );
-    }
-    let (pf, lf, cf) = (
-        c.m2.row("T2-F-PART"),
-        c.m2.row("T2-F-LANE"),
-        c.m2.row("T2-F-CHL"),
+        both(|i| ratio_at(c, "LANE-S", "KVS-S", i, |v| v.time_ms).map(print::percent_less1)),
     );
     put(
         out,
         "LANE-F-QRY",
-        ratio(pf.map(|v| v.qry_kb), lf.map(|v| v.qry_kb)).map(print::multiplier),
+        ratio_at(c, "CHL-F", "LANE-F", 0, |v| v.qry_kb).map(print::ratio2),
     );
-    let lanes = c.a("lanepir-f@256").and_then(|x| x.u("lanes"));
-    let e_ratio = ratio(
-        c.t2.get("ibff-f@256,d3").and_then(|x| x.f("expansion")),
-        c.t2.get("lanepir-f@256").and_then(|x| x.f("expansion")),
-    );
-    if let (Some(l), Some(e)) = (lanes, e_ratio) {
-        put(out, "LANE-F-QRY-SPLIT", Some(format!("{l}, {e:.2}")));
+    if let (Some(l), Some(e)) = (
+        c.v("LANE-F", 0).and_then(|v| v.lanes),
+        ratio_at(c, "CHL-F", "LANE-F", 0, |v| v.e),
+    ) {
+        put(
+            out,
+            "LANE-F-QRY-SPLIT",
+            Some(format!("{l}, {}", print::ratio2(e))),
+        );
     }
-    if let (Some(l), Some(ch)) = (lf, cf) {
+    if let (Some(a), Some(h)) = (
+        ratio_at(c, "LANE-F", "CHL-F", 0, |v| v.ans_kb),
+        ratio_at(c, "LANE-F", "CHL-F", 0, |v| v.hint_mb),
+    ) {
         put(
             out,
             "LANE-F-ANS-HINT",
             Some(format!(
                 "{}, {}",
-                print::multiplier(l.ans_kb / ch.ans_kb),
-                print::multiplier(l.hint_mb / ch.hint_mb)
+                print::multiplier(a),
+                print::multiplier(h)
             )),
         );
     }
-    if let (Some(l), Some(p)) = (lf, pf) {
-        put(
-            out,
-            "LANE-F-FASTER",
-            Some(format!(
-                "{}, {}",
-                print::cells_m(l.cells_m),
-                print::cells_m(p.cells_m)
-            )),
-        );
-    }
-    put(
-        out,
-        "1K-LANE-S-TIME",
-        time(c, "lanepir-s@1024").map(print::time_ms),
-    );
-    put(
-        out,
-        "1K-KVS-S-TIME",
-        time(c, "kpir-kvs-s@1024,d3").map(print::time_ms),
-    );
-    put(
-        out,
-        "1K-PART-S-TIME",
-        time(c, "ibff-s@1024,d3").map(print::time_ms),
-    );
-    let comm = |v: &str| -> Option<f64> {
-        Some(bytes(c, v, "query_bytes")? + bytes(c, v, "answer_bytes")?)
-    };
-    put(
-        out,
-        "1K-COMM",
-        ratio(comm("kpir-kvs-s@1024,d3"), comm("lanepir-s@1024")).map(print::multiplier),
-    );
 }
 
 fn sota(c: &Ctx<'_>, out: &mut Out) {
-    let m3 = c.m3;
-    let t = |p: &str| m3.v(p).and_then(|v| v.time_ms);
-    let t1k = |p: &str| {
-        m3.row(p)
-            .filter(|r| r.source != super::model::RowSource::Missing)
-            .and_then(|r| r.t1k)
+    let e = |id: &str, i: usize| c.v(id, i).map(|v| print::expansion(v.e));
+    if let (Some(a), Some(b), Some(x), Some(y)) = (
+        e("INDEX-S", 0),
+        e("INDEX-S", 1),
+        e("LANE-S", 0),
+        e("LANE-S", 1),
+    ) {
+        let lane = if x == y { x } else { format!("{x}, {y}") };
+        put(out, "KPI-E", Some(format!("{a}, {b} against {lane}")));
+    }
+    let work = |v: &Vals| v.work_m;
+    let time = |v: &Vals| v.time_ms;
+    let hint = |v: &Vals| v.hint_mb;
+    let pair2 = |num: &str, den: &str, get: &dyn Fn(&Vals) -> f64, f: &dyn Fn(f64) -> String| {
+        both(|i| ratio_at(c, num, den, i, get).map(f))
     };
     put(
         out,
-        "S-TIME-256",
-        ratio(t("T3-LANE-S"), t("T3-KPI-S")).map(print::percent_less),
+        "KPI-WORK",
+        pair2("INDEX-S", "LANE-S", &work, &print::ratio2),
     );
     put(
         out,
-        "S-TIME-1K",
-        ratio(t1k("T3-LANE-S"), t1k("T3-KPI-S")).map(print::percent_less),
-    );
-    let hint = |v: &str| c.t3.get(v).and_then(|x| x.f("hint_bytes"));
-    put(
-        out,
-        "S-HINT-256",
-        ratio(hint("lanepir-s@256"), hint("kpir-index-s@256")).map(print::percent_less),
+        "KPI-TIME",
+        both(|i| ratio_at(c, "LANE-S", "INDEX-S", i, time).map(print::percent_less1)),
     );
     put(
         out,
-        "S-HINT-1K",
-        ratio(hint("lanepir-s@1024"), hint("kpir-index-s@1024")).map(print::percent_less),
+        "KPI-HINT",
+        both(|i| ratio_at(c, "LANE-S", "INDEX-S", i, hint).map(print::percent_less1)),
     );
-    let e = |v: &str| c.t3.get(v).and_then(|x| x.f("expansion"));
-    if let (Some(a), Some(b), Some(x), Some(y)) = (
-        e("kpir-index-s@256"),
-        e("kpir-index-s@1024"),
-        e("lanepir-s@256"),
-        e("lanepir-s@1024"),
-    ) {
-        put(
-            out,
-            "E-KPI",
-            Some(format!(
-                "{} / {} against {} / {}",
-                print::expansion(a),
-                print::expansion(b),
-                print::expansion(x),
-                print::expansion(y)
-            )),
-        );
-    }
-    if let (Some(a), Some(b)) = (
-        c.a("lanepir-s@1024").and_then(|x| x.u("w")),
-        c.p("kpir-index-s@1024").and_then(|x| x.u("w")),
-    ) {
-        put(out, "W-KPI", Some(format!("{a} against {b}")));
-    }
     put(
         out,
-        "MAP-KPI",
-        m3.v("T3-KPI-S").and_then(|v| v.map_kb).map(print::map_kb),
+        "HASH-WORK",
+        pair2("HASH-S", "LANE-S", &work, &print::ratio2),
     );
-    let comm = |p: &str| m3.v(p).and_then(|v| Some(v.qry_kb? + v.ans_kb?));
+    put(
+        out,
+        "HASH-TIME",
+        both(|i| ratio_at(c, "LANE-S", "HASH-S", i, time).map(print::percent_less1)),
+    );
+    let comm = |v: &Vals| v.qry_kb + v.ans_kb;
     put(
         out,
         "RISE-COMM",
-        ratio(comm("T3-LANE-S"), comm("T3-RISE-S")).map(|r| format!("{r:.2}")),
+        ratio_at(c, "RISE-S", "LANE-S", 0, comm).map(print::ratio2),
     );
     put(
         out,
         "RISE-HINT",
-        ratio(
-            m3.v("T3-LANE-S").and_then(|v| v.hint_mb),
-            m3.v("T3-RISE-S").and_then(|v| v.hint_mb),
-        )
-        .map(|r| format!("{r:.2}")),
+        ratio_at(c, "RISE-S", "LANE-S", 0, hint).map(print::ratio2),
+    );
+    put(
+        out,
+        "RISE-WORK",
+        ratio_at(c, "RISE-S", "LANE-S", 0, work).map(print::ratio2),
     );
     put(
         out,
         "RISE-TIME",
-        percent_range(&[
-            ratio(t("T3-LANE-S"), t("T3-RISE-S")),
-            ratio(t1k("T3-LANE-S"), t1k("T3-RISE-S")),
-        ]),
+        both(|i| ratio_at(c, "LANE-S", "RISE-S", i, time).map(print::percent_less1)),
     );
     put(
         out,
-        "F-CHAL-TIME",
-        percent_range(&[
-            ratio(t("T3-LANE-F"), t("T3-CHAL-F")),
-            ratio(t1k("T3-LANE-F"), t1k("T3-CHAL-F")),
-        ]),
+        "CHL-WORK",
+        pair2("LANE-F", "CHL-F", &work, &print::ratio2),
     );
-    let q = |p: &str| m3.v(p).and_then(|v| v.qry_kb);
     put(
         out,
-        "F-CHAL-QRY",
-        ratio(q("T3-CHAL-F"), q("T3-LANE-F")).map(print::multiplier),
+        "CHL-TIME",
+        both(|i| ratio_at(c, "LANE-F", "CHL-F", i, time).map(print::percent_less1)),
     );
-    let lanes = c.a("lanepir-f@256").and_then(|x| x.u("lanes"));
-    if let (Some(l), Some(a), Some(h)) = (
-        lanes,
-        ratio(
-            m3.v("T3-LANE-F").and_then(|v| v.ans_kb),
-            m3.v("T3-CHAL-F").and_then(|v| v.ans_kb),
-        ),
-        ratio(
-            m3.v("T3-LANE-F").and_then(|v| v.hint_mb),
-            m3.v("T3-CHAL-F").and_then(|v| v.hint_mb),
-        ),
-    ) {
+    put(
+        out,
+        "PART-TIME",
+        both(|i| ratio_at(c, "LANE-F", "PART-F", i, time).map(print::percent_less1)),
+    );
+    put(
+        out,
+        "RISEF-QRY",
+        ratio_at(c, "RISE-F", "LANE-F", 0, |v| v.qry_kb).map(print::ratio2),
+    );
+    put(
+        out,
+        "RISEF-WORK",
+        ratio_at(c, "RISE-F", "LANE-F", 0, work).map(print::ratio2),
+    );
+    put(
+        out,
+        "RISEF-TIME",
+        both(|i| ratio_at(c, "LANE-F", "RISE-F", i, time).map(print::percent_less1)),
+    );
+    put(
+        out,
+        "HASHF-HINT",
+        ratio_at(c, "HASH-F", "LANE-F", 0, hint).map(print::multiplier),
+    );
+    put(
+        out,
+        "HASHF-WORK",
+        pair2("HASH-F", "LANE-F", &work, &print::ratio2),
+    );
+    put(
+        out,
+        "HASHF-TIME",
+        both(|i| ratio_at(c, "LANE-F", "HASH-F", i, time).map(print::percent_less1)),
+    );
+    put(out, "MAP-KPI", model::map_kb(c.m).map(print::size));
+    if let (Some(a), Some(b)) = (c.v("LANE-S", 1), c.v("INDEX-S", 1)) {
+        put(out, "ROWS-S1K", Some(format!("{}, {}", a.rho, b.rho)));
+        #[allow(clippy::cast_precision_loss)]
         put(
             out,
-            "F-LANE-ANSHINT",
-            Some(format!(
-                "{}, {}, {l} lanes",
-                print::multiplier(a),
-                print::multiplier(h)
-            )),
+            "QRY-LONGER",
+            Some(print::percent1(100.0 * (a.rho as f64 / b.rho as f64 - 1.0))),
         );
     }
+    // The client multiplies s*A and s*H: n * (rho + omega) per query; the layout over LanePIR-F.
+    #[allow(clippy::cast_precision_loss)]
+    let n_rows = |id: &str| c.v(id, 0).map(|v| (v.rho + v.omega) as f64);
     put(
         out,
-        "F-RISE-QRY",
-        ratio(q("T3-RISE-F"), q("T3-LANE-F")).map(print::multiplier),
+        "CLIENT-RATIO",
+        ratio(n_rows("CHL-F"), n_rows("LANE-F")).map(print::multiplier),
     );
-    if let (Some(a), Some(h)) = (
-        ratio(
-            m3.v("T3-RISE-F").and_then(|v| v.ans_kb),
-            m3.v("T3-LANE-F").and_then(|v| v.ans_kb),
-        ),
-        ratio(
-            m3.v("T3-RISE-F").and_then(|v| v.hint_mb),
-            m3.v("T3-LANE-F").and_then(|v| v.hint_mb),
-        ),
-    ) {
-        put(
-            out,
-            "F-RISE-ANSHINT",
-            Some(format!(
-                "{}, {}",
-                print::multiplier(a),
-                print::multiplier(h)
-            )),
-        );
-    }
 }
 
+#[allow(clippy::too_many_lines)]
 fn expansion(c: &Ctx<'_>, out: &mut Out) {
     for r in &c.exp.rows {
         let tag = match r.variant.as_str() {
@@ -722,16 +620,10 @@ fn expansion(c: &Ctx<'_>, out: &mut Out) {
         "HASH-RANGE",
         range_with(&c.exp.means("hash-lane", 1), print::expansion2),
     );
-    put(
-        out,
-        "HASH-128",
-        c.exp
-            .get("hash-lane", 128)
-            .map(|r| print::expansion2(r.e_mean)),
-    );
-    if !c.exp.rows.is_empty() {
+    // The study records its own m; without it the analytic range is not computed.
+    if c.exp.m > 0 {
         #[allow(clippy::cast_precision_loss)]
-        let m = if c.exp.m > 0 { c.exp.m as f64 } else { 1e6 };
+        let m = c.exp.m as f64;
         let h = |l: f64| 1.0 + (2.0 * l * l.ln() / m).sqrt();
         put(
             out,
@@ -742,47 +634,14 @@ fn expansion(c: &Ctx<'_>, out: &mut Out) {
             )),
         );
     }
-    let bff: Vec<f64> =
-        c.t2.cells
-            .values()
-            .filter(|x| {
-                (x.recipe.starts_with("kpir-kvs-") || x.recipe.starts_with("ibff-"))
-                    && !x.recipe.starts_with("ibff-hom")
-            })
-            .filter_map(|x| x.f("expansion"))
-            .collect();
-    put(out, "BFF-E-RANGE", range_with(&bff, print::expansion));
     put(
         out,
         "BFF-E-LINE",
-        c.t2.get("kpir-kvs-s@256,d3")
+        c.sel
+            .get("kpir-kvs-s@256,d3")
             .and_then(|x| x.f("expansion"))
             .map(print::expansion2),
     );
-    put(
-        out,
-        "BFF-3E",
-        c.t2.get("kpir-kvs-s@256,d3")
-            .and_then(|x| x.f("expansion"))
-            .map(|e| format!("{:.1}", 3.0 * e)),
-    );
-    put(
-        out,
-        "RISE-E-APPROX",
-        c.t3.get("risepir-s@256")
-            .and_then(|x| x.f("expansion"))
-            .map(print::expansion2),
-    );
-    put(
-        out,
-        "ANYLANE-FULL",
-        c.exp.any_lane_fill_pct.map(|p| format!("{p:.1}")),
-    );
-    let pla: Vec<f64> = ["kpir-index-s@256", "kpir-index-s@1024"]
-        .iter()
-        .filter_map(|v| c.t3.get(v).and_then(|x| x.f("expansion")))
-        .collect();
-    put(out, "PLA-E-RANGE", range_with(&pla, print::expansion2));
 }
 
 fn appb(c: &Ctx<'_>, out: &mut Out) {
@@ -821,65 +680,88 @@ fn appb(c: &Ctx<'_>, out: &mut Out) {
 }
 
 fn setup(c: &Ctx<'_>, out: &mut Out) {
-    let mut totals = Vec::new();
-    let mut hint_share = Vec::new();
-    let mut solve_hint = Vec::new();
-    let mut place_share = Vec::new();
-    let mut det_all = true;
-    let mut det_n = 0;
-    for (shape, s) in [("S", "s"), ("F", "f")] {
-        for (label, vb) in [("256", 256), ("1K", 1024)] {
-            let Some(cell) = c.setup.get(&format!("lanepir-{s}@{vb}")) else {
-                continue;
-            };
-            for (name, col) in [
-                ("FIT", "fit_s"),
-                ("PLACE", "place_s"),
-                ("SOLVE", "solve_s"),
-                ("HINT", "hint_s"),
-                ("TOTAL", "total_s"),
-            ] {
-                put(
-                    out,
-                    &format!("SETUP-{shape}-{label}-{name}"),
-                    cell.f(col).map(print::setup_time),
-                );
-            }
-            if let Some(t) = cell.f("total_s") {
-                totals.push(t);
-                if let Some(h) = cell.f("hint_s") {
-                    hint_share.push(h / t);
-                }
-                if let (Some(f), Some(p)) = (cell.f("fit_s"), cell.f("place_s")) {
-                    place_share.push((f + p) / t);
-                }
-            }
-            if let (Some(sv), Some(h)) = (cell.f("solve_s"), cell.f("hint_s")) {
-                if h > 0.0 {
-                    solve_hint.push(sv / h);
-                }
-            }
-            det_n += 1;
-            let same = |col: &str| cell.recs.iter().all(|r| r.s(col) == cell.recs[0].s(col));
-            det_all &= same("db_digest") && same("hint_digest");
+    let s = |id: &str, i: usize| c.sm.s(id, i);
+    // The four LanePIR setups.
+    let mut lane: Vec<&model::SetupStats> = Vec::new();
+    for id in ["LANE-S", "LANE-F"] {
+        for i in 0..SIZES.len() {
+            lane.extend(s(id, i));
         }
     }
-    put(out, "SETUP-RANGE", range_with(&totals, print::int));
-    put(
-        out,
-        "SETUP-HINT-SHARE",
-        range_with(&hint_share, |x| format!("{x:.2}")),
-    );
+    let totals: Vec<f64> = lane.iter().map(|x| x.total).collect();
+    put(out, "SETUP-RANGE", range_with(&totals, print::setup_time));
+    let shares: Vec<f64> = lane.iter().map(|x| x.hint_share).collect();
+    put(out, "SETUP-HINT-SHARE", range_with(&shares, print::int));
+    let solve_hint: Vec<f64> = lane
+        .iter()
+        .filter_map(|x| ratio(Some(x.solve), Some(x.hint)))
+        .collect();
     put(
         out,
         "SETUP-SOLVE-OVER-HINT",
-        range_with(&solve_hint, |x| format!("{x:.2}")),
+        range_with(&solve_hint, print::ratio2),
     );
+    // Setup of LanePIR over another scheme, over both sizes.
+    let vs = |lane_id: &str, other: &str, decimals: usize| -> Option<String> {
+        let rs: Vec<f64> = (0..SIZES.len())
+            .filter_map(|i| ratio(s(lane_id, i).map(|x| x.total), s(other, i).map(|x| x.total)))
+            .collect();
+        if rs.len() == SIZES.len() {
+            range_with(&rs, |x| format!("{x:.decimals$}"))
+        } else {
+            None
+        }
+    };
+    put(out, "SETUP-VS-KPI", vs("LANE-S", "INDEX-S", 2));
+    put(out, "SETUP-VS-CHL", vs("LANE-F", "CHL-F", 1));
+    // The other adapters: encoding time and the smallest hint share.
+    let others: Vec<(&model::SetupRow, usize)> =
+        c.sm.rows
+            .iter()
+            .filter(|r| !r.def.recipe.starts_with("lanepir"))
+            .flat_map(|r| (0..SIZES.len()).map(move |i| (r, i)))
+            .collect();
+    let enc: Vec<f64> = others
+        .iter()
+        .filter_map(|(r, i)| {
+            c.setup
+                .get(&r.def.variant(SIZES[*i]))
+                .and_then(|x| x.f("encode_s"))
+        })
+        .collect();
     put(
         out,
-        "SETUP-PLACE-SHARE",
-        range_with(&place_share, |x| format!("{x:.2}")),
+        "SETUP-OTHER-ENC",
+        enc.iter().copied().reduce(f64::max).map(print::setup_time),
     );
+    let min_share = others
+        .iter()
+        .filter_map(|(r, i)| r.at[*i].ok().map(|x| x.hint_share))
+        .reduce(f64::min);
+    put(out, "SETUP-OTHER-HINT-MIN", min_share.map(print::percent1));
+    // The search for rho and the placement of LanePIR-F take the same time at both sizes.
+    let place: Vec<String> = (0..SIZES.len())
+        .filter_map(|i| s("LANE-F", i).map(|x| print::int(x.place)))
+        .collect();
+    if place.len() == SIZES.len() && place[0] == place[1] {
+        put(out, "SETUP-PLACE-F", Some(place[0].clone()));
+    }
+    let hint_vs = |a: &str, b: &str| -> Option<String> {
+        Some(format!(
+            "{}, {}",
+            print::setup_time(s(a, 0)?.hint),
+            print::setup_time(s(b, 0)?.hint)
+        ))
+    };
+    put(out, "SETUP-HINT-LANE-S", hint_vs("LANE-S", "INDEX-S"));
+    put(out, "SETUP-HINT-LANE-F", hint_vs("LANE-F", "CHL-F"));
+    let mut det_all = true;
+    let mut det_n = 0;
+    for cell in c.setup.cells.values() {
+        det_n += 1;
+        let same = |col: &str| cell.recs.iter().all(|r| r.s(col) == cell.recs[0].s(col));
+        det_all &= same("db_digest") && same("hint_digest");
+    }
     if det_n > 0 {
         put(
             out,

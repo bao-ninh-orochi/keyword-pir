@@ -5,6 +5,12 @@
 //! testable); the answer is `x . DB mod 2^kappa` over all `omega` columns. `Partial` and `Answer` are distinct
 //! types, so adding finalised answers does not compile (CF10).
 //!
+//! The answer is masked, as an LWE answer is: column `c` carries `x . DB + pad(salt, nonce, c)`, where `salt` is the
+//! public salt of the instance and `nonce` the client nonce of the query. `recover` removes the pad of its own
+//! state and instance, `recover_sum` the sum of the pads of its states and instances, so a state paired with the
+//! answer of another query or another instance, or `pps` and states in different orders, give garbage instead of
+//! the cell. This is the strict mode, on by default ([`MockPir::with_strict`] turns it off).
+//!
 //! Options: [`MockPir::with_lanes`] packs `L` cells per row (a SimplePIR-like `SameSlot` PIR), [`with_failure`]
 //! injects recovery errors with a known probability and reports the matching `Log2Prob`s, [`stateful`] adds a
 //! client query budget, and [`sizes`] pads the public parameters to the LWE hint size.
@@ -139,6 +145,7 @@ pub struct MockPir {
     stateful: Option<u64>,
     size: SizeModel,
     flaw: Option<Flaw>,
+    strict: bool,
     counter: Arc<AtomicU64>,
     cells_worked: Arc<AtomicU64>,
 }
@@ -168,6 +175,7 @@ impl MockPir {
             stateful: None,
             size: SizeModel::Compact,
             flaw: None,
+            strict: true,
             counter: Arc::new(AtomicU64::new(0)),
             cells_worked: Arc::new(AtomicU64::new(0)),
         }
@@ -197,6 +205,14 @@ impl MockPir {
         self
     }
 
+    /// Strict mode (default on): answers are masked by a pad of the instance and the query, so a state only
+    /// recovers the answer of its own query on its own instance (see the module docs). Off, the answer is the
+    /// plain product and any state recovers any answer of the same shape.
+    pub fn with_strict(mut self, on: bool) -> Self {
+        self.strict = on;
+        self
+    }
+
     /// Choose the size model.
     pub fn sizes(mut self, m: SizeModel) -> Self {
         self.size = m;
@@ -219,6 +235,21 @@ impl MockPir {
 
     fn has(&self, f: Flaw) -> bool {
         self.flaw == Some(f)
+    }
+
+    /// The pad of column `col` of the answer to the query with `nonce` on the instance with `salt` (zero unless
+    /// strict). A splitmix64 step: cheap, and every bit of the three inputs reaches the result.
+    fn pad(&self, salt: u64, nonce: &[u8; 8], col: usize) -> u32 {
+        if !self.strict {
+            return 0;
+        }
+        let mut z = salt
+            ^ u64::from_le_bytes(*nonce).rotate_left(17)
+            ^ (col as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        z = z.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        (z ^ (z >> 31)) as u32
     }
 
     fn lwe_n(&self) -> u32 {
@@ -428,6 +459,7 @@ impl MockPir {
                     *a = a.wrapping_add(c.wrapping_mul(u32::from(v)));
                 }
             }
+            self.mask_columns(pp, q, &mut acc);
             return Ok(MockPartial(acc));
         }
         if q.x.len() != s.rows as usize {
@@ -460,7 +492,14 @@ impl MockPir {
                 *a = a.wrapping_add(c.wrapping_mul(u32::from(v)));
             }
         }
+        self.mask_columns(pp, q, &mut acc);
         Ok(MockPartial(acc))
+    }
+
+    fn mask_columns(&self, pp: &MockPublic, q: &MockQuery, acc: &mut [u32]) {
+        for (c, a) in acc.iter_mut().enumerate() {
+            *a = a.wrapping_add(self.pad(pp.salt, &q.nonce, c));
+        }
     }
 
     fn reduce(&self, v: &[u32]) -> Vec<u32> {
@@ -767,7 +806,11 @@ impl IndexPir for MockPir {
             })?;
         let mut out: Vec<u16> = raw
             .iter()
-            .map(|&v| u16::try_from(v & u32::from(self.space.mask())).unwrap_or(0))
+            .enumerate()
+            .map(|(i, &v)| {
+                let v = v.wrapping_sub(self.pad(pp.salt, &state.nonce, lo + i));
+                u16::try_from(v & u32::from(self.space.mask())).unwrap_or(0)
+            })
             .collect();
         let off_by_one = self.has(Flaw::OffByOneLast) && state.index + 1 == s.cells();
         if off_by_one
@@ -904,9 +947,16 @@ impl AdditivePir for MockPir {
             });
         }
         let w = s.width as usize;
-        let mut out: Vec<u16> = answer.0[slot as usize * w..(slot as usize + 1) * w]
+        let lo = slot as usize * w;
+        let mut out: Vec<u16> = answer.0[lo..lo + w]
             .iter()
-            .map(|&v| u16::try_from(v & u32::from(self.space.mask())).unwrap_or(0))
+            .enumerate()
+            .map(|(i, &v)| {
+                let v = pps.iter().zip(&states).fold(v, |v, (pp, st)| {
+                    v.wrapping_sub(self.pad(pp.salt, &st.nonce, lo + i))
+                });
+                u16::try_from(v & u32::from(self.space.mask())).unwrap_or(0)
+            })
             .collect();
         let mut key: Vec<u8> = Vec::new();
         for (pp, st) in pps.iter().zip(&states) {
@@ -1088,7 +1138,11 @@ impl LinearAnswerPir for MockPir {
         let mut out: Vec<u16> = answer
             .0
             .iter()
-            .map(|&v| u16::try_from(v & u32::from(self.space.mask())).unwrap_or(0))
+            .enumerate()
+            .map(|(c, &v)| {
+                let v = v.wrapping_sub(self.pad(pp.salt, &state.nonce, c));
+                u16::try_from(v & u32::from(self.space.mask())).unwrap_or(0)
+            })
             .collect();
         let w = s.width as usize;
         let p = self.p_cell(s.rows);

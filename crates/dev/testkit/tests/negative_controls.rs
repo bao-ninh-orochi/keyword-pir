@@ -450,6 +450,21 @@ fn capability_controls() {
     passes(capability::mergeable(&ToyBff::new(3, 32), &k));
 }
 
+/// #301: a key whose own fingerprint is 0 legitimately matches a zeroed slot, so K1's zeroed-fingerprint half must
+/// leave it out. With raw 3-bit fingerprints (HashBins and Mphf style) about one key in eight is such a key.
+#[test]
+fn k1_zeroed_half_leaves_out_keys_with_a_zero_fingerprint() {
+    let k = knobs("ctl-k1-zero-fp");
+    let raw = ToyCuckoo::new(3, 3).with_flaw(CuckooFlaw::RawFingerprint);
+    passes(capability::pick_decode(&raw, Some(&raw), &k));
+    // The exemption is not a hole: a pick that ignores the fingerprint still trips on the other keys.
+    let ignoring = ToyCuckoo::new(3, 3).with_flaw(CuckooFlaw::FpIgnoringPick);
+    trips(
+        capability::pick_decode(&ignoring, Some(&ignoring), &k),
+        FailureKind::PickFp,
+    );
+}
+
 #[test]
 fn lane_structure_controls() {
     let k = knobs("ctl-lane");

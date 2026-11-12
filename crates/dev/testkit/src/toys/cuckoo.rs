@@ -18,6 +18,9 @@ pub enum CuckooFlaw {
     FpIgnoringPick,
     /// `candidate_slots` understates the number of candidates (`pick_decode` rate).
     CandidatesTooFew,
+    /// Not a bug: fingerprints may be 0, as in HashBins and Mphf. `pick_decode` K1 leaves the keys with `fp(k)
+    /// = 0` out of its zeroed-fingerprint half and must still pass.
+    RawFingerprint,
 }
 
 /// Toy d-ary cuckoo adapter.
@@ -107,11 +110,15 @@ impl CuckooPublic {
         )
     }
 
-    fn fp(&self, key: &[u8]) -> u64 {
+    fn fp(&self, key: &[u8], raw: bool) -> u64 {
         let s = *Seed::from_bytes(self.seed)
             .derive("toy-cuckoo/fp")
             .as_bytes();
-        fp_nonzero(&s, key, self.codec.fingerprint_bits())
+        if raw {
+            fp_of(&s, key, self.codec.fingerprint_bits())
+        } else {
+            fp_nonzero(&s, key, self.codec.fingerprint_bits())
+        }
     }
 }
 
@@ -216,7 +223,7 @@ impl Adapter for ToyCuckoo {
                         .cell_mut(bucket as u64)
                         .ok_or(Error::invariant("toy cuckoo bucket"))?;
                     codec.encode(
-                        pp.fp(&keys[i]),
+                        pp.fp(&keys[i], self.has(CuckooFlaw::RawFingerprint)),
                         &values[i],
                         &mut cell[slot * wz..(slot + 1) * wz],
                     )?;
@@ -293,7 +300,7 @@ impl Adapter for ToyCuckoo {
             return None;
         }
         let w = pp.codec.width() as usize;
-        let fp = pp.fp(key);
+        let fp = pp.fp(key, self.has(CuckooFlaw::RawFingerprint));
         let mut slots = cells
             .iter()
             .flat_map(|c| c.chunks(w))

@@ -3,6 +3,7 @@ use crate::bounds::compose_bounds;
 use crate::costs::compose_costs;
 use crate::inputs::{AdapterInputs, ComponentInputs};
 use keyword_pir_core::rand_core::CryptoRng;
+use zeroize::Zeroizing;
 
 /// Sigma_gen (paper Fig. 2, Theorem 1): `d` queries to one PIR instance on the flattened array.
 ///
@@ -16,6 +17,7 @@ pub struct GenericReduction<P, A> {
 
 impl<P: IndexPir, A: Adapter> GenericReduction<P, A> {
     /// Combine a PIR and any adapter.
+    #[must_use]
     pub fn new(pir: P, adapter: A) -> Self {
         GenericReduction { pir, adapter }
     }
@@ -73,9 +75,11 @@ pub struct GenericServerDb<S, V> {
 }
 
 /// Client state: the key (Decode needs it: "st keeps k") and one PIR state per probe.
+///
+/// The key is wiped on drop; each PIR state wipes itself with its own `Drop` (the PIR's policy).
 pub struct GenericState<Q> {
     /// The key.
-    pub key: Vec<u8>,
+    pub key: Zeroizing<Vec<u8>>,
     /// One state per probe.
     pub states: Vec<Q>,
 }
@@ -226,7 +230,7 @@ impl<P: IndexPir, A: Adapter> KeywordPir for GenericReduction<P, A> {
         Ok((
             qs,
             GenericState {
-                key: key.to_vec(),
+                key: Zeroizing::new(key.to_vec()),
                 states: sts,
             },
         )) // [F2.Q3]

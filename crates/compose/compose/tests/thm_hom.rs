@@ -60,7 +60,6 @@ fn hom_decodes_like_partite_on_the_same_store() {
 
 #[test]
 fn sum_before_finalize_matters_for_an_rlwe_like_pir() {
-    let key = SyntheticKv::key(3);
     // ToyRlwe sums the partials and finalizes once: correct.
     let good =
         HomomorphicReduction::new(ToyRlwe::new(8), Interleave::new(ToyBff::default())).unwrap();
@@ -74,7 +73,6 @@ fn sum_before_finalize_matters_for_an_rlwe_like_pir() {
             Some(&kv.value(i)[..])
         );
     }
-    let _ = key;
     // The broken variant finalizes each partial and adds the finished answers: wrong.
     let bad = HomomorphicReduction::new(
         ToyRlwe::new(8).broken_aggregate(),

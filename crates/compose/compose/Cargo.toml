@@ -16,6 +16,7 @@ workspace = true
 [dependencies]
 keyword-pir-core = { workspace = true }
 keyword-pir-hash = { workspace = true }
+zeroize = { workspace = true }
 
 [dev-dependencies]
 keyword-pir-testkit = { workspace = true }
