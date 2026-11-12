@@ -301,8 +301,25 @@ fn zero_fp(codec: &PayloadCodec, cells: &[&[u16]]) -> Vec<Vec<u16>> {
         .collect()
 }
 
-/// K1: zeroing every fingerprint field makes `decode` return `None`; the false-positive rate on absent keys does
-/// not refute the bound derived from `candidate_slots(pp)` (measured on the `small_f` instance).
+/// True if the key's own fingerprint is zero: a slot of its cells holds the key's value next to a zero
+/// fingerprint field. The record of a present key is `(fp(k), value)`, so this is the only way for `fp(k) = 0`
+/// to show without the adapter's hash.
+fn own_fp_is_zero(codec: &PayloadCodec, cells: &[&[u16]], value: &[u8]) -> bool {
+    let w = codec.width() as usize;
+    let mut v = vec![0u8; codec.value_bytes() as usize];
+    cells.iter().any(|c| {
+        c.chunks(w).filter(|s| s.len() == w).any(|slot| {
+            codec.value_into(slot, &mut v);
+            codec.fingerprint(slot) == 0 && v == value
+        })
+    })
+}
+
+/// K1: zeroing every fingerprint field makes `decode` return `None`, for every key whose own fingerprint is
+/// nonzero (a key with `fp(k) = 0` legitimately matches a zeroed slot, which happens with probability `2^-f` for
+/// adapters that do not avoid 0; those keys are left out of this half, and at least one key must remain); the
+/// false-positive rate on absent keys does not refute the bound derived from `candidate_slots(pp)` (measured on
+/// the `small_f` instance).
 pub fn pick_decode<A: PickDecode>(a: &A, small: Option<&A>, k: &Knobs) -> Check {
     const PROP: &str = "pick_decode";
     let m = k.store_m();
@@ -315,13 +332,19 @@ pub fn pick_decode<A: PickDecode>(a: &A, small: Option<&A>, k: &Knobs) -> Check 
     );
     let pp = &b.enc.public;
     let mut probes = Vec::new();
+    let mut checked = 0usize;
     for i in 0..m.min(300) {
         let key = SyntheticKv::key(i);
         a.locate(pp, &key, &mut probes);
         let Some(cells) = cells_of(&b.enc.db, &probes) else {
             continue;
         };
-        let zeroed = zero_fp(&a.codec(pp), &cells);
+        let codec = a.codec(pp);
+        if own_fp_is_zero(&codec, &cells, &b.kv.value(i)) {
+            continue;
+        }
+        checked += 1;
+        let zeroed = zero_fp(&codec, &cells);
         let refs: Vec<&[u16]> = zeroed.iter().map(Vec::as_slice).collect();
         kp_ensure!(
             k,
@@ -332,6 +355,14 @@ pub fn pick_decode<A: PickDecode>(a: &A, small: Option<&A>, k: &Knobs) -> Check 
             "decode of key {i} returned a value with every fingerprint zeroed"
         );
     }
+    kp_ensure!(
+        k,
+        PROP,
+        FailureKind::PickFp,
+        0,
+        checked > 0,
+        "no key with a nonzero fingerprint was available for the zeroed-fingerprint half"
+    );
     let Some(s) = small.or((a.fingerprint_bits() <= 20).then_some(a)) else {
         k.note_skip(PROP, "rate half: f > 20 and no small_f instance");
         return PASS;
