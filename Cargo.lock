@@ -637,6 +637,7 @@ dependencies = [
  "proptest",
  "rand_chacha 0.10.0",
  "trybuild",
+ "zeroize",
 ]
 
 [[package]]

@@ -159,20 +159,25 @@ pub fn chi2_uniform_p(h: &[u64; 256]) -> f64 {
     chi2_sf(stat, 255.0)
 }
 
-/// Chi-square p-value of "the two histograms come from one law" (homogeneity).
-pub fn chi2_homogeneity_p(a: &[u64; 256], b: &[u64; 256]) -> f64 {
+/// Chi-square p-value of "the two histograms come from one law" (homogeneity). The histograms may have any
+/// length; the shorter one is padded with empty bins, and empty columns do not count.
+pub fn chi2_homogeneity_p(a: &[u64], b: &[u64]) -> f64 {
     let (ta, tb) = (a.iter().sum::<u64>() as f64, b.iter().sum::<u64>() as f64);
     let t = ta + tb;
     let mut stat = 0.0;
     let mut cols = 0.0;
-    for c in 0..256 {
-        let col = (a[c] + b[c]) as f64;
+    for c in 0..a.len().max(b.len()) {
+        let (xa, xb) = (
+            a.get(c).copied().unwrap_or(0),
+            b.get(c).copied().unwrap_or(0),
+        );
+        let col = (xa + xb) as f64;
         if col == 0.0 {
             continue;
         }
         cols += 1.0;
         let (ea, eb) = (col * ta / t, col * tb / t);
-        stat += (a[c] as f64 - ea).powi(2) / ea + (b[c] as f64 - eb).powi(2) / eb;
+        stat += (xa as f64 - ea).powi(2) / ea + (xb as f64 - eb).powi(2) / eb;
     }
     if cols < 2.0 {
         return 1.0;

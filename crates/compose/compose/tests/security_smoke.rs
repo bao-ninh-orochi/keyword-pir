@@ -6,7 +6,10 @@
 //! flag both reductions with advantage above 0.99, or it is declared too weak. The real LWE subjects live in
 //! `keyword-pir-lwe` and `keyword-pir-zoo`. What compose adds is checkable on the mock: the probe positions of Sigma_part
 //! are uniform, message and work shapes do not depend on the key, no client nonce reaches `Public`, and the construction
-//! `Public` decoders survive random mutations.
+//! `Public` decoders survive random mutations. The mutated `Public`s of all four reductions also go through
+//! `client_init`, `query` and `recover` (so the adapters' `locate` and `decode` read them), mutated answers go through
+//! `recover`, the compiler `Public`s are mutated, the instances of Sigma_part and Sigma_hom have distinct seeds, and
+//! present and absent keys probe alike.
 //!
 //! Not observable here: the cell-access counts of `decode` (a plain `&[u16]` cannot count reads); the answer runs
 //! and the cells they process are counted instead.
@@ -17,11 +20,14 @@ use keyword_pir_core::lane::RhoPolicy;
 use keyword_pir_core::wire::get_u32s;
 use keyword_pir_core::*;
 use keyword_pir_testkit::MockPir;
+use keyword_pir_testkit::data::naive_product;
+use keyword_pir_testkit::mock::MockPublic;
 use keyword_pir_testkit::smoke::*;
 use keyword_pir_testkit::stats::ALPHA;
 use keyword_pir_testkit::toys::*;
 use keyword_pir_testkit::wrappers::{Counters, Counting};
 use keyword_pir_testkit::*;
+use std::hint::black_box;
 use support::*;
 
 type Lane = LinearReduction<MockPir, LanePlacement<ToyRibbonLane>>;
@@ -136,7 +142,7 @@ fn smoke_probe_distribution() {
     for (j, (a, b)) in hist.iter().zip(&other).enumerate() {
         // Coarse bins (8 rows) keep every expected count above 5.
         let bin = |h: &[u64]| {
-            let mut c = [0u64; 256];
+            let mut c = vec![0u64; h.len().div_ceil(8)];
             for (i, &v) in h.iter().enumerate() {
                 c[i / 8] += v;
             }
@@ -291,5 +297,209 @@ fn smoke_wire_hardening() {
             let _ = pr.cost(pp);
             let _ = pr.bounds(pp);
         },
+    );
+}
+
+// ---- the client paths of every reduction (#36) ------------------------------------------------------------------
+
+/// The keys of the client-path tests: present, then absent.
+fn client_keys() -> Vec<Vec<u8>> {
+    vec![
+        SyntheticKv::key(3),
+        SyntheticKv::key(40),
+        SyntheticKv::absent_key(1),
+        SyntheticKv::absent_key(2),
+    ]
+}
+
+/// A server controls `pp` and the answer. Mutated construction `Public`s go through `client_init`, `query` (the
+/// adapter's `locate`) and `recover` (its `decode`) for present and absent keys, and mutated answers go through
+/// `recover` with a fresh state: nothing may panic, and a `Public` that `client_init` accepts must not make `query`
+/// succeed for some keys and fail for others, since the failure would tell the server which keyword was asked (#113).
+/// A wrong value is not asserted: a malicious `pp` can claim any value, and the model has no authentication.
+fn client_path_hardening<K: KeywordPir>(name: &str, red: &K) {
+    const ROUNDS: u32 = 3_000;
+    let (_, mut s) = setup(red, 100, 1);
+    let keys = client_keys();
+    let honest: Vec<K::Answer> = keys
+        .iter()
+        .map(|k| {
+            let (q, _) = red.query(&s.public, &mut s.client, k, &mut rng(5)).unwrap();
+            red.answer(&s.public, &s.server, &q).unwrap()
+        })
+        .collect();
+    let h =
+        wire_hardening::<K::Public, _>(name, &mut rng(20), &s.public.to_bytes(), ROUNDS, |pp| {
+            black_box(red.cost(pp).ok());
+            black_box(red.bounds(pp).ok());
+            if red.client_init(pp).is_err() {
+                return;
+            }
+            let mut outcomes = std::collections::BTreeSet::new();
+            for (key, a) in keys.iter().zip(&honest) {
+                // A fresh client per key: a stateful PIR with a query budget would fail the later keys.
+                let Ok(mut client) = red.client_init(pp) else {
+                    return;
+                };
+                let r = red.query(pp, &mut client, key, &mut rng(5));
+                outcomes.insert(r.is_ok());
+                if let Ok((_, st)) = r {
+                    black_box(red.recover(pp, &mut client, st, a).ok());
+                }
+            }
+            assert!(
+                outcomes.len() == 1,
+                "{name}: a Public that client_init accepts lets query succeed for some keys only"
+            );
+        });
+    assert!(h.rejected > 0 && h.accepted > 0, "{name}: {h:?}");
+    wire_hardening::<K::Answer, _>(name, &mut rng(21), &honest[0].to_bytes(), ROUNDS, |a| {
+        let mut client = red.client_init(&s.public).unwrap();
+        let (_, st) = red
+            .query(&s.public, &mut client, &keys[0], &mut rng(5))
+            .unwrap();
+        black_box(red.recover(&s.public, &mut client, st, a).ok());
+    });
+}
+
+#[test]
+fn smoke_client_paths_of_the_four_reductions() {
+    client_path_hardening(
+        "GenericPublic",
+        &GenericReduction::new(MockPir::new(8), ToyBff::new(3, 32)),
+    );
+    client_path_hardening("PartitePublic", &part(MockPir::new(8)));
+    client_path_hardening(
+        "HomomorphicPublic",
+        &HomomorphicReduction::new(MockPir::new(8), Interleave::new(ToyBff::new(3, 32))).unwrap(),
+    );
+    client_path_hardening("LinearPublic", &lane(MockPir::new(8)));
+}
+
+/// The `Public` of a compiler is read by `geometry`, `locate`, `bounds` and `decode`: a mutated one decodes or is
+/// refused, and none of them panics on it.
+fn adapter_public_hardening<A: Adapter>(name: &str, a: &A) {
+    let kv = store(100, "36");
+    let codec = PayloadCodec::new(32, 16, PlainSpace::pow2(8).unwrap()).unwrap();
+    let e = a
+        .encode(&kv, &codec, &mut BuildCtx::new(Seed::from_u64(1)))
+        .unwrap();
+    let keys = client_keys();
+    let honest: Vec<Vec<Vec<u16>>> = keys
+        .iter()
+        .map(|k| {
+            let mut probes = Vec::new();
+            a.locate(&e.public, k, &mut probes);
+            probes
+                .iter()
+                .map(|p| e.db.cell(p).map_or(vec![0u16; 4], <[u16]>::to_vec))
+                .collect()
+        })
+        .collect();
+    let h = wire_hardening::<A::Public, _>(name, &mut rng(30), &e.public.to_bytes(), 5_000, |pp| {
+        black_box(a.geometry(pp));
+        black_box(a.bounds(pp));
+        black_box(a.codec(pp));
+        let mut probes = Vec::new();
+        for (k, cells) in keys.iter().zip(&honest) {
+            a.locate(pp, k, &mut probes);
+            let refs: Vec<&[u16]> = cells.iter().map(Vec::as_slice).collect();
+            black_box(a.decode(pp, k, &refs));
+        }
+    });
+    assert!(h.rejected > 0 && h.accepted > 0, "{name}: {h:?}");
+}
+
+#[test]
+fn smoke_compiler_publics() {
+    adapter_public_hardening("StackPublic", &Stack::new(ToyBff::new(3, 32)));
+    adapter_public_hardening(
+        "StackPublic<Interleave>",
+        &Stack::new(Interleave::new(ToyBff::new(3, 32))),
+    );
+    adapter_public_hardening("InterleavePublic", &Interleave::new(ToyBff::new(3, 32)));
+}
+
+fn linear_public_hardening<L: LinearAdapter>(name: &str, l: &L) {
+    let kv = store(100, "36");
+    let codec = PayloadCodec::new(32, 16, PlainSpace::pow2(8).unwrap()).unwrap();
+    let e = l
+        .encode(&kv, &codec, &mut BuildCtx::new(Seed::from_u64(1)))
+        .unwrap();
+    let keys = client_keys();
+    let honest: Vec<Vec<u16>> = keys
+        .iter()
+        .map(|k| naive_product(&l.locate(&e.public, k), &e.db))
+        .collect();
+    let h = wire_hardening::<L::Public, _>(name, &mut rng(31), &e.public.to_bytes(), 5_000, |pp| {
+        black_box(l.geometry(pp));
+        black_box(l.bounds(pp));
+        black_box(l.codec(pp));
+        for (k, y) in keys.iter().zip(&honest) {
+            black_box(l.locate(pp, k));
+            black_box(l.decode(pp, k, y));
+        }
+    });
+    assert!(h.rejected > 0 && h.accepted > 0, "{name}: {h:?}");
+}
+
+#[test]
+fn smoke_linear_compiler_publics() {
+    linear_public_hardening("OneLanePublic", &OneLane::new(ToyBff::new(3, 32)));
+    linear_public_hardening(
+        "WholeRowsPublic",
+        &WholeRows::new(ToyRibbon::new(32), RowShape::Kpir, 1).unwrap(),
+    );
+}
+
+/// Sigma_part and Sigma_hom give each instance its own seed (`child_indexed`): a shared context would let one
+/// instance's state recover another's answers (thm-partite step 1).
+#[test]
+fn smoke_instances_have_distinct_seeds() {
+    fn distinct(salts: Vec<u64>, what: &str) {
+        let set: std::collections::BTreeSet<u64> = salts.iter().copied().collect();
+        assert!(
+            salts.len() > 1 && set.len() == salts.len(),
+            "{what}: {salts:?}"
+        );
+    }
+    let red = part(MockPir::new(8));
+    let (_, s) = setup(&red, 100, 1);
+    distinct(
+        s.public.pirs.iter().map(MockPublic::salt).collect(),
+        "Sigma_part",
+    );
+    let red =
+        HomomorphicReduction::new(MockPir::new(8), Interleave::new(ToyBff::new(3, 32))).unwrap();
+    let (_, s) = setup(&red, 100, 1);
+    distinct(
+        s.public.pirs.iter().map(MockPublic::salt).collect(),
+        "Sigma_hom",
+    );
+}
+
+/// Keys that are in the store and keys that are not probe the same law: both are hashed to positions. Two
+/// independent samples of present and absent keys are compared by the distinguisher of the testkit. (Over the
+/// insecure mock the query shows the row, so the test sees only the law of the positions, which is what the
+/// adapter's hash fixes; the tests of the LWE crates cover what the PIR hides.)
+#[test]
+fn smoke_present_and_absent_keys_probe_alike() {
+    const M: usize = 600;
+    let red = part(MockPir::new(8));
+    let (_, mut s) = setup(&red, M, 1);
+    let adv = advantage(3, M, &mut |which, tag| {
+        let key = if which == 0 {
+            SyntheticKv::key((tag as usize) % M)
+        } else {
+            SyntheticKv::absent_key(tag)
+        };
+        let (q, _) = red
+            .query(&s.public, &mut s.client, &key, &mut rng(tag))
+            .unwrap();
+        words_of(&q.to_bytes())
+    });
+    assert_eq!(
+        adv.alt_rejects, 0,
+        "present keys probe another law than absent ones: {adv:?}"
     );
 }

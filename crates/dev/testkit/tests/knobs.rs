@@ -58,6 +58,13 @@ fn malformed_seed_overrides_are_rejected() {
 }
 
 #[test]
+fn pick_takes_the_value_of_the_tier() {
+    assert_eq!(Tier::Tiny.pick(1, 2, 3), 1);
+    assert_eq!(Tier::Small.pick(1, 2, 3), 2);
+    assert_eq!(Tier::Heavy.pick(1, 2, 3), 3);
+}
+
+#[test]
 fn profiles_are_exact_lower_case_names() {
     assert_eq!(Tier::parse("tiny"), Some(Tier::Tiny));
     assert_eq!(Tier::parse("small"), Some(Tier::Small));

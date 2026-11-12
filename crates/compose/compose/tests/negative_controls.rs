@@ -290,6 +290,98 @@ fn linear_adapter_controls() {
     linear_adapter::present_decode(&good, &k).unwrap();
 }
 
+/// A linear adapter whose `Public` keeps a flag that the wire encoding drops: `locate` of the decoded `Public`
+/// differs from `locate` of the built one (the Public round-trip half of linear `deterministic`, #198).
+struct ForgetsOnTheWire(OneLane<ToyBff>);
+
+#[derive(Clone)]
+struct Forgetful {
+    inner: OneLanePublic<BffPublic>,
+    built_here: bool,
+}
+
+impl Wire for Forgetful {
+    fn payload_len(&self) -> usize {
+        self.inner.payload_len()
+    }
+    fn encoded_len(&self) -> usize {
+        self.inner.encoded_len()
+    }
+    fn encode_into(&self, out: &mut Vec<u8>) {
+        self.inner.encode_into(out);
+    }
+    fn decode(input: &mut &[u8]) -> Result<Self> {
+        Ok(Forgetful {
+            inner: OneLanePublic::decode(input)?,
+            built_here: false,
+        })
+    }
+}
+
+impl LinearAdapter for ForgetsOnTheWire {
+    type Public = Forgetful;
+    type Private = ();
+
+    fn name(&self) -> String {
+        self.0.name()
+    }
+    fn fingerprint_bits(&self) -> u32 {
+        self.0.fingerprint_bits()
+    }
+    fn cell_width(&self, codec: &PayloadCodec) -> u32 {
+        self.0.cell_width(codec)
+    }
+    fn encode(
+        &self,
+        kv: &dyn KvSource,
+        codec: &PayloadCodec,
+        ctx: &mut BuildCtx,
+    ) -> Result<LinearEncoded<Self>> {
+        let e = self.0.encode(kv, codec, ctx)?;
+        Ok(LinearEncoded {
+            db: e.db,
+            public: Forgetful {
+                inner: e.public,
+                built_here: true,
+            },
+            private: (),
+            report: e.report,
+        })
+    }
+    fn codec(&self, pp: &Forgetful) -> PayloadCodec {
+        self.0.codec(&pp.inner)
+    }
+    fn geometry(&self, pp: &Forgetful) -> LinearGeometry {
+        self.0.geometry(&pp.inner)
+    }
+    fn locate(&self, pp: &Forgetful, key: &[u8]) -> QueryVector {
+        if pp.built_here {
+            self.0.locate(&pp.inner, key)
+        } else {
+            QueryVector::Unit(0)
+        }
+    }
+    fn decode(&self, pp: &Forgetful, key: &[u8], y: &[u16]) -> Option<Vec<u8>> {
+        self.0.decode(&pp.inner, key, y)
+    }
+    fn bounds(&self, pp: &Forgetful) -> AdapterBounds {
+        self.0.bounds(&pp.inner)
+    }
+    fn plan(&self, shape: StoreShape, codec: &PayloadCodec) -> LinearPlan {
+        self.0.plan(shape, codec)
+    }
+}
+
+#[test]
+fn linear_deterministic_catches_a_public_that_forgets_on_the_wire() {
+    let k = knobs("ctl-linear-public-roundtrip");
+    trips(
+        linear_adapter::deterministic(&ForgetsOnTheWire(OneLane::new(ToyBff::new(3, 32))), &k),
+        FailureKind::PublicNotPublic,
+    );
+    linear_adapter::deterministic(&OneLane::new(ToyBff::new(3, 32)), &k).unwrap();
+}
+
 type Part = PartiteReduction<MockPir, Interleave<ToyBff>>;
 
 fn part() -> Part {

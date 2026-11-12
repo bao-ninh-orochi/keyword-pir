@@ -126,7 +126,7 @@ pub(crate) fn pad_zero_cells(parts: Vec<CellArray>) -> Result<Vec<CellArray>> {
             let extra = usize::try_from(missing * u64::from(w))
                 .map_err(|_| Error::invalid("padding too large"))?;
             data.resize(data.len() + extra, 0);
-            CellArray::new(space, w, data)
+            CellArray::new_trusted(space, w, data)
         })
         .collect()
 }
