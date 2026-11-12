@@ -483,3 +483,98 @@ fn an_unsupported_band_width_is_refused_and_the_band_hash_never_panics() {
     let b = keyword_pir_ribbon::RibbonLanes::<Odd<3>>::new().band(&pp, 10, b"key");
     assert!(b.coeffs().bit(0));
 }
+
+/// #58 (1): the reseeded path (`attempt >= 1`: the `NoFeasibleRho => continue` arm and the
+/// attempt-1 seeds) is reached. Found by searching `Seed::from_u64(0..400)` at m = 64,
+/// `Ribbon::<u32>::with_load(32, 1.0)`, one value byte, kappa = 9: seed 119 exhausts the fit's
+/// retries on attempt 0 and succeeds on attempt 1. The pin depends on the hash labels and the fit;
+/// if it moves, re-run the search, do not edit the seed to make the test pass.
+#[test]
+fn ribbon_reseed_is_reached() {
+    let pairs: Vec<(Vec<u8>, Vec<u8>)> = (0..64u64)
+        .map(|i| {
+            (
+                i.to_le_bytes().to_vec(),
+                vec![u8::try_from(i * 7 % 200).unwrap()],
+            )
+        })
+        .collect();
+    let store = VecKv::new(1, pairs).unwrap();
+    let c = PayloadCodec::new(32, 1, PlainSpace::pow2(9).unwrap()).unwrap();
+    let ctx = || BuildCtx::new(Seed::from_u64(119));
+
+    let one = Ribbon::<u32>::with_load(32, 1.0)
+        .unwrap()
+        .with_max_attempts(1);
+    let e = one
+        .encode(&store, &c, &mut ctx())
+        .err()
+        .expect("attempt 0 exhausts the fit");
+    assert_eq!(e.kind(), ErrorKind::Build);
+
+    let a = Ribbon::<u32>::with_load(32, 1.0).unwrap();
+    let enc = a.encode(&store, &c, &mut ctx()).unwrap();
+    assert_eq!(enc.report.attempts, 2);
+    // The winning seeds are the attempt-1 seeds, and the array built after a reseed still decodes.
+    let aseed = Seed::from_u64(119).derive_indexed("ribbon/attempt", 1);
+    assert_eq!(
+        enc.public.band_seed,
+        *aseed.derive("ribbon/band").as_bytes()
+    );
+    assert_eq!(
+        enc.public.fp_seed,
+        *aseed.derive("ribbon/fingerprint").as_bytes()
+    );
+    let mut key = Vec::new();
+    for i in 0..store.len() {
+        store.key_into(i, &mut key).unwrap();
+        assert_eq!(
+            lookup(&a, &enc.public, &enc.db, &key).as_deref(),
+            store.get(&key),
+            "key {i}"
+        );
+    }
+}
+
+/// #58 (2): at f = 64 (the production width) a flip in any bit of the fingerprint, high half
+/// included, is rejected by `check`, not only a flip in the low 32 bits.
+#[test]
+fn check_compares_all_64_fingerprint_bits() {
+    let kappa = 9u32;
+    let a = Ribbon::<u128>::new(64).unwrap();
+    let c = codec(64);
+    let store = kv(200);
+    let enc = a
+        .encode(&store, &c, &mut BuildCtx::new(Seed::from_u64(4)))
+        .unwrap();
+    let w = c.width() as usize;
+    let mask = c.space().mask();
+    let mut probes = Vec::new();
+    let mut coef = vec![0u16; 128];
+    for i in [0u64, 7, 99, 199] {
+        let key = i.to_le_bytes();
+        a.locate(&enc.public, &key, &mut probes);
+        let cells = fetch(&enc.db, &probes);
+        a.coefficients(&enc.public, &key, &mut coef);
+        let mut merged = vec![0u16; w];
+        for (cell, &k) in cells.iter().zip(&coef) {
+            for (m, &x) in merged.iter_mut().zip(*cell) {
+                *m = m.wrapping_add(k.wrapping_mul(x)) & mask;
+            }
+        }
+        assert_eq!(
+            a.check(&enc.public, &key, &merged).as_deref(),
+            store.get(&key),
+            "control, key {i}"
+        );
+        for bit in [0u32, 31, 32, 40, 63] {
+            let mut bad = merged.clone();
+            bad[(bit / kappa) as usize] ^= 1 << (bit % kappa);
+            assert_eq!(
+                a.check(&enc.public, &key, &bad),
+                None,
+                "fingerprint bit {bit} of key {i}"
+            );
+        }
+    }
+}
