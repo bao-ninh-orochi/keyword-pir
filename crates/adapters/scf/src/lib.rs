@@ -289,7 +289,7 @@ impl Adapter for Scf {
             w,
         )?;
         check_dup_set(ctx.limits(), m)?;
-        ctx.phase("place", || reject_duplicates(kv))?;
+        reject_duplicates(kv)?;
         let w_us = w as usize;
         let arity = self.arity as usize;
         let mut rng: ChaCha20Rng = ctx.seed().derive(LABEL_KICK).expand();

@@ -252,7 +252,7 @@ impl Adapter for Pla {
         let m64 = u64::try_from(m).unwrap_or(u64::MAX);
         check_alloc(ctx.limits(), m64, codec.width())?;
         check_dup_set(ctx.limits(), m64)?;
-        ctx.phase("place", || reject_duplicates(kv))?;
+        reject_duplicates(kv)?;
 
         for attempt in 0..MAX_ATTEMPTS {
             let seed = ctx.seed().derive_indexed(LABEL_ATTEMPT, u64::from(attempt));

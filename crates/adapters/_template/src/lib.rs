@@ -212,19 +212,16 @@ impl Adapter for TemplateAdapter {
         let w = codec.width() as usize;
         let cell_len = to_usize(u64::from(cell_w), "bin width")?;
 
-        // Keys must be distinct; a duplicate is invalid input, not a reason to retry. The pass is part of the
-        // "place" phase, as in every baseline, so that `place_s` of the setup report means the same work.
-        ctx.phase("place", || -> Result<()> {
-            let mut seen: HashSet<Vec<u8>> = HashSet::with_capacity(m);
-            let mut key = Vec::new();
-            for i in 0..m {
-                kv.key_into(i, &mut key)?;
-                if !seen.insert(key.clone()) {
-                    return Err(Error::invalid("duplicate key"));
-                }
+        // Keys must be distinct; a duplicate is invalid input, not a reason to retry. The pass runs outside any
+        // phase, as in Scf and Pla, so that `place_s` of the setup report keeps meaning the placement itself.
+        let mut seen: HashSet<Vec<u8>> = HashSet::with_capacity(m);
+        let mut key = Vec::new();
+        for i in 0..m {
+            kv.key_into(i, &mut key)?;
+            if !seen.insert(key.clone()) {
+                return Err(Error::invalid("duplicate key"));
             }
-            Ok(())
-        })?;
+        }
 
         for attempt in 0..MAX_ATTEMPTS {
             // Derive every seed before the phase closure.
