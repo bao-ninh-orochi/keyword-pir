@@ -7,6 +7,11 @@
 // first, then error). Adds `Answer::add_assign` and `recover_sum` (one `matvec_accumulate(y, H_j, -s_j)` per instance, independent secrets, D82 (2)).
 // `answer_fast` (feature `fast-kernel`) is the threaded-row-block twin of `answer`.
 // rand 0.10: `rand::CryptoRng` becomes `rand_core::CryptoRng`; tests import `rand_core::SeedableRng`.
+// Review round 2026-11-12: `add_delta_query` is split into the pure `validate_query` (run before
+// anything is sampled or written) and an infallible apply; `PublicParams::validate` and
+// `check_hint_wire_words` bound the hint by `u32::MAX` words; the pre-rounding `y` in `recover` and
+// `recover_sum` is `Zeroizing`; `setup*` pass `limits` to `compute_hint*`; `Setup`'s `Debug` is short
+// (its buffers print shapes). The `answer_rows_per_pass` doc no longer claims benches record it.
 
 // PORTED-FROM: IKPIR crates/ikpir-common/src/backend/{frodo,simple}/backend.rs @ fcfb2b5
 // (Apache-2.0)
@@ -79,6 +84,25 @@ use crate::scheme::LweScheme;
 use keyword_pir_core::Limits;
 use zeroize::Zeroizing;
 
+/// The hint `H` (`n·ω` words) travels as a leaf vector whose word count is a `u32`, so a hint of
+/// more than `u32::MAX` words can be neither encoded nor decoded. This bound holds whatever the
+/// caller's [`Limits`] allow.
+///
+/// # Errors
+///
+/// [`LweError::AllocationTooLarge`] if `n·ω > u32::MAX`.
+pub fn check_hint_wire_words(lwe_dim: u32, cols: u32) -> Result<(), LweError> {
+    let words = u64::from(lwe_dim) * u64::from(cols);
+    if words > u64::from(u32::MAX) {
+        return Err(LweError::AllocationTooLarge {
+            what: "hint (n*omega) on the wire",
+            words,
+            max: u64::from(u32::MAX),
+        });
+    }
+    Ok(())
+}
+
 /// Public parameters for one LA-PIR instance: the LWE parameters, the
 /// matrix shape, and the public-matrix seed.
 #[derive(Clone, Debug)]
@@ -106,10 +130,13 @@ impl<S: LweScheme> PublicParams<S> {
     /// `n·ω` (the hint), and `ρ·ω` (the database) — **before** any of
     /// them is allocated.
     ///
+    /// The hint is also bounded by `u32::MAX` words whatever `limits` say:
+    /// its wire form counts words in a `u32` (see [`check_hint_wire_words`]).
+    ///
     /// # Errors
     ///
     /// [`LweError::AllocationTooLarge`] if any of the three products
-    /// exceeds `limits`.
+    /// exceeds `limits`, or the hint exceeds `u32::MAX` words.
     pub fn validate(&self, limits: &Limits) -> Result<(), LweError> {
         let (rows, cols, n) = (self.shape.rows(), self.shape.cols(), self.lwe.lwe_dim());
         check_limit(
@@ -118,6 +145,7 @@ impl<S: LweScheme> PublicParams<S> {
             u64::from(rows) * u64::from(n),
         )?;
         check_limit(limits, "hint (n*omega)", u64::from(n) * u64::from(cols))?;
+        check_hint_wire_words(n, cols)?;
         check_limit(
             limits,
             "database (rho*omega)",
@@ -144,6 +172,8 @@ impl<S: LweScheme> PublicParams<S> {
 
 /// Output of the offline phase: the public parameters, the database, the
 /// expanded public matrix, and the hint.
+///
+/// `Debug` is short: the three buffers print their shapes only.
 #[derive(Debug)]
 pub struct Setup<S> {
     /// The public parameters (`n`, `κ`, `(ρ, ω)`, seed).
@@ -182,7 +212,7 @@ pub fn setup<S: LweScheme>(
     params.validate(limits)?;
     let matrix =
         matrix::expand_public_matrix(&seed, db.shape().rows(), db.lwe().lwe_dim(), limits)?;
-    let hint = matrix::compute_hint(&matrix, &db)?;
+    let hint = matrix::compute_hint(&matrix, &db, limits)?;
     Ok(Setup {
         params,
         db,
@@ -209,7 +239,7 @@ pub fn setup_parallel_with_threads<S: LweScheme>(
         limits,
         threads,
     )?;
-    let hint = matrix::compute_hint_parallel_with_threads(&matrix, &db, threads)?;
+    let hint = matrix::compute_hint_parallel_with_threads(&matrix, &db, limits, threads)?;
     Ok(Setup {
         params,
         db,
@@ -372,37 +402,30 @@ fn public_half<S: LweScheme, R: rand_core::CryptoRng + ?Sized>(
     b
 }
 
-/// Add `Δ·q` into `dst` (length `ρ`), validating `q` against `ρ` and `p`.
-fn add_delta_query(
-    dst: &mut [u32],
-    kappa: u32,
-    q: QueryVector<'_>,
-    modulus: u32,
-) -> Result<(), LweError> {
+/// Validate `q` against `rows = ρ` and the plaintext modulus `p`, without touching anything: the
+/// check `query` and `query_prepared` run before they sample, consume or write.
+fn validate_query(q: QueryVector<'_>, rows: usize, modulus: u32) -> Result<(), LweError> {
+    let bound = u32::try_from(rows).unwrap_or(u32::MAX);
     match q {
         QueryVector::Dense(entries) => {
-            if entries.len() != dst.len() {
+            if entries.len() != rows {
                 return Err(LweError::VectorLengthMismatch {
                     what: "query",
-                    expected: dst.len(),
+                    expected: rows,
                     got: entries.len(),
                 });
             }
-            for (d, &e) in dst.iter_mut().zip(entries) {
-                if e >= modulus {
-                    return Err(LweError::QueryCoefficientOutOfRange { value: e, modulus });
-                }
-                *d = d.wrapping_add(arith::lift_p_to_q(e, kappa));
+            if let Some(&e) = entries.iter().find(|&&e| e >= modulus) {
+                return Err(LweError::QueryCoefficientOutOfRange { value: e, modulus });
             }
         }
         QueryVector::Sparse(entries) => {
             for &(row, coeff) in entries {
-                let idx = row as usize;
-                if idx >= dst.len() {
+                if row as usize >= rows {
                     return Err(LweError::IndexOutOfRange {
                         what: "row",
                         index: row,
-                        bound: dst.len() as u32,
+                        bound,
                     });
                 }
                 if coeff >= modulus {
@@ -411,22 +434,41 @@ fn add_delta_query(
                         modulus,
                     });
                 }
-                dst[idx] = dst[idx].wrapping_add(arith::lift_p_to_q(coeff, kappa));
             }
         }
         QueryVector::Unit(row) => {
-            let idx = row as usize;
-            if idx >= dst.len() {
+            if row as usize >= rows {
                 return Err(LweError::IndexOutOfRange {
                     what: "row",
                     index: row,
-                    bound: dst.len() as u32,
+                    bound,
                 });
             }
-            dst[idx] = dst[idx].wrapping_add(arith::lift_p_to_q(1, kappa));
         }
     }
     Ok(())
+}
+
+/// Add `Δ·q` into `dst` (length `ρ`). `q` must have passed [`validate_query`] for `dst.len()`
+/// rows; this step cannot fail.
+fn add_delta_query(dst: &mut [u32], kappa: u32, q: QueryVector<'_>) {
+    match q {
+        QueryVector::Dense(entries) => {
+            for (d, &e) in dst.iter_mut().zip(entries) {
+                *d = d.wrapping_add(arith::lift_p_to_q(e, kappa));
+            }
+        }
+        QueryVector::Sparse(entries) => {
+            for &(row, coeff) in entries {
+                let d = &mut dst[row as usize];
+                *d = d.wrapping_add(arith::lift_p_to_q(coeff, kappa));
+            }
+        }
+        QueryVector::Unit(row) => {
+            let d = &mut dst[row as usize];
+            *d = d.wrapping_add(arith::lift_p_to_q(1, kappa));
+        }
+    }
 }
 
 fn check_matrix_matches<S: LweScheme>(
@@ -468,14 +510,15 @@ pub fn query<S: LweScheme, R: rand_core::CryptoRng + ?Sized>(
     rng: &mut R,
 ) -> Result<(Query, QueryState), LweError> {
     check_matrix_matches(params, a)?;
-    let secret = sample_secret::<S, R>(params.lwe().lwe_dim() as usize, rng);
-    let mut b = public_half(params, a, &secret, rng);
-    add_delta_query(
-        &mut b,
-        params.lwe().plaintext_bits(),
+    // Validate before anything is sampled: a rejected `q` leaves `rng` untouched.
+    validate_query(
         q,
+        params.shape().rows() as usize,
         params.lwe().plaintext_modulus(),
     )?;
+    let secret = sample_secret::<S, R>(params.lwe().lwe_dim() as usize, rng);
+    let mut b = public_half(params, a, &secret, rng);
+    add_delta_query(&mut b, params.lwe().plaintext_bits(), q);
     let neg_secret: Zeroizing<Vec<u32>> =
         Zeroizing::new(secret.iter().map(|s| s.wrapping_neg()).collect());
     Ok((Query { qu: b }, QueryState { neg_secret }))
@@ -508,6 +551,9 @@ pub fn prepare<S: LweScheme, R: rand_core::CryptoRng + ?Sized>(
 
 /// Online half of the warm path: `qu = b0 + Δ·q`, moving `b0` (no copy).
 ///
+/// `q` is validated before `b0` is written; `prepared` is consumed either way (callers that want to
+/// retry validate `q` themselves first, as `LwePir::query_prepared` does through `locate`).
+///
 /// # Errors
 ///
 /// The [`QueryVector`] validation errors (out-of-range index or
@@ -529,12 +575,8 @@ pub fn query_prepared<S: LweScheme>(
             got: b0.len(),
         });
     }
-    add_delta_query(
-        &mut b0,
-        params.lwe().plaintext_bits(),
-        q,
-        params.lwe().plaintext_modulus(),
-    )?;
+    validate_query(q, b0.len(), params.lwe().plaintext_modulus())?;
+    add_delta_query(&mut b0, params.lwe().plaintext_bits(), q);
     Ok((Query { qu: b0 }, PreparedState { c }))
 }
 
@@ -624,12 +666,11 @@ pub fn recover<S: LweScheme>(
             got: st.neg_secret.len(),
         });
     }
-    let mut y = ans.as_slice().to_vec();
+    // `y = ans − sᵀH` (before rounding) with the public answer reveals `sᵀH`: wipe it on drop.
+    let mut y = Zeroizing::new(ans.as_slice().to_vec());
     matvec::matvec_accumulate(&mut y, hint.as_slice(), &st.neg_secret);
     let kappa = params.lwe().plaintext_bits();
-    Ok(y.into_iter()
-        .map(|v| arith::round_q_to_p(v, kappa))
-        .collect())
+    Ok(y.iter().map(|&v| arith::round_q_to_p(v, kappa)).collect())
 }
 
 /// Recover of the SUM of `d` answers: `y = ans`, then one
@@ -666,7 +707,7 @@ pub fn recover_sum<S: LweScheme>(
             got: ans.as_slice().len(),
         });
     }
-    let mut y = ans.as_slice().to_vec();
+    let mut y = Zeroizing::new(ans.as_slice().to_vec());
     for ((p, h), st) in params.iter().zip(hints).zip(states) {
         check_hint_matches(p, h)?;
         if p.shape().cols() as usize != cols {
@@ -685,9 +726,7 @@ pub fn recover_sum<S: LweScheme>(
         matvec::matvec_accumulate(&mut y, h.as_slice(), &st.neg_secret);
     }
     let kappa = params[0].lwe().plaintext_bits();
-    Ok(y.into_iter()
-        .map(|v| arith::round_q_to_p(v, kappa))
-        .collect())
+    Ok(y.iter().map(|&v| arith::round_q_to_p(v, kappa)).collect())
 }
 
 /// Warm recover of all `ω` columns: `round(ans − c)`.
@@ -730,8 +769,10 @@ pub fn recover_prepared<S: LweScheme>(
 }
 
 /// The register-blocking factor `answer`'s Answer-kernel call selects
-/// for a given `ω` (accumulator width). Benches record it alongside a
-/// measurement so a GB/s number is traceable to a dispatch arm.
+/// for a given `ω` (accumulator width; `pp.lanes() * pp.width()` for a
+/// `LwePublic`). The tables differ per architecture, so a bench that
+/// reports a GB/s number should record this next to it to make the
+/// number traceable to a dispatch arm; the library itself records nothing.
 pub fn answer_rows_per_pass(width: usize) -> usize {
     matvec::matvec_rows_per_pass(width)
 }
@@ -1133,8 +1174,8 @@ mod tests {
         // Build Setup by hand (mixed centering is not expressible through
         // one LweScheme), reusing the same seed for both so A is identical.
         let a = matrix::expand_public_matrix(&seed, 6, 32, &Limits::DEFAULT).unwrap();
-        let hint_centered = matrix::compute_hint(&a, &db_centered).unwrap();
-        let hint_canonical = matrix::compute_hint(&a, &db_canonical).unwrap();
+        let hint_centered = matrix::compute_hint(&a, &db_centered, &Limits::DEFAULT).unwrap();
+        let hint_canonical = matrix::compute_hint(&a, &db_canonical, &Limits::DEFAULT).unwrap();
 
         let params_centered = PublicParams::<Frodo>::new(lwe_centered, shape, seed);
         let params_canonical = PublicParams::<Frodo>::new(lwe_canonical, shape, seed);
