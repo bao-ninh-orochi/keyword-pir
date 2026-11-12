@@ -7,6 +7,9 @@
 // FrodoPIR's default is centered (D116; LanePIR: canonical): `canonical_database_keeps_cells_unchanged_for_frodo`
 // becomes `canonical_database_keeps_cells_unchanged` with an explicit `Centering::Canonical`, and
 // `centered_database_stores_negatives_for_frodo` is added; the `Database` doc says both flavors center.
+// Review round 2026-11-12: `lift` checks every cell against `p` in release builds too (the OR of
+// all cells, one pass; `CellOutOfRange`); `compute_hint*` take a `&Limits` and check `n·ω` before
+// allocating; `Database`, `PublicMatrix` and `Hint` have a short hand-written `Debug`.
 
 // PORTED-FROM: IKPIR crates/ikpir-common/src/backend/frodo/backend.rs @ fcfb2b5 (Apache-2.0)
 // Changed: only `compute_hint`/`compute_hint_parallel` are ported (the FrodoPIR and SimplePIR
@@ -82,11 +85,17 @@ use keyword_pir_core::{CellMatrix, Limits};
 ///
 /// Deliberately not `Clone`: every extra copy must be an explicit
 /// `expand_public_matrix*` call.
-#[derive(Debug)]
 pub struct PublicMatrix {
     a_t: Vec<u32>,
     rows: u32,
     lwe_dim: u32,
+}
+
+/// Shape only: the buffer holds up to 2^31 words.
+impl core::fmt::Debug for PublicMatrix {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "PublicMatrix({} x {})", self.rows, self.lwe_dim)
+    }
 }
 
 impl PublicMatrix {
@@ -170,16 +179,23 @@ pub fn expand_public_matrix_parallel_with_threads(
 /// "lifted" cells: canonical `[0, p)` or centered `[−p/2, p/2)` per
 /// [`Centering`] (both flavors default to centered, D116; Appendix C kept
 /// FrodoPIR's canonical).
-#[derive(Debug)]
 pub struct Database {
     shape: Shape,
     lwe: LweParams,
     cells: Vec<u32>,
 }
 
+/// Shape only: the buffer is the server's whole database.
+impl core::fmt::Debug for Database {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "Database({} x {})", self.shape.rows(), self.shape.cols())
+    }
+}
+
 impl Database {
-    /// Lift the adapter's [`CellMatrix`] (`u16` cells, canonical in `[0, p)`
-    /// by construction) into a `Database` in ONE fused `u16 -> u32` pass,
+    /// Lift the adapter's [`CellMatrix`] (`u16` cells, canonical in `[0, p)`;
+    /// checked here, since `CellMatrix::lane_mut` hands out unmasked
+    /// elements) into a `Database` in ONE fused `u16 -> u32` pass,
     /// centering per `lwe.centering()` in the same pass. The `u16` buffer is
     /// consumed and freed when the pass ends.
     ///
@@ -190,6 +206,8 @@ impl Database {
     /// - [`LweError::AllocationTooLarge`] if `ρ·ω` exceeds `limits` or `ω`
     ///   does not fit `u32` (checked before allocating).
     /// - [`LweError::ZeroDimension`] if a dimension is zero.
+    /// - [`LweError::CellOutOfRange`] if any cell is `≥ p` — checked, in
+    ///   release builds too, before any cell is lifted.
     ///
     /// # Complexity
     ///
@@ -208,13 +226,25 @@ impl Database {
         let shape = Shape::new(m.rows(), omega)?;
         check_limit(limits, "database", shape.cells())?;
         let bits = lwe.plaintext_bits();
+        let p = lwe.plaintext_modulus();
+        // `p` is a power of two, so every cell is `< p` iff the OR of all cells is: one branch-free
+        // pass over the `u16` cells; the first offender is looked up only on the error path.
+        if u32::from(m.as_slice().iter().fold(0u16, |acc, &c| acc | c)) >= p {
+            let value = m
+                .as_slice()
+                .iter()
+                .map(|&c| u32::from(c))
+                .find(|&c| c >= p)
+                .unwrap_or(p);
+            return Err(LweError::CellOutOfRange { value, modulus: p });
+        }
         let centered = lwe.centering() == Centering::Centered;
         let cells: Vec<u32> = m
             .into_data()
             .into_iter()
             .map(|c| {
                 let c = u32::from(c);
-                debug_assert!(c < lwe.plaintext_modulus(), "CellMatrix guarantees c < p");
+                debug_assert!(c < p, "checked above");
                 if centered {
                     arith::center_lift(c, bits)
                 } else {
@@ -256,7 +286,7 @@ impl Database {
         if cells.len() as u64 != want {
             return Err(LweError::VectorLengthMismatch {
                 what: "database",
-                expected: want as usize,
+                expected: usize::try_from(want).unwrap_or(usize::MAX),
                 got: cells.len(),
             });
         }
@@ -344,11 +374,18 @@ impl Database {
 /// client. Row-major (not column-major, unlike the sibling
 /// `rewind-replay-incremental-pir` repository) because `sᵀH` and the
 /// full-`ω` recover are each exactly one Answer-kernel call this way.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Hint {
     data: Vec<u32>,
     lwe_dim: u32,
     cols: u32,
+}
+
+/// Shape only: the buffer holds up to 2^32 words.
+impl core::fmt::Debug for Hint {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "Hint({} x {})", self.lwe_dim, self.cols)
+    }
 }
 
 impl Hint {
@@ -394,7 +431,7 @@ impl Hint {
         if data.len() as u64 != want {
             return Err(LweError::VectorLengthMismatch {
                 what: "hint",
-                expected: want as usize,
+                expected: usize::try_from(want).unwrap_or(usize::MAX),
                 got: data.len(),
             });
         }
@@ -406,13 +443,24 @@ impl Hint {
     }
 }
 
-fn check_hint_shapes(a: &PublicMatrix, db: &Database) -> Result<(u32, u32, u32), LweError> {
+fn check_hint_shapes(
+    a: &PublicMatrix,
+    db: &Database,
+    limits: &Limits,
+) -> Result<(u32, u32, u32), LweError> {
     let shape = db.shape();
     if a.rows() != shape.rows() {
         return Err(LweError::ParamsMismatch {
             what: "public matrix row count does not match database row count",
         });
     }
+    // Defence in depth: every caller has checked `n·ω` already, but the `vec!` below must not rely
+    // on that (F-LWEB-19).
+    check_limit(
+        limits,
+        "hint",
+        u64::from(a.lwe_dim()) * u64::from(shape.cols()),
+    )?;
     Ok((shape.rows(), a.lwe_dim(), shape.cols()))
 }
 
@@ -433,13 +481,15 @@ fn check_hint_shapes(a: &PublicMatrix, db: &Database) -> Result<(u32, u32, u32),
 ///
 /// # Errors
 ///
-/// [`LweError::ParamsMismatch`] if `a.rows() != db.shape().rows()`.
+/// [`LweError::ParamsMismatch`] if `a.rows() != db.shape().rows()`;
+/// [`LweError::AllocationTooLarge`] if `n · ω` exceeds `limits` (checked before `H` is
+/// allocated).
 ///
 /// # Complexity
 ///
 /// `Θ(ρ · n · ω)` wrapping multiply-add.
-pub fn compute_hint(a: &PublicMatrix, db: &Database) -> Result<Hint, LweError> {
-    let (rows, lwe_dim, cols) = check_hint_shapes(a, db)?;
+pub fn compute_hint(a: &PublicMatrix, db: &Database, limits: &Limits) -> Result<Hint, LweError> {
+    let (rows, lwe_dim, cols) = check_hint_shapes(a, db, limits)?;
     let (rows_us, lwe_dim_us, cols_us) = (rows as usize, lwe_dim as usize, cols as usize);
     let mut h = vec![0u32; lwe_dim_us * cols_us];
     let a_t = a.as_slice();
@@ -484,13 +534,14 @@ pub fn compute_hint(a: &PublicMatrix, db: &Database) -> Result<Hint, LweError> {
 pub fn compute_hint_parallel_with_threads(
     a: &PublicMatrix,
     db: &Database,
+    limits: &Limits,
     threads: usize,
 ) -> Result<Hint, LweError> {
-    let (rows, lwe_dim, cols) = check_hint_shapes(a, db)?;
+    let (rows, lwe_dim, cols) = check_hint_shapes(a, db, limits)?;
     let (rows_us, lwe_dim_us, cols_us) = (rows as usize, lwe_dim as usize, cols as usize);
     let macs = u64::from(rows) * u64::from(lwe_dim) * u64::from(cols);
     if threads <= 1 || macs < parallel::PAR_MIN_HINT_MACS {
-        return compute_hint(a, db);
+        return compute_hint(a, db, limits);
     }
 
     let mut h = vec![0u32; lwe_dim_us * cols_us];
@@ -571,7 +622,7 @@ mod tests {
             let cells = make_cells(rows, cols, lwe.plaintext_modulus());
             let db = Database::from_zp(shape, lwe, cells.clone(), &limits).unwrap();
 
-            let got = compute_hint(&a, &db).unwrap();
+            let got = compute_hint(&a, &db, &Limits::DEFAULT).unwrap();
             let expected = naive_hint(
                 a.as_slice(),
                 &cells,
@@ -746,12 +797,53 @@ mod tests {
         let lwe = LweParams::from_bits(8, 8, Centering::Canonical).unwrap();
         let shape = Shape::new(5, 3).unwrap();
         let db = Database::from_zp(shape, lwe, make_cells(5, 3, 256), &limits).unwrap();
-        let err = compute_hint(&a, &db).unwrap_err();
+        let err = compute_hint(&a, &db, &Limits::DEFAULT).unwrap_err();
         assert_eq!(
             err,
             LweError::ParamsMismatch {
                 what: "public matrix row count does not match database row count"
             }
         );
+    }
+
+    /// F-LWEB-19: `compute_hint*` check the hint size against `Limits` themselves.
+    #[test]
+    fn compute_hint_checks_limits_before_allocating() {
+        let seed = [0x12u8; 32];
+        let a = expand_public_matrix(&seed, 4, 8, &Limits::DEFAULT).unwrap();
+        let lwe = LweParams::from_bits(8, 8, Centering::Canonical).unwrap();
+        let shape = Shape::new(4, 3).unwrap();
+        let db = Database::from_zp(shape, lwe, make_cells(4, 3, 256), &Limits::DEFAULT).unwrap();
+        // n * omega = 8 * 3 = 24 words.
+        let tight = Limits {
+            max_buffer_words: 23,
+        };
+        let want = LweError::AllocationTooLarge {
+            what: "hint",
+            words: 24,
+            max: 23,
+        };
+        assert_eq!(compute_hint(&a, &db, &tight).unwrap_err(), want);
+        assert_eq!(
+            compute_hint_parallel_with_threads(&a, &db, &tight, 4).unwrap_err(),
+            want
+        );
+        let exact = Limits {
+            max_buffer_words: 24,
+        };
+        assert!(compute_hint(&a, &db, &exact).is_ok());
+    }
+
+    /// F-LWEB-18: the `Debug` forms print the shape, never a buffer.
+    #[test]
+    fn debug_forms_are_o1_in_the_buffer_size() {
+        let a = expand_public_matrix(&[0x13u8; 32], 6, 8, &Limits::DEFAULT).unwrap();
+        let lwe = LweParams::from_bits(8, 8, Centering::Canonical).unwrap();
+        let shape = Shape::new(6, 40).unwrap();
+        let db = Database::from_zp(shape, lwe, make_cells(6, 40, 256), &Limits::DEFAULT).unwrap();
+        let h = compute_hint(&a, &db, &Limits::DEFAULT).unwrap();
+        assert_eq!(format!("{a:?}"), "PublicMatrix(6 x 8)");
+        assert_eq!(format!("{db:?}"), "Database(6 x 40)");
+        assert_eq!(format!("{h:?}"), "Hint(8 x 40)");
     }
 }

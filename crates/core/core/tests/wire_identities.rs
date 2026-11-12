@@ -134,6 +134,18 @@ fn hostile_counts_are_rejected_without_allocating() {
 }
 
 #[test]
+fn zero_width_vectors_encode_but_do_not_round_trip() {
+    // documented limitation of `Wire for Vec<T>` (T must consume a byte): the guard is one-sided
+    let v = vec![(), ()];
+    let bytes = v.to_bytes();
+    assert_eq!(bytes, 2u64.to_le_bytes());
+    assert!(matches!(
+        Vec::<()>::from_bytes(&bytes),
+        Err(keyword_pir_core::Error::Wire { .. })
+    ));
+}
+
+#[test]
 fn take_splits_and_rejects_short_input() {
     let mut s: &[u8] = &[1, 2, 3];
     assert_eq!(take(&mut s, 2).unwrap(), &[1, 2]);

@@ -6,7 +6,7 @@ error[E0277]: `MockIndexOnly` is not an additive PIR
   |             |
   |             required by a bound introduced by this call
   |
-  = note: Sigma_hom needs Agg and Recover*: use an additive PIR (FrodoPir, SimplePir, Spiral, Respire), or switch to `PartiteReduction`
+  = note: Sigma_hom needs Agg and Recover*: use an additive PIR such as `FrodoPir` (RLWE schemes are deferred), or switch to `PartiteReduction`
   = help: the following other types implement trait `keyword_pir_core::pir::AdditivePir`:
             Counting<P>
             MockPir

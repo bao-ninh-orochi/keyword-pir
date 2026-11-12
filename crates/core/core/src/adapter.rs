@@ -167,10 +167,15 @@ pub trait SumDecode: Adapter {
     note = "Sigma_hom needs a key-free Merge (Def. 5: all coefficients 1, as in `Bff`); use `PartiteReduction` for adapters with key-dependent coefficients such as `Ribbon`"
 )]
 pub trait Mergeable: SumDecode {
-    /// Coordinatewise sum mod `2^kappa`, written to `out`.
+    /// Coordinatewise sum mod `2^kappa`, written to `out`. Every cell must have `out.len()` elements; if one does
+    /// not, `out` is set to all zeros (the erased layer does the same on an error), so a wrong-length input can
+    /// never leave a partial sum behind. `check` then rejects the result except with probability `2^-f`.
     fn merge(&self, pp: &Self::Public, cells: &[&[u16]], out: &mut [u16]) {
         let mask = self.codec(pp).space().mask();
         out.fill(0);
+        if cells.iter().any(|c| c.len() != out.len()) {
+            return;
+        }
         for cell in cells {
             for (o, v) in out.iter_mut().zip(*cell) {
                 *o = o.wrapping_add(*v) & mask;
@@ -187,7 +192,7 @@ pub trait Mergeable: SumDecode {
 
 /// The sum decode as a free function (prototype C5): a subtrait cannot default a supertrait method, and a blanket
 /// `impl<A: SumDecode> Adapter for A` is E0210. `kappa` comes from the codec in `pp`. Returns `None` if the cells
-/// are ragged or empty.
+/// are ragged or empty, or if their number differs from `a.probes()`.
 pub fn sum_decode<A: SumDecode>(
     a: &A,
     pp: &A::Public,
@@ -196,7 +201,7 @@ pub fn sum_decode<A: SumDecode>(
 ) -> Option<Vec<u8>> {
     let mask = u64::from(a.codec(pp).space().mask());
     let first = cells.first()?;
-    if cells.iter().any(|c| c.len() != first.len()) {
+    if cells.len() != a.probes() || cells.iter().any(|c| c.len() != first.len()) {
         return None;
     }
     let mut coef = vec![0u16; cells.len()];

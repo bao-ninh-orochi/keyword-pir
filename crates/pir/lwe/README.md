@@ -24,7 +24,7 @@ on `OnePerRow`.
 Shape policies resolve `N` cells of width `w` into `rho` rows and `L` lanes
 (`omega = L*w`): `OnePerRow` gives `(N, 1)`, `Square` gives `L = round(sqrt(N/w))` and
 `rho = ceil(N/L)`, `Lanes(L)` gives `rho = ceil(N/L)`, `Fixed { rows, lanes }` requires
-`N <= rows*lanes`. A cell is addressed as row `i / L`, lane `i % L`; indices in
+`N <= rows*lanes` and builds exactly `rows` rows (the slack is zero cells). A cell is addressed as row `i / L`, lane `i % L`; indices in
 `[N, rho*L)` read zero padding and `index >= rho*L` is `IndexOutOfRange`.
 
 ## Payload sizes (bytes, asserted against the wire)
@@ -79,10 +79,29 @@ pass, centering included), `expand` (ChaCha20 from `ctx.seed().derive("lwe/matri
 twins run and are bit-identical. The library reads no environment variable. `rng` is
 unused: LWE secrets are drawn per query.
 
+## Limits, targets, secrets
+
+The crate builds on 64-bit targets only (`compile_error!` otherwise): `Limits::DEFAULT`
+admits 2^31-word buffers. A hint of more than `u32::MAX` words is refused at plan and
+setup whatever the `Limits` (its wire form counts words in a `u32`). A client made by
+`client_init` expands `A` under `Limits::DEFAULT` (an 8 GiB ceiling for a received
+`Public`); `client_init_with_limits` sets another. A query state carries the matrix seed of
+its instance in memory, so `recover*` and `recover_sum` refuse a foreign or permuted state
+with `Mismatch`. The negated secret, `sᵀH`, the pre-rounding vector and the decoded
+`omega`-vector are wiped on drop; no `Debug` prints the secret or the queried lane.
+
+Constant time: the ternary sampler (the FrodoPIR secret and error) maps a draw to
+`0, 1, -1` without a branch or lookup on the value; the Gaussian sampler (the SimplePIR
+error) applies its sign without a branch but indexes a weight table by the candidate and
+branches on acceptance, so it is **not** constant time (a constant-time sampler would change
+the RNG stream and every pinned answer). The reference profile is not otherwise hardened
+against co-located cache or branch observers.
+
 ## Features
 
 `fast-kernel` enables `KernelProfile::Fast`: threaded row blocks over the same kernel,
-bit-equal to `Reference`, reported separately (`Profile::Fast`).
+bit-equal to `Reference`, reported separately (`Profile::Fast`). Products under 2^20 words
+of `D` per thread run as one call on the calling thread; the worker count is resolved once.
 
 ## Tests
 

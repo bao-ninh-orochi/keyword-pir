@@ -10,11 +10,13 @@ pub struct Stopwatch(Instant);
 
 impl Stopwatch {
     /// Start timing now.
+    #[must_use]
     pub fn start() -> Self {
         Stopwatch(Instant::now())
     }
 
     /// Nanoseconds since [`Stopwatch::start`], saturating at `u64::MAX`.
+    #[must_use]
     pub fn elapsed_ns(&self) -> u64 {
         u64::try_from(self.0.elapsed().as_nanos()).unwrap_or(u64::MAX)
     }
@@ -47,6 +49,7 @@ pub struct BuildCtx {
 
 impl BuildCtx {
     /// `Limits::DEFAULT`, one thread, empty log.
+    #[must_use]
     pub fn new(seed: Seed) -> Self {
         BuildCtx {
             seed,
@@ -57,28 +60,33 @@ impl BuildCtx {
     }
 
     /// Replace the allocation ceiling.
+    #[must_use]
     pub fn with_limits(mut self, l: Limits) -> Self {
         self.limits = l;
         self
     }
 
     /// Set the thread count for untimed preambles; values below 1 are raised to 1.
+    #[must_use]
     pub fn with_threads(mut self, t: usize) -> Self {
         self.threads = t.max(1);
         self
     }
 
     /// The build seed.
+    #[must_use]
     pub fn seed(&self) -> &Seed {
         &self.seed
     }
 
     /// The allocation ceiling.
+    #[must_use]
     pub fn limits(&self) -> &Limits {
         &self.limits
     }
 
     /// Threads for untimed preambles (output must not depend on it).
+    #[must_use]
     pub fn threads(&self) -> usize {
         self.threads
     }
@@ -116,6 +124,7 @@ impl BuildCtx {
     }
 
     /// Child with seed `seed.derive(label)`, same limits and threads, empty log.
+    #[must_use]
     pub fn child(&self, label: &str) -> BuildCtx {
         BuildCtx {
             seed: self.seed.derive(label),
@@ -126,6 +135,7 @@ impl BuildCtx {
     }
 
     /// Child with seed `seed.derive_indexed(label, index)`, same limits and threads, empty log.
+    #[must_use]
     pub fn child_indexed(&self, label: &str, index: u32) -> BuildCtx {
         BuildCtx {
             seed: self.seed.derive_indexed(label, u64::from(index)),
@@ -146,6 +156,7 @@ impl BuildCtx {
     }
 
     /// The phase log.
+    #[must_use]
     pub fn phases(&self) -> &[PhaseRecord] {
         &self.phases
     }

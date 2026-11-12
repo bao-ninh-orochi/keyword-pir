@@ -113,16 +113,19 @@ impl Caps {
     pub const MULTI_SERVER: Caps = Caps(32);
 
     /// True if every flag of `o` is set.
+    #[must_use]
     pub const fn contains(self, o: Caps) -> bool {
         self.0 & o.0 == o.0
     }
 
     /// Flag union, usable in `const` context.
+    #[must_use]
     pub const fn union(self, o: Caps) -> Caps {
         Caps(self.0 | o.0)
     }
 
     /// True if no flag is set.
+    #[must_use]
     pub const fn is_empty(self) -> bool {
         self.0 == 0
     }

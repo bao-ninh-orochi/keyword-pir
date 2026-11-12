@@ -6,14 +6,14 @@
 //!
 //! Encoding: SHAKE128( "keyword-pir/v1" || le64(len(domain)) || domain || seed(32)
 //! || le64(index) || le64(len(key)) || key ). API:
-//! `Xof::new(&str, &[u8; 32], u64, &[u8])`, `Xof::{read, next_u64, below}`,
+//! `Xof::{new, new_reserved}(&str, &[u8; 32], u64, &[u8])`, `Xof::{read, next_u64, below}`,
 //! `derive_seed`, `derive_seed_indexed`, `master_from_u64`, `fingerprint`,
 //! `hash_u64`, `hash_below`, `HashError`, `PROTOCOL_TAG`.
-//! Dev-dependency: `shake = "0.1.0"` (raw primitive checks).
+//! The raw primitive checks use `shake`, a normal dependency of the crate.
 
 use keyword_pir_hash::{
-    HashError, PROTOCOL_TAG, Xof, derive_seed, derive_seed_indexed, fingerprint, hash_below,
-    hash_u64, master_from_u64,
+    HashError, PROTOCOL_TAG, RESERVED_DOMAINS, Xof, derive_seed, derive_seed_indexed, fingerprint,
+    hash_below, hash_u64, master_from_u64,
 };
 use shake::{ExtendableOutput, Shake128, Update, XofReader};
 
@@ -38,7 +38,12 @@ fn shake(msg: &[u8], n: usize) -> Vec<u8> {
 }
 
 fn stream(domain: &str, seed: &[u8; 32], index: u64, key: &[u8], n: usize) -> Vec<u8> {
-    let mut x = Xof::new(domain, seed, index, key);
+    // the reserved domains ("seed", ...) are opened on purpose here
+    let mut x = if RESERVED_DOMAINS.contains(&domain) {
+        Xof::new_reserved(domain, seed, index, key)
+    } else {
+        Xof::new(domain, seed, index, key)
+    };
     let mut out = vec![0u8; n];
     x.read(&mut out);
     out
@@ -524,6 +529,20 @@ const BOUNDARY: &[(Tuple, Tuple)] = &[
             "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
             0x0000000000000000,
             "62",
+        ),
+    ),
+    (
+        (
+            "a",
+            "620102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+            0x0000000000000000,
+            "00",
+        ),
+        (
+            "ab",
+            "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00",
+            0x0100000000000000,
+            "",
         ),
     ),
 ];

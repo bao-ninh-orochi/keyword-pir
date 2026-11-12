@@ -17,16 +17,16 @@ canonical sub-Gaussian ternary tail follow interleaved-bff-pir `crates/ibff-frod
 |---|---|---|
 | `src/kernel/matvec.rs` | `src/matvec.rs` | none (verbatim) |
 | `src/arith.rs` | `src/arith.rs` | none (verbatim) |
-| `src/scheme.rs` | `src/scheme.rs` | rand 0.10 paths (`rand_core::CryptoRng`); `Frodo::DEFAULT_CENTERING` is `Centered` (D116) |
-| `src/sampler.rs` | `src/sampler.rs` | rand 0.10 renames (`Rng`, `rand_core`); env-var doc line dropped |
-| `src/parallel.rs` | `src/parallel.rs` | environment variable and `setup_threads()` deleted; threads come from `BuildCtx` |
+| `src/scheme.rs` | `src/scheme.rs` | rand 0.10 paths (`rand_core::CryptoRng`); `Frodo::DEFAULT_CENTERING` is `Centered` (D116); `LweScheme::WIRE_ID` |
+| `src/sampler.rs` | `src/sampler.rs` | rand 0.10 renames (`Rng`, `rand_core`); env-var doc line dropped; branch-free ternary mapping and Gaussian sign (same stream) |
+| `src/parallel.rs` | `src/parallel.rs` | environment variable and `setup_threads()` deleted; threads come from `BuildCtx`; `spawn_or_run` falls back inline when a thread cannot be spawned |
 | `src/params.rs` | `src/params.rs` | `Limits` moves to core (`check_limit` helper); `Seed`, `LweParams`, `Shape` crate-private |
-| `src/matrix.rs` | `src/matrix.rs` | `Database::lift(CellMatrix, ..)` (one fused u16 to u32 pass); `from_zp` test-only; env-var wrappers deleted |
-| `src/engine.rs` | `src/pir.rs` | crate-private; `Zeroizing` secrets with redacted `Debug`; `sample_secret` + `public_half` split; `recover_sum`; `answer_fast` (feature `fast-kernel`) |
+| `src/matrix.rs` | `src/matrix.rs` | `Database::lift(CellMatrix, ..)` (one fused u16 to u32 pass); `from_zp` test-only; env-var wrappers deleted; `lift` checks `c < p`; `compute_hint*` take `&Limits`; short `Debug` |
+| `src/engine.rs` | `src/pir.rs` | crate-private; `Zeroizing` secrets with redacted `Debug`; `sample_secret` + `public_half` split; `recover_sum`; `answer_fast` (feature `fast-kernel`); `validate_query` split from the apply step; hint bounded by `u32::MAX` words; wiped pre-rounding vector |
 | `src/bounds.rs` | `src/bounds.rs` | `Log2Prob` boundary, `u64` rows, labelled sub-Gaussian forms, merged bounds, `bound_forms`, `max_kappa`; `log2_add` dropped; the ternary paper form is the Bernstein tail (D117, LanePIR: Hoeffding), the Hoeffding values are a test-local reference |
 | `src/size.rs` | `src/size.rs` | `public_bytes`, `client_resident_bytes` added |
 | `src/error.rs` | `src/error.rs` | crate-private; `From<LweError> for Error` |
-| `src/engine_tests/{lemma_1,validation,parallel_equivalence}.rs` | `tests/*.rs` | moved into the crate (the engine is crate-private); imports retargeted |
+| `src/engine_tests/{lemma_1,validation,parallel_equivalence}.rs` | `tests/*.rs` | moved into the crate (the engine is crate-private); imports retargeted; `compute_hint*` call sites take `&Limits` |
 | `tests/noise_margin.rs` | `tests/noise_margin.rs` | rand 0.10 import; four `#[ignore]` paper-scale probes |
 
 Not ported: LanePIR's `README.md` and `CLAUDE.md` (this crate has its own README).
