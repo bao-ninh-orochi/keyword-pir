@@ -48,6 +48,9 @@ pub enum Cmd {
     /// from the recipe's seed). Exit 3 when a present key does not decode, an absent key does not give bottom,
     /// the pins of a paper-scale run drift, the delta target is missed, the measured query or answer bytes
     /// differ from the cost columns, or a recipe documented as refused (`expect_failure`) builds.
+    ///
+    /// The generator behind Setup and every Query is a fixed seed, so a run is reproducible; the report says so.
+    /// A real client's query randomness must be fresh and secret.
     Run(RunArgs),
     /// Show how one key travels through a composition
     Trace(TraceArgs),
@@ -245,7 +248,7 @@ pub struct RunArgs {
     /// Present keys and absent keys to check, 1 to 2^20 (at most `--m` present keys are checked)
     #[arg(long, default_value_t = 16)]
     pub keys: u32,
-    /// Run an INSECURE entry (MockPir)
+    /// Run an INSECURE entry (`MockPir`)
     #[arg(long)]
     pub allow_insecure: bool,
     /// Write the result document (`keyword-pir/result/v1`) to this file (an existing file is replaced)
@@ -279,7 +282,7 @@ pub struct TraceArgs {
     /// cell or matrix count
     #[arg(long)]
     pub server: bool,
-    /// Run an INSECURE entry (MockPir)
+    /// Run an INSECURE entry (`MockPir`)
     #[arg(long)]
     pub allow_insecure: bool,
     /// The output format

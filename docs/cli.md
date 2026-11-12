@@ -252,6 +252,8 @@ Build a recipe on a small store and check present and absent keys
 
 The store is the bench's synthetic one (present keys are the 8-byte little-endian indices, values come from the recipe's seed). Exit 3 when a present key does not decode, an absent key does not give bottom, the pins of a paper-scale run drift, the delta target is missed, the measured query or answer bytes differ from the cost columns, or a recipe documented as refused (`expect_failure`) builds.
 
+The generator behind Setup and every Query is a fixed seed, so a run is reproducible; the report says so. A real client's query randomness must be fresh and secret.
+
 Usage: keyword-pir run [OPTIONS] <VARIANT>
 
 Arguments:
@@ -268,7 +270,7 @@ Options:
           [default: 16]
 
       --allow-insecure
-          Run an INSECURE entry (MockPir)
+          Run an INSECURE entry (`MockPir`)
 
       --out <FILE>
           Write the result document (`keyword-pir/result/v1`) to this file (an existing file is replaced)
@@ -299,7 +301,7 @@ Options:
           Also add the server-side sizes: a `server_view = attached` marker on the construction and the adapter's cell or matrix count
 
       --allow-insecure
-          Run an INSECURE entry (MockPir)
+          Run an INSECURE entry (`MockPir`)
 
       --format <FORMAT>
           The output format
