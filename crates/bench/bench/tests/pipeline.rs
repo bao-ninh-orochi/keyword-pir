@@ -396,6 +396,7 @@ fn setup_writes_one_row_per_trial_with_equal_digests() {
         );
         assert!(col(&h, r, "hint_s").parse::<f64>().unwrap() > 0.0);
     }
+    // Each trial's db_digest comes from its own encode (tests/setup_det.rs injects a flaky one that fails).
     assert_eq!(
         col(&h, &rows[0], "db_digest"),
         col(&h, &rows[2], "db_digest")

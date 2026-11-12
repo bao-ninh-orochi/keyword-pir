@@ -294,18 +294,38 @@ pub fn setup(a: &SetupArgs) -> Result<(), BenchError> {
         r.variant, r.store.m, a.trials
     );
     let (rows, facts) = dispatch_or_err(&r, SetupVisitor { spec })??;
+    let contract = write_setup_rows(&results, &r.variant.to_string(), &rows)?;
+    // After the append: a refused row leaves no pin behind.
     if existing.is_none() && !in_recipe {
         store.store(&variant, &r, &facts)?;
     }
-    let mut sink = PlainSink::open(&results, Kind::Bench(Bench::Setup))?;
+    sidecar::record(
+        &results,
+        &meta,
+        &r,
+        pin_label(existing.is_some(), in_recipe),
+        &table,
+        contract,
+    )
+}
+
+/// Write the rows of one setup run to `setup.csv`, after SETUP-DET: a non-deterministic setup leaves no row
+/// behind (F-BENA-18). Returns whether every row met the contract.
+///
+/// # Errors
+/// [`BenchError::Invariant`] from [`check_setup_det`]; the sink's errors.
+pub fn write_setup_rows(
+    results: &Path,
+    variant: &str,
+    rows: &[RowBuilder],
+) -> Result<bool, BenchError> {
+    let det = check_setup_det(variant, rows);
+    println!("setup: DET (digests equal across trials): {}", det.is_ok());
+    det?;
+    let mut sink = PlainSink::open(results, Kind::Bench(Bench::Setup))?;
     let mut contract = true;
-    let mut digests = Vec::new();
-    for row in &rows {
+    for row in rows {
         contract &= row.get("contract") == Some("1");
-        digests.push((
-            row.get("db_digest").unwrap_or("").to_string(),
-            row.get("hint_digest").unwrap_or("").to_string(),
-        ));
         sink.append(row)?;
         println!(
             "setup: trial {}: total {} s (fit {}, place {}, solve {}, peel {}, hint {})",
@@ -333,24 +353,31 @@ pub fn setup(a: &SetupArgs) -> Result<(), BenchError> {
             );
         }
     }
-    let det = digests.windows(2).all(|w| w[0] == w[1]);
-    println!("setup: DET (digests equal across trials): {det}");
-    if !det {
-        return Err(BenchError::Invariant {
-            what: format!(
-                "{}: the digests differ across trials (SETUP-DET)",
-                r.variant
-            ),
-        });
+    Ok(contract)
+}
+
+/// SETUP-DET: the `db_digest` and the `hint_digest` of every trial equal those of the first. `db_digest` is
+/// compared as each trial's row carries it, so a trial whose database differs fails on `db_digest`.
+///
+/// # Errors
+/// [`BenchError::Invariant`] naming the column and the trial that differ.
+pub fn check_setup_det(variant: &str, rows: &[RowBuilder]) -> Result<(), BenchError> {
+    for col in ["db_digest", "hint_digest"] {
+        let Some(first) = rows.first().and_then(|r| r.get(col)) else {
+            continue;
+        };
+        for (i, row) in rows.iter().enumerate().skip(1) {
+            if row.get(col) != Some(first) {
+                return Err(BenchError::Invariant {
+                    what: format!(
+                        "{variant}: {col} of trial {} differs from trial 1 (SETUP-DET); no row was written",
+                        i + 1
+                    ),
+                });
+            }
+        }
     }
-    sidecar::record(
-        &results,
-        &meta,
-        &r,
-        pin_label(existing.is_some(), in_recipe),
-        &table,
-        contract,
-    )
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------------------------------------

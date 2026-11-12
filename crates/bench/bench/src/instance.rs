@@ -520,10 +520,22 @@ impl KeywordVisitor for SetupVisitor {
         let (store, kv) = store_of(r)?;
         let plan = k.plan(&store)?;
         guard::preflight_memory(memory_estimate(&plan.cost).peak_bytes, spec.max_mem_gb)?;
-        // Untimed: the digest of the relaxed database, a pure function of (config, store, seed).
-        let probe: ShapeProbe =
-            k.probe_shape(&kv as &dyn KvSource, &mut BuildCtx::new(r.seed.clone()))?;
-        let db_digest = hex(&probe.db_digest);
+        if spec.trials == 0 {
+            return Err(BenchError::InvalidArgs {
+                what: "setup needs at least one trial".into(),
+            });
+        }
+        // Untimed, before the first trial: one digest of the relaxed database per trial, each from its own
+        // encode. The database is a pure function of (config, store, seed), so SETUP-DET compares them, and the
+        // hint digests of the timed trials, across trials (F-BENA-04). The digested object is the adapter's
+        // relaxed database re-encoded for that trial, not the timed trial's own server state (which has no
+        // digest hook); the timed trial is covered by `hint_digest`.
+        let mut db_digests = Vec::new();
+        for _ in 0..spec.trials {
+            let probe: ShapeProbe =
+                k.probe_shape(&kv as &dyn KvSource, &mut BuildCtx::new(r.seed.clone()))?;
+            db_digests.push(hex(&probe.db_digest));
+        }
 
         let mut rows_out = Vec::new();
         let mut facts_out = None;
@@ -557,7 +569,10 @@ impl KeywordVisitor for SetupVisitor {
             }
             let ph = phases::summarize(&s.report);
             let hint_digest = sha256_hex(&s.public.to_bytes());
-            let public_bytes = s.public.payload_len() as u64;
+            if trial == 1 {
+                // D119 for setup rows too: no row of an instance that misses its target is written.
+                rows::check_delta_target(r, &bounds)?;
+            }
             let check_now =
                 spec.selfcheck == "every" || (spec.selfcheck == "last" && trial == spec.trials);
             let mut cpriv = s.client;
@@ -607,16 +622,15 @@ impl KeywordVisitor for SetupVisitor {
             row.set("hint_s", ph.hint)?;
             row.set("encode_s", ph.encode())?;
             row.set("total_s", total)?;
-            row.set("db_digest", &db_digest)?;
+            row.set("db_digest", &db_digests[(trial - 1) as usize])?;
             row.set("hint_digest", hint_digest)?;
             row.set("attempts", s.report.attempts)?;
             row.set("selfcheck", spec.selfcheck)?;
-            let _ = (bounds, public_bytes);
             rows_out.push(row);
             facts_out = Some(facts);
         }
-        let facts = facts_out.ok_or_else(|| BenchError::InvalidArgs {
-            what: "setup needs at least one trial".into(),
+        let facts = facts_out.ok_or_else(|| BenchError::Invariant {
+            what: "setup ran no trial".into(),
         })?;
         Ok((rows_out, facts))
     }
