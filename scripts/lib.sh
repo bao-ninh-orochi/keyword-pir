@@ -33,11 +33,6 @@ usage() {
   awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"
 }
 
-# repo_root: absolute path of the repository root (parent of scripts/).
-repo_root() {
-  cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd
-}
-
 # sha256_of: print the sha256 (hex) of stdin; works with GNU and macOS tools.
 sha256_of() {
   if command -v sha256sum >/dev/null 2>&1; then
@@ -73,12 +68,16 @@ KWPIR_CHALAMET_COMMIT=7a709e68c835208f396cdc5f9715808e0b7791f8
 # Provenance
 # ---------------------------------------------------------------------------
 
-# git_commit: 12 hex digits, with a -dirty suffix if the tree has uncommitted
-# changes relative to HEAD. Every CSV row's git_commit column comes from this.
+# git_commit: 12 hex digits, with a -dirty suffix if the tree differs from HEAD:
+# a modified or staged tracked file, an untracked file that is not git-ignored
+# (a new recipe or source file), or a `.cargo/config*` file (git-ignored, yet it
+# can change codegen). results/ is excluded: a run writes there. Every CSV row's
+# git_commit column comes from this.
 git_commit() {
-  local hash
+  local hash status
   hash=$(git rev-parse --short=12 HEAD 2>/dev/null) || die "git_commit: not a git checkout"
-  if git diff --quiet HEAD -- 2>/dev/null; then
+  status=$(git status --porcelain --untracked-files=normal -- . ':!results' 2>/dev/null || true)
+  if [ -z "$status" ] && ! [ -f .cargo/config.toml ] && ! [ -f .cargo/config ]; then
     printf '%s\n' "$hash"
   else
     printf '%s-dirty\n' "$hash"
@@ -135,21 +134,15 @@ export_provenance() {
 # Running bench targets (the recipe registry is the bench binary's `list`, D36)
 # ---------------------------------------------------------------------------
 
-# run_bench <bench> [args...]: cargo bench -p keyword-pir-bench --bench <bench>.
-run_bench() {
-  local bench="$1"
-  shift
-  cargo bench --locked -p keyword-pir-bench --bench "$bench" -- "$@"
-}
-
 # run_bb <subcommand> [args...]: the keyword-pir-bench binary.
 run_bb() {
   cargo run --locked -q --release -p keyword-pir-bench -- "$@"
 }
 
 # load_recipes: defines KWPIR_T2_VARIANTS (23), KWPIR_T3_VARIANTS (12),
-# KWPIR_SETUP_VARIANTS (4), KWPIR_DEV_VARIANTS and KWPIR_PAPER_RECIPES from
-# the recipe files, so no script mirrors the registry by hand.
+# KWPIR_SETUP_VARIANTS (4), KWPIR_DEV_VARIANTS, KWPIR_MOCK_VARIANTS and
+# KWPIR_PAPER_RECIPES (not read by any script) from the recipe files (`keyword-pir-bench list --format sh`), so no script mirrors the
+# registry by hand.
 load_recipes() {
   local text
   text=$(run_bb list --format sh) || die "load_recipes: keyword-pir-bench list failed"
@@ -172,25 +165,49 @@ check_toolchain() {
   esac
 }
 
-# check_rustflags [--allow-rustflags]: refuses a non-contract build: a
-# non-empty RUSTFLAGS, CARGO_BUILD_RUSTFLAGS or CARGO_ENCODED_RUSTFLAGS, or a
-# `rustflags` line in ./.cargo/config.toml or ~/.cargo/config.toml (for
+# contract_env: print, one NAME=value per line, every set environment variable
+# that changes codegen or the compiler cargo runs: RUSTFLAGS and its two cargo
+# spellings, CARGO_TARGET_<TRIPLE>_RUSTFLAGS, CARGO_PROFILE_{BENCH,RELEASE}_*,
+# CARGO_BUILD_TARGET and RUSTC. Empty values do not count.
+# The pattern is exported so a nested `bash -c` (toolchain.txt) uses the same one.
+export KWPIR_CONTRACT_ENV_RE='^(RUSTFLAGS|CARGO_BUILD_RUSTFLAGS|CARGO_ENCODED_RUSTFLAGS|CARGO_TARGET_[A-Za-z0-9_]+_RUSTFLAGS|CARGO_PROFILE_(BENCH|RELEASE)_[A-Za-z0-9_]+|CARGO_BUILD_TARGET|RUSTC)=.'
+contract_env() {
+  env | grep -E "$KWPIR_CONTRACT_ENV_RE" || true
+}
+
+# check_rustflags [--allow-rustflags]: refuses a non-contract build: any
+# variable of contract_env, or a `rustflags` line in a `.cargo/config.toml` or
+# `.cargo/config` of the current directory or any ancestor, or in
+# ${CARGO_HOME:-$HOME/.cargo}/config{,.toml} (cargo reads all of them; for
 # example `-C target-cpu=native`). Checked relative to the current directory,
 # so a caller that cd's into a baseline's checkout picks up that checkout's own
 # config. --allow-rustflags downgrades the refusal to a warning.
 check_rustflags() {
-  local allow=0 reason=""
+  local allow=0 reason="" first d f
   [ "${1:-}" = "--allow-rustflags" ] && allow=1
-  if [ -n "${RUSTFLAGS:-}" ]; then
-    reason="RUSTFLAGS is set ('$RUSTFLAGS')"
-  elif [ -n "${CARGO_BUILD_RUSTFLAGS:-}" ]; then
-    reason="CARGO_BUILD_RUSTFLAGS is set ('$CARGO_BUILD_RUSTFLAGS')"
-  elif [ -n "${CARGO_ENCODED_RUSTFLAGS:-}" ]; then
-    reason="CARGO_ENCODED_RUSTFLAGS is set ('$CARGO_ENCODED_RUSTFLAGS')"
-  elif [ -f .cargo/config.toml ] && grep -q 'rustflags' .cargo/config.toml 2>/dev/null; then
-    reason="./.cargo/config.toml sets rustflags"
-  elif [ -f "$HOME/.cargo/config.toml" ] && grep -q 'rustflags' "$HOME/.cargo/config.toml" 2>/dev/null; then
-    reason="\$HOME/.cargo/config.toml sets rustflags"
+  first=$(contract_env | head -n 1)
+  if [ -n "$first" ]; then
+    reason="the environment sets $first"
+  else
+    d=$(pwd -P)
+    while [ -z "$reason" ]; do
+      for f in "$d/.cargo/config.toml" "$d/.cargo/config"; do
+        if [ -f "$f" ] && grep -qE '^[^#]*rustflags' "$f" 2>/dev/null; then
+          reason="$f sets rustflags"
+          break
+        fi
+      done
+      [ "$d" = / ] && break
+      d=$(dirname "$d")
+    done
+    if [ -z "$reason" ]; then
+      for f in "${CARGO_HOME:-$HOME/.cargo}/config.toml" "${CARGO_HOME:-$HOME/.cargo}/config"; do
+        if [ -f "$f" ] && grep -qE '^[^#]*rustflags' "$f" 2>/dev/null; then
+          reason="$f sets rustflags"
+          break
+        fi
+      done
+    fi
   fi
   if [ -n "$reason" ]; then
     if [ "$allow" -eq 1 ]; then
@@ -238,14 +255,14 @@ check_idle() {
   return 0
 }
 
-# check_clean_tree: warns when `git status --porcelain` is non-empty. Pins
-# written by the `pins` step may dirty the tree; the commit column carries the
-# -dirty suffix either way.
+# check_clean_tree: warns when git_commit would carry -dirty: `git status
+# --porcelain` (tracked changes and untracked, non-ignored files, results/
+# excluded) lists something. Pins written by the `pins` step may dirty the tree.
 check_clean_tree() {
   local dirty
-  dirty=$(git status --porcelain 2>/dev/null || true)
+  dirty=$(git status --porcelain --untracked-files=normal -- . ':!results' 2>/dev/null || true)
   if [ -n "$dirty" ]; then
-    warn "check_clean_tree: the working tree has uncommitted changes (rows will carry a -dirty git_commit):"
+    warn "check_clean_tree: the working tree has uncommitted or untracked files (rows will carry a -dirty git_commit):"
     printf '%s\n' "$dirty" | awk 'NR <= 10' | while IFS= read -r line; do
       warn "  $line"
     done

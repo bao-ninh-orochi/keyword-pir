@@ -5,3 +5,12 @@
 # The decision log is copied verbatim from the design and quotes the banned word
 # once, to state the rule itself (D31).
 docs/decisions.md|(never "scan")
+#
+# The rule statements themselves (the root CLAUDE.md section 9 and the wording
+# note of docs/paper-numbers.md) name the banned phrases.
+CLAUDE.md|Never use "scan" or "scans"
+CLAUDE.md|never say Answer runs over the whole database
+docs/paper-numbers.md|runs over the whole database, since
+# A ported file (ported.lock verbatim, so its body cannot be reworded): the
+# word describes scanning the set bits of a bit-vector, not server work.
+crates/adapters/ribbon/src/word.rs|scanning the set bits

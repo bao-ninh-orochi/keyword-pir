@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Fast smoke test: run every bench target and every bench subcommand at tiny
-# scale, end to end, into a throwaway results directory (results/.smoke), so the
-# whole harness -- the recipe registry, the answer and setup benches, the CSV
-# writer, pins, the expansion study, appb and the report generator -- is
-# exercised in a minute or two.
+# Fast smoke test: run the answer and setup bench targets and the list, params,
+# pins, expand, appb and report subcommands at tiny scale, end to end, into a
+# throwaway results directory (results/.smoke), so the harness -- the recipe
+# registry, the answer and setup benches, the CSV writer, pins, the expansion
+# study, appb and the report generator -- is exercised in a few minutes (about a
+# minute warm). It does not run the kernel_parity bench or the drift subcommand.
 #
 # The answer and setup benches run with reduced knobs (--samples 10
 # --warmup-secs 1 --measurement-secs 1), which marks their rows contract = 0 on
@@ -11,8 +12,10 @@
 # recipe of m = 10^6 runs here. The script fails if any step exits non-zero, or
 # if the generated report contains "error reading": a CSV that failed to parse,
 # which `report` renders inline instead of aborting, so this script greps for it.
-# CI runs it with RUSTFLAGS="" (lib.sh refuses any non-empty RUSTFLAGS). Nothing here is
-# measured, so the build drops LTO and uses 16 codegen units to stay within about three minutes.
+# CI runs it with RUSTFLAGS="" (lib.sh refuses any non-empty RUSTFLAGS, and any
+# CARGO_PROFILE_* variable set on entry). Nothing here is measured, so the
+# build drops LTO and uses 16 codegen units; the script exports those
+# overrides itself after the guard.
 #
 # Usage:
 #   scripts/smoke.sh

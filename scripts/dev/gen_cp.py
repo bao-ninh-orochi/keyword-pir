@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Clopper-Pearson reference table for keyword-pir-testkit (becomes scripts/dev/gen_cp.py).
+"""Clopper-Pearson reference table for keyword-pir-testkit.
 
 Pure standard library (decimal + fractions + math): mpmath/scipy are NOT needed.
 
@@ -14,11 +14,15 @@ Method: float bisection in log space to bracket, then Newton in 50-digit Decimal
 regularised incomplete beta (Lentz continued fraction, Stirling log-gamma). Self-tests
 compare against exact binomial tail sums for small n.
 
-Outputs (next to this script, or --out DIR):
-    cp_table.csv     tag,k,n,alpha,lo,hi        (20 significant digits)
+Outputs (in crates/dev/testkit/tests/data, or --out DIR, created if missing):
+    cp_table.csv     tag,k,n,alpha,lo,hi        (20 significant digits; committed)
     power_table.csv  design power rule: for each (n, claim) the critical count and the
-                     detection probability against a factor-2 excess (08 section 4).
+                     detection probability against a factor-2 excess (08 section 4);
+                     a design aid, not committed.
 Usage: python3 gen_cp.py [--out DIR] [--check]
+    --check  run the self-tests, then regenerate cp_table.csv in memory and fail unless it
+             is byte-identical to the committed crates/dev/testkit/tests/data/cp_table.csv.
+The self-tests are explicit checks, not `assert`s, so `python3 -O` keeps them.
 """
 import math
 import os
@@ -149,7 +153,7 @@ def _solve(a, b, target, increasing_in_x, k_for_log=None):
         x -= step
         if abs(step) < abs(x) * D("1e-45"): break
     res = abs(ibeta_dec(x, a, b) - target) / target
-    assert res < D("1e-35"), (a, b, target, res)
+    _require(res < D("1e-35"), ("beta inversion residual", a, b, target, res))
     return x
 
 def clopper_pearson(k, n, alpha=ALPHA):
@@ -167,18 +171,23 @@ def exact_tail_ge(k, n, p):  # exact Decimal binomial tail, small n
     p = D(p); q = 1 - p
     return sum(D(math.comb(n, j)) * p ** j * q ** (n - j) for j in range(k, n + 1))
 
+def _require(cond, what):
+    """Like `assert`, but not removed by `python -O`."""
+    if not cond:
+        raise AssertionError(what)
+
 def self_test():
     for n in (1, 2, 7, 30, 200):
         for k in sorted({0, 1, n // 2, n - 1, n}):
             if k < 0 or k > n: continue
             lo, hi = clopper_pearson(k, n)
             if k > 0:
-                assert abs(exact_tail_ge(k, n, lo) - ALPHA) / ALPHA < D("1e-30"), ("lo", k, n)
+                _require(abs(exact_tail_ge(k, n, lo) - ALPHA) / ALPHA < D("1e-30"), ("lo", k, n))
             if k < n:
-                assert abs((1 - exact_tail_ge(k + 1, n, hi)) - ALPHA) / ALPHA < D("1e-30"), ("hi", k, n)
-    lo, hi = clopper_pearson(0, 1000); assert abs(hi - (1 - ALPHA ** (D(1) / 1000))) < D("1e-50")
-    lo, hi = clopper_pearson(1000, 1000); assert abs(lo - ALPHA ** (D(1) / 1000)) < D("1e-50")
-    lo, _ = clopper_pearson(1, 1); assert abs(lo - ALPHA) < D("1e-50")   # I_x(1,1) = x
+                _require(abs((1 - exact_tail_ge(k + 1, n, hi)) - ALPHA) / ALPHA < D("1e-30"), ("hi", k, n))
+    lo, hi = clopper_pearson(0, 1000); _require(abs(hi - (1 - ALPHA ** (D(1) / 1000))) < D("1e-50"), "k = 0 closed form")
+    lo, hi = clopper_pearson(1000, 1000); _require(abs(lo - ALPHA ** (D(1) / 1000)) < D("1e-50"), "k = n closed form")
+    lo, _ = clopper_pearson(1, 1); _require(abs(lo - ALPHA) < D("1e-50"), "I_x(1,1) = x")
 
 # ---------- the table ----------
 def rows():
@@ -260,23 +269,46 @@ def power_rows():
         res.append((tag, n, p, exp, kc, power, hi0 < p / 4, exp >= 30 and power > 0.999, min_pow2_n(p)))
     return res
 
+def cp_table_text():
+    lines = ["tag,k,n,alpha,lo,hi\n"]
+    for tag, k, n in rows():
+        lo, hi = clopper_pearson(k, n)
+        fmt = lambda v: "0" if v == 0 else f"{v:.20e}"
+        lines.append(f"{tag},{k},{n},1e-6,{fmt(lo)},{fmt(hi)}\n")
+    return "".join(lines)
+
+def power_table_text():
+    lines = ["tag,n,claim,expected,k_crit,power_factor2,rate0_caught_by_quarter_claim,admitted,min_pow2_n\n"]
+    for tag, n, p, exp, kc, pw, c0, ok, mn in power_rows():
+        lines.append(f"{tag},{n},{p:.10g},{exp:.6g},{kc},{pw:.6f},{str(c0).lower()},{str(ok).lower()},{mn}\n")
+    return "".join(lines)
+
 def main():
-    out = os.path.dirname(os.path.abspath(__file__))
+    here = os.path.dirname(os.path.abspath(__file__))
+    data = os.path.normpath(os.path.join(here, "..", "..", "crates", "dev", "testkit", "tests", "data"))
+    out = data
     args = sys.argv[1:]
-    if "--out" in args: out = args[args.index("--out") + 1]
+    if "--out" in args:
+        i = args.index("--out")
+        if i + 1 >= len(args):
+            sys.exit("gen_cp.py: --out needs a DIR")
+        out = args[i + 1]
     self_test()
     if "--check" in args:
-        print("self-test ok"); return
-    with open(os.path.join(out, "cp_table.csv" if out != os.path.dirname(os.path.abspath(__file__)) else "s8-cp_table.csv"), "w") as fh:
-        fh.write("tag,k,n,alpha,lo,hi\n")
-        for tag, k, n in rows():
-            lo, hi = clopper_pearson(k, n)
-            fmt = lambda v: "0" if v == 0 else f"{v:.20e}"
-            fh.write(f"{tag},{k},{n},1e-6,{fmt(lo)},{fmt(hi)}\n")
-    with open(os.path.join(out, "power_table.csv" if out != os.path.dirname(os.path.abspath(__file__)) else "s8-power_table.csv"), "w") as fh:
-        fh.write("tag,n,claim,expected,k_crit,power_factor2,rate0_caught_by_quarter_claim,admitted,min_pow2_n\n")
-        for tag, n, p, exp, kc, pw, c0, ok, mn in power_rows():
-            fh.write(f"{tag},{n},{p:.10g},{exp:.6g},{kc},{pw:.6f},{str(c0).lower()},{str(ok).lower()},{mn}\n")
+        committed = os.path.join(data, "cp_table.csv")
+        if not os.path.isfile(committed):
+            sys.exit(f"gen_cp.py: {committed} does not exist")
+        with open(committed, newline="") as fh:
+            have = fh.read()
+        if have != cp_table_text():
+            sys.exit(f"gen_cp.py: {committed} differs from the regenerated table")
+        print("self-test ok; cp_table.csv is up to date")
+        return
+    os.makedirs(out, exist_ok=True)
+    with open(os.path.join(out, "cp_table.csv"), "w", newline="") as fh:
+        fh.write(cp_table_text())
+    with open(os.path.join(out, "power_table.csv"), "w", newline="") as fh:
+        fh.write(power_table_text())
 
 if __name__ == "__main__":
     main()

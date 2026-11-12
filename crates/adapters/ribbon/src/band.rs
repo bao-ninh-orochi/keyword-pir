@@ -2,13 +2,13 @@
 // Changed: adds `Band::trivial` (start 0, coefficient word 1), the total fallback of the band hash; everything else is unchanged.
 
 //! `Band<W>`: a validated band (start row plus coefficient word, `c_0 =
-//! 1`), the input to placement (`placement.rs`) and to the solver
+//! 1`), the input to placement (core's `Placer`) and to the solver
 //! (`solve.rs`).
 //!
 //! # Purpose
 //!
 //! Every key contributes one band vector `a(k) ∈ F_2^ρ`
-//! (`06-anylane.tex` Eq. `lane`), represented compactly as a start row
+//! (the band vector of `fig:anylane`), represented compactly as a start row
 //! `s(k)` plus a `β`-bit coefficient word `c(k)`: `a(k) = Σ_{j ∈ [β]}
 //! c_j(k)·u_{s(k)+j}`. `Band<W>` is the validated form of that pair —
 //! constructing one checks the two invariants placement and the solver
@@ -17,18 +17,18 @@
 //!
 //! # Design
 //!
-//! `Band::new`/`Band::from_le_bytes` are this crate's only band
-//! constructors, so every `Band<W>` that exists satisfies both
-//! invariants for the rest of its life (there is no setter). `c_0 = 1`
+//! `Band::new`/`Band::from_le_bytes` (and the crate-private total fallback `Band::trivial`, start 0
+//! and coefficient word 1) are this crate's only band constructors, so every `Band<W>` that exists
+//! satisfies both invariants for the rest of its life (there is no setter). `c_0 = 1`
 //! is what makes the elimination walk (`lane::walk`) well founded: an
 //! empty lane's row `s(k)` has no pivot, so a fresh band is always
 //! accepted there, and `Setup` never fails
-//! (`06-anylane.tex`, "Why placement is free").
+//! (`prop:anylane`: a new lane accepts every key).
 //!
 //! # Related files
 //!
 //! `word.rs` (the coefficient algebra), `lane.rs` (`walk`, the consumer
-//! of `Band::start`/`Band::coeffs`), `placement.rs`.
+//! of `Band::start`/`Band::coeffs`), core's `Placer`.
 
 use crate::error::RibbonError;
 use crate::word::BandWord;

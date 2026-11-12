@@ -1,7 +1,7 @@
 // PORTED-FROM: LanePIR crates/lanepir-ribbon/tests/lemma_3.rs @ 13b6a5a4cc3f17970893baf998638be9bd0509ad (Apache-2.0)
 // Changed: band lists come from core's `Placer<RibbonLanes<W>>` with the `Single` policy; `SolveParams` is gone (kappa comes from the records' `PlainSpace`) so the kappa-range checks are dropped; `rand` 0.9 calls become `rand_core` 0.10 / `rand::RngExt` calls; the exhaustive part (`exhaustive_*`, test-only `Tiny` band word) is new (D80 (7)).
 
-//! `lem:lift` (Lemma 3, `06-anylane.tex`): for `F_2`-independent band vectors the per-lane
+//! `lem:lift` (Lemma 1): for `F_2`-independent band vectors the per-lane
 //! `Z_{2^kappa}` solver finds `D` with `M D = R` exactly, by `kappa` Hensel-lifting passes of an
 //! `F_2` solve reusing one echelon form; the free rows are uniform; and the solution is determined
 //! by the right-hand side and the free-row choice.
@@ -339,7 +339,7 @@ fn every_solve_lane_and_verify_lane_error_path_is_exercised() {
     );
     assert_eq!(
         verify_lane::<u32>(56, &vbands, &vrecords, &vsolution).unwrap_err(),
-        RibbonError::RecordShapeMismatch {
+        RibbonError::RowShapeMismatch {
             expected: 56,
             got: 48
         }

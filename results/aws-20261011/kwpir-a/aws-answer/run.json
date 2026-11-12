@@ -1,0 +1,200 @@
+{
+  "schema": "keyword-pir/run/v1",
+  "provenance": {
+    "run_id": "20261011T083155Z-ip-172-31-38-195",
+    "framework_version": "0.1.0",
+    "git_commit": "d431734d555b",
+    "catalogue_hash": "none",
+    "machine": "ip-172-31-38-195 | AMD EPYC 9R14",
+    "cpu": "unknown",
+    "rustc": "rustc 1.85.0 (4d91de4e4 2025-02-17)",
+    "rustflags": "none",
+    "target_features": "sse2",
+    "os": "linux",
+    "utc": "2026-10-11T08:31:56Z"
+  },
+  "recipes": {
+    "chalamet-layout-f@1024": {
+      "hash": "sha256:b28501091bdf08f2d41298f518c1d8a472e28a75c2d503e82fc4d71690aa7915",
+      "resolved": "schema = keyword-pir/recipe/v1\nvariant = chalamet-layout-f@1024\nconstruction = linear\npir.id = frodo\npir.kappa = 9\npir.n = 1566\npir.shape = auto\nadapter.expr = onelane(bff{arity=3,f=64})\nstore.m = 1000000\nstore.value_bytes = 1024\nstore.workload = synthetic\nseeds.master = label:keyword-pir/chalamet-layout-f\nprofile = reference\nchecks.present = 16\nchecks.absent = 16\nchecks.delta_target = -40\n",
+      "pins": "ok",
+      "table": "t2",
+      "contract": true
+    },
+    "chalamet-layout-f@256": {
+      "hash": "sha256:849c08412448c20717ece1494bff6a8dab033b3b82afa3a4515945646b77333b",
+      "resolved": "schema = keyword-pir/recipe/v1\nvariant = chalamet-layout-f@256\nconstruction = linear\npir.id = frodo\npir.kappa = 9\npir.n = 1566\npir.shape = auto\nadapter.expr = onelane(bff{arity=3,f=64})\nstore.m = 1000000\nstore.value_bytes = 256\nstore.workload = synthetic\nseeds.master = label:keyword-pir/chalamet-layout-f\nprofile = reference\nchecks.present = 16\nchecks.absent = 16\nchecks.delta_target = -40\n",
+      "pins": "ok",
+      "table": "t2",
+      "contract": true
+    },
+    "ibff-f@1024,d3": {
+      "hash": "sha256:b238eb8e1fba283564d703218869dd4b9a9808bc0a8d161b1ade99be1e926ea2",
+      "resolved": "schema = keyword-pir/recipe/v1\nvariant = ibff-f@1024,d3\nconstruction = partite\npir.id = frodo\npir.kappa = 9\npir.n = 1566\npir.shape = auto\nadapter.expr = interleave(bff{arity=3,f=64})\nstore.m = 1000000\nstore.value_bytes = 1024\nstore.workload = synthetic\nseeds.master = label:keyword-pir/ibff-f\nprofile = reference\nchecks.present = 16\nchecks.absent = 16\nchecks.delta_target = -40\n",
+      "pins": "ok",
+      "table": "t2",
+      "contract": true
+    },
+    "ibff-f@256,d3": {
+      "hash": "sha256:cc4e0f23955cb0116d6b706483521e580795ad588766933f5a52e48f7c5b4e6c",
+      "resolved": "schema = keyword-pir/recipe/v1\nvariant = ibff-f@256,d3\nconstruction = partite\npir.id = frodo\npir.kappa = 9\npir.n = 1566\npir.shape = auto\nadapter.expr = interleave(bff{arity=3,f=64})\nstore.m = 1000000\nstore.value_bytes = 256\nstore.workload = synthetic\nseeds.master = label:keyword-pir/ibff-f\nprofile = reference\nchecks.present = 16\nchecks.absent = 16\nchecks.delta_target = -40\n",
+      "pins": "ok",
+      "table": "t2",
+      "contract": true
+    },
+    "ibff-hom-f@1024,d3": {
+      "hash": "sha256:46d179a4d876f1b92f43beecdf897a14e43e566ab24f9349a471e05d808f4ff3",
+      "resolved": "schema = keyword-pir/recipe/v1\nvariant = ibff-hom-f@1024,d3\nconstruction = homomorphic\npir.id = frodo\npir.kappa = 9\npir.n = 1566\npir.shape = auto\nadapter.expr = interleave(bff{arity=3,f=64})\nstore.m = 1000000\nstore.value_bytes = 1024\nstore.workload = synthetic\nseeds.master = label:keyword-pir/ibff-hom-f\nprofile = reference\nchecks.present = 16\nchecks.absent = 16\nchecks.delta_target = -40\n",
+      "pins": "ok",
+      "table": "t2",
+      "contract": true
+    },
+    "ibff-hom-f@256,d3": {
+      "hash": "sha256:ed15117d56079c3df64b51fca1e33110e25cf0b5e54a512136658ab7fc1d4c22",
+      "resolved": "schema = keyword-pir/recipe/v1\nvariant = ibff-hom-f@256,d3\nconstruction = homomorphic\npir.id = frodo\npir.kappa = 9\npir.n = 1566\npir.shape = auto\nadapter.expr = interleave(bff{arity=3,f=64})\nstore.m = 1000000\nstore.value_bytes = 256\nstore.workload = synthetic\nseeds.master = label:keyword-pir/ibff-hom-f\nprofile = reference\nchecks.present = 16\nchecks.absent = 16\nchecks.delta_target = -40\n",
+      "pins": "ok",
+      "table": "t2",
+      "contract": true
+    },
+    "ibff-s@1024,d3": {
+      "hash": "sha256:9a25ad6b71ac3480a727eff501decd61974495ea48ba18bffd1a99e0a17d4cf8",
+      "resolved": "schema = keyword-pir/recipe/v1\nvariant = ibff-s@1024,d3\nconstruction = partite\npir.id = simple\npir.kappa = 9\npir.n = 1275\npir.shape = auto\nadapter.expr = interleave(bff{arity=3,f=64})\nstore.m = 1000000\nstore.value_bytes = 1024\nstore.workload = synthetic\nseeds.master = label:keyword-pir/ibff-s\nprofile = reference\nchecks.present = 16\nchecks.absent = 16\nchecks.delta_target = -40\n",
+      "pins": "ok",
+      "table": "t2",
+      "contract": true
+    },
+    "ibff-s@256,d3": {
+      "hash": "sha256:2327463d9b3e48ebdae22db3b0d1fd1ad35f312c638cb5d0988ab46151f2870a",
+      "resolved": "schema = keyword-pir/recipe/v1\nvariant = ibff-s@256,d3\nconstruction = partite\npir.id = simple\npir.kappa = 9\npir.n = 1275\npir.shape = auto\nadapter.expr = interleave(bff{arity=3,f=64})\nstore.m = 1000000\nstore.value_bytes = 256\nstore.workload = synthetic\nseeds.master = label:keyword-pir/ibff-s\nprofile = reference\nchecks.present = 16\nchecks.absent = 16\nchecks.delta_target = -40\n",
+      "pins": "ok",
+      "table": "t2",
+      "contract": true
+    },
+    "kpir-hash-f@1024": {
+      "hash": "sha256:e132324007907642ae8fd3678c34a641e835e1c099fa6a6ed391a4d156cd7cc8",
+      "resolved": "schema = keyword-pir/recipe/v1\nvariant = kpir-hash-f@1024\nconstruction = generic\npir.id = frodo\npir.kappa = 10\npir.n = 1566\npir.shape = auto\nadapter.expr = hashbins{mean_load=33,f=64}\nstore.m = 1000000\nstore.value_bytes = 1024\nstore.workload = synthetic\nseeds.master = label:keyword-pir/kpir-hash-f\nprofile = reference\nchecks.present = 16\nchecks.absent = 16\nchecks.delta_target = -40\n",
+      "pins": "ok",
+      "table": "t2",
+      "contract": true
+    },
+    "kpir-hash-f@256": {
+      "hash": "sha256:24775739de388fcccec5840e25b0a9825f80c74cd44b8893a954a43cb0247ade",
+      "resolved": "schema = keyword-pir/recipe/v1\nvariant = kpir-hash-f@256\nconstruction = generic\npir.id = frodo\npir.kappa = 11\npir.n = 1566\npir.shape = auto\nadapter.expr = hashbins{mean_load=65,f=64}\nstore.m = 1000000\nstore.value_bytes = 256\nstore.workload = synthetic\nseeds.master = label:keyword-pir/kpir-hash-f\nprofile = reference\nchecks.present = 16\nchecks.absent = 16\nchecks.delta_target = -40\n",
+      "pins": "ok",
+      "table": "t2",
+      "contract": true
+    },
+    "kpir-hash-s@1024": {
+      "hash": "sha256:4d53d3cdb5cbda96639582bab295ca2183efad6bb0479ff9b5b7ecf16d3ef9f8",
+      "resolved": "schema = keyword-pir/recipe/v1\nvariant = kpir-hash-s@1024\nconstruction = generic\npir.id = simple\npir.kappa = 9\npir.n = 1275\npir.shape = auto\nadapter.expr = hashbins{mean_load=33,f=64}\nstore.m = 1000000\nstore.value_bytes = 1024\nstore.workload = synthetic\nseeds.master = label:keyword-pir/kpir-hash-s\nprofile = reference\nchecks.present = 16\nchecks.absent = 16\nchecks.delta_target = -40\n",
+      "pins": "ok",
+      "table": "t2",
+      "contract": true
+    },
+    "kpir-hash-s@256": {
+      "hash": "sha256:787bec0d272c397844f9437090e7979067063b24788aec488c7d02f06bcf18ac",
+      "resolved": "schema = keyword-pir/recipe/v1\nvariant = kpir-hash-s@256\nconstruction = generic\npir.id = simple\npir.kappa = 9\npir.n = 1275\npir.shape = auto\nadapter.expr = hashbins{mean_load=65,f=64}\nstore.m = 1000000\nstore.value_bytes = 256\nstore.workload = synthetic\nseeds.master = label:keyword-pir/kpir-hash-s\nprofile = reference\nchecks.present = 16\nchecks.absent = 16\nchecks.delta_target = -40\n",
+      "pins": "ok",
+      "table": "t2",
+      "contract": true
+    },
+    "kpir-index-s@1024": {
+      "hash": "sha256:1d0d5bc5657f6ccc2e87715278225dc88ac9ddd147629c42ea210d46830fefc5",
+      "resolved": "schema = keyword-pir/recipe/v1\nvariant = kpir-index-s@1024\nconstruction = linear\npir.id = simple\npir.kappa = 9\npir.n = 1275\npir.shape = auto\nadapter.expr = wholerows{shape=kpir,slack=1}(pla{eps=4,f=64})\nstore.m = 1000000\nstore.value_bytes = 1024\nstore.workload = synthetic\nseeds.master = label:keyword-pir/kpir-index-s\nprofile = reference\nchecks.present = 16\nchecks.absent = 16\nchecks.delta_target = -40\n",
+      "pins": "ok",
+      "table": "t2",
+      "contract": true
+    },
+    "kpir-index-s@256": {
+      "hash": "sha256:d660835c594d1384abe05b0bc2a610538c18c5c57882afd1f167e4948fd73999",
+      "resolved": "schema = keyword-pir/recipe/v1\nvariant = kpir-index-s@256\nconstruction = linear\npir.id = simple\npir.kappa = 9\npir.n = 1275\npir.shape = auto\nadapter.expr = wholerows{shape=kpir,slack=1}(pla{eps=4,f=64})\nstore.m = 1000000\nstore.value_bytes = 256\nstore.workload = synthetic\nseeds.master = label:keyword-pir/kpir-index-s\nprofile = reference\nchecks.present = 16\nchecks.absent = 16\nchecks.delta_target = -40\n",
+      "pins": "ok",
+      "table": "t2",
+      "contract": true
+    },
+    "kpir-kvs-f@1024,d3": {
+      "hash": "sha256:e623cfedcddf4a09fb2f7e88c2dca7bbe3fe6ca8a6c7521901dbfd5ae3ead429",
+      "resolved": "schema = keyword-pir/recipe/v1\nvariant = kpir-kvs-f@1024,d3\nconstruction = generic\npir.id = frodo\npir.kappa = 9\npir.n = 1566\npir.shape = auto\nadapter.expr = bff{arity=3,f=64}\nstore.m = 1000000\nstore.value_bytes = 1024\nstore.workload = synthetic\nseeds.master = label:keyword-pir/kpir-kvs-f\nprofile = reference\nchecks.present = 16\nchecks.absent = 16\nchecks.delta_target = -40\n",
+      "pins": "ok",
+      "table": "t2",
+      "contract": true
+    },
+    "kpir-kvs-f@256,d3": {
+      "hash": "sha256:d4b8753956d5439a5aa4041f0449432b98276847a8f07cd7c1c24a9ab6961086",
+      "resolved": "schema = keyword-pir/recipe/v1\nvariant = kpir-kvs-f@256,d3\nconstruction = generic\npir.id = frodo\npir.kappa = 9\npir.n = 1566\npir.shape = auto\nadapter.expr = bff{arity=3,f=64}\nstore.m = 1000000\nstore.value_bytes = 256\nstore.workload = synthetic\nseeds.master = label:keyword-pir/kpir-kvs-f\nprofile = reference\nchecks.present = 16\nchecks.absent = 16\nchecks.delta_target = -40\n",
+      "pins": "ok",
+      "table": "t2",
+      "contract": true
+    },
+    "kpir-kvs-s@1024,d3": {
+      "hash": "sha256:5e28daa02e83aae7ea72dcb4d78f53164c779ef5e06be6518a54c2f6de5f6b7f",
+      "resolved": "schema = keyword-pir/recipe/v1\nvariant = kpir-kvs-s@1024,d3\nconstruction = generic\npir.id = simple\npir.kappa = 9\npir.n = 1275\npir.shape = auto\nadapter.expr = bff{arity=3,f=64}\nstore.m = 1000000\nstore.value_bytes = 1024\nstore.workload = synthetic\nseeds.master = label:keyword-pir/kpir-kvs-s\nprofile = reference\nchecks.present = 16\nchecks.absent = 16\nchecks.delta_target = -40\n",
+      "pins": "ok",
+      "table": "t2",
+      "contract": true
+    },
+    "kpir-kvs-s@256,d3": {
+      "hash": "sha256:b1f46df6014a51aff47cd3014a10c501b5950ce928ad86cf0ecfd7a20681fb7f",
+      "resolved": "schema = keyword-pir/recipe/v1\nvariant = kpir-kvs-s@256,d3\nconstruction = generic\npir.id = simple\npir.kappa = 9\npir.n = 1275\npir.shape = auto\nadapter.expr = bff{arity=3,f=64}\nstore.m = 1000000\nstore.value_bytes = 256\nstore.workload = synthetic\nseeds.master = label:keyword-pir/kpir-kvs-s\nprofile = reference\nchecks.present = 16\nchecks.absent = 16\nchecks.delta_target = -40\n",
+      "pins": "ok",
+      "table": "t2",
+      "contract": true
+    },
+    "lanepir-f@1024": {
+      "hash": "sha256:78c0fef8c1eec9217922d9b40787d07c40180b41d0d39a4b692ce14dc581ff3e",
+      "resolved": "schema = keyword-pir/recipe/v1\nvariant = lanepir-f@1024\nconstruction = linear\npir.id = frodo\npir.kappa = 10\npir.n = 1566\npir.shape = auto\nadapter.expr = anylane{eta=4,l0=4,rho=target_load(0.99,0.0025,8)}(ribbon{beta=128,f=64})\nstore.m = 1000000\nstore.value_bytes = 1024\nstore.workload = synthetic\nseeds.master = label:keyword-pir/lanepir-f\nprofile = reference\nchecks.present = 16\nchecks.absent = 16\nchecks.delta_target = -40\n",
+      "pins": "ok",
+      "table": "t2",
+      "contract": true
+    },
+    "lanepir-f@256": {
+      "hash": "sha256:465735f912255e5990d221735885bb90ce281cd7efd51eae8cc19a904a6b9428",
+      "resolved": "schema = keyword-pir/recipe/v1\nvariant = lanepir-f@256\nconstruction = linear\npir.id = frodo\npir.kappa = 10\npir.n = 1566\npir.shape = auto\nadapter.expr = anylane{eta=4,l0=4,rho=target_load(0.99,0.0025,8)}(ribbon{beta=128,f=64})\nstore.m = 1000000\nstore.value_bytes = 256\nstore.workload = synthetic\nseeds.master = label:keyword-pir/lanepir-f\nprofile = reference\nchecks.present = 16\nchecks.absent = 16\nchecks.delta_target = -40\n",
+      "pins": "ok",
+      "table": "t2",
+      "contract": true
+    },
+    "lanepir-s@1024": {
+      "hash": "sha256:ce0719df22b5fe078791427149a78e7f16bd452f78213063342e93f103f3e942",
+      "resolved": "schema = keyword-pir/recipe/v1\nvariant = lanepir-s@1024\nconstruction = linear\npir.id = simple\npir.kappa = 9\npir.n = 1275\npir.shape = auto\nadapter.expr = anylane{eta=4,l0=0,rho=fit_square(0.99)}(ribbon{beta=128,f=64})\nstore.m = 1000000\nstore.value_bytes = 1024\nstore.workload = synthetic\nseeds.master = label:keyword-pir/lanepir-s\nprofile = reference\nchecks.present = 16\nchecks.absent = 16\nchecks.delta_target = -40\n",
+      "pins": "ok",
+      "table": "t2",
+      "contract": true
+    },
+    "lanepir-s@256": {
+      "hash": "sha256:a11a6b3a5faabe2eac4059f96f98a8310a1c014d799335b70282f30e06afe08e",
+      "resolved": "schema = keyword-pir/recipe/v1\nvariant = lanepir-s@256\nconstruction = linear\npir.id = simple\npir.kappa = 9\npir.n = 1275\npir.shape = auto\nadapter.expr = anylane{eta=4,l0=0,rho=fit_square(0.99)}(ribbon{beta=128,f=64})\nstore.m = 1000000\nstore.value_bytes = 256\nstore.workload = synthetic\nseeds.master = label:keyword-pir/lanepir-s\nprofile = reference\nchecks.present = 16\nchecks.absent = 16\nchecks.delta_target = -40\n",
+      "pins": "ok",
+      "table": "t2",
+      "contract": true
+    },
+    "risepir-f@1024": {
+      "hash": "sha256:dcdba17275975707f0ac05f286e0e7a36f6ea75fa965b29cfb07458f81d6f74f",
+      "resolved": "schema = keyword-pir/recipe/v1\nvariant = risepir-f@1024\nconstruction = partite\npir.id = frodo\npir.kappa = 10\npir.n = 1566\npir.shape = auto\nadapter.expr = scf{arity=2,bucket=4,sizing=pow2_load(0.96),f=64}\nstore.m = 1000000\nstore.value_bytes = 1024\nstore.workload = synthetic\nseeds.master = label:keyword-pir/risepir-f\nprofile = reference\nchecks.present = 16\nchecks.absent = 16\nchecks.delta_target = -40\n",
+      "pins": "ok",
+      "table": "t2",
+      "contract": true
+    },
+    "risepir-f@256": {
+      "hash": "sha256:f9f8b439157c71594ed49d5c158269d01ca01e96f4620898030eae549679e887",
+      "resolved": "schema = keyword-pir/recipe/v1\nvariant = risepir-f@256\nconstruction = partite\npir.id = frodo\npir.kappa = 10\npir.n = 1566\npir.shape = auto\nadapter.expr = scf{arity=2,bucket=4,sizing=pow2_load(0.96),f=64}\nstore.m = 1000000\nstore.value_bytes = 256\nstore.workload = synthetic\nseeds.master = label:keyword-pir/risepir-f\nprofile = reference\nchecks.present = 16\nchecks.absent = 16\nchecks.delta_target = -40\n",
+      "pins": "ok",
+      "table": "t2",
+      "contract": true
+    },
+    "risepir-s@1024": {
+      "hash": "sha256:eb9f97ed8896446e3a8f09ccc50eef618acd28cded614134346354047961e694",
+      "resolved": "schema = keyword-pir/recipe/v1\nvariant = risepir-s@1024\nconstruction = partite\npir.id = simple\npir.kappa = 9\npir.n = 1275\npir.shape = auto\nadapter.expr = scf{arity=2,bucket=4,sizing=pow2_load(0.96),f=64}\nstore.m = 1000000\nstore.value_bytes = 1024\nstore.workload = synthetic\nseeds.master = label:keyword-pir/risepir-s\nprofile = reference\nchecks.present = 16\nchecks.absent = 16\nchecks.delta_target = -40\n",
+      "pins": "ok",
+      "table": "t2",
+      "contract": true
+    },
+    "risepir-s@256": {
+      "hash": "sha256:e8034e453ede458d937da39a8efb5208c3d673c5dd514f34cff649b38e1a78e0",
+      "resolved": "schema = keyword-pir/recipe/v1\nvariant = risepir-s@256\nconstruction = partite\npir.id = simple\npir.kappa = 9\npir.n = 1275\npir.shape = auto\nadapter.expr = scf{arity=2,bucket=4,sizing=pow2_load(0.96),f=64}\nstore.m = 1000000\nstore.value_bytes = 256\nstore.workload = synthetic\nseeds.master = label:keyword-pir/risepir-s\nprofile = reference\nchecks.present = 16\nchecks.absent = 16\nchecks.delta_target = -40\n",
+      "pins": "ok",
+      "table": "t2",
+      "contract": true
+    }
+  }
+}

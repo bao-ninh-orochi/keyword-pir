@@ -1,0 +1,13 @@
+setup-1024 ibff-s@1024,d3
+setup-1024 ibff-f@1024,d3
+setup-1024 ibff-hom-f@1024,d3
+setup-1024 kpir-kvs-s@1024,d3
+setup-1024 kpir-kvs-f@1024,d3
+setup-1024 kpir-hash-s@1024
+setup-1024 kpir-hash-f@1024
+setup-1024 risepir-s@1024
+setup-1024 risepir-f@1024
+setup-1024 chalamet-layout-f@1024
+setup-1024 kpir-index-s@1024
+setup-1024 lanepir-s@1024
+setup-1024 lanepir-f@1024

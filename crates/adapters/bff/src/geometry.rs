@@ -163,7 +163,7 @@ fn segment_len_for(arity: u32, keys: u32) -> u32 {
     // A float-to-int cast saturates: a very small or negative exponent (small `m`) saturates to a
     // shift of 0, giving `segment_len = 1`; the cap below applies to a very large one.
     let shift = f64_to_u32_saturating(exponent.floor());
-    (1u32 << shift.min(18)).min(1 << 18)
+    1u32 << shift.min(18)
 }
 
 /// Table 1's array-size-factor formula. Only called for `keys > 1`, so `ln_m > 0`.

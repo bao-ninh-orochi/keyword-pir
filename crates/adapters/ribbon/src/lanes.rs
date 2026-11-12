@@ -37,7 +37,9 @@ pub const FREE_ROWS_LABEL: &str = "ribbon/free-rows";
 /// the 32 seed bytes (36 bytes, `payload_len == encoded_len`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RibbonLanesPublic {
-    /// The band width `beta` (`W::BITS`); re-checked by every consumer (R1).
+    /// The band width `beta` (`W::BITS`). Only [`RibbonLanes::solve`] compares it with `W::BITS`;
+    /// `item`, `lane_hash` and `query_of` use `W::BITS` and ignore it, so on the client a `beta` that
+    /// differs from the structure's width changes nothing (the plain `Ribbon` re-checks it, R1).
     pub beta: u32,
     /// The seed of the band hash.
     pub band_seed: [u8; 32],
@@ -83,7 +85,12 @@ impl<W: BandWord> std::fmt::Debug for RibbonLanes<W> {
 }
 
 impl<W: BandWord> RibbonLanes<W> {
-    /// The structure; it has no configuration.
+    /// The structure; it has no configuration. The band hash supports the widths of
+    /// [`supported_beta`](crate::word::supported_beta) (`32`, `64`, `128`, `256`); [`Ribbon::with_load`]
+    /// refuses any other.
+    ///
+    /// [`Ribbon::with_load`]: crate::Ribbon::with_load
+    #[must_use]
     pub fn new() -> Self {
         RibbonLanes(PhantomData)
     }
@@ -91,6 +98,7 @@ impl<W: BandWord> RibbonLanes<W> {
     /// The band of `key` at `rho` rows under `pp` (hash only, total). If `rho < beta` no band
     /// fits; the band is then placed at row 0 (valid for `rho = beta`), and every consumer
     /// rejects such a `rho` before using it.
+    #[must_use]
     pub fn band(&self, pp: &RibbonLanesPublic, rho: u32, key: &[u8]) -> Band<W> {
         let mut xof = Xof::new(BAND_LABEL, &pp.band_seed, 0, key);
         let mut coeffs = [0u8; 32];
@@ -105,7 +113,10 @@ impl<W: BandWord> RibbonLanes<W> {
             .ok()
             .and_then(|s| u32::try_from(s).ok())
             .unwrap_or(0);
-        let word = W::from_le_bytes(&coeffs[..(beta / 8) as usize]);
+        // `beta / 8` bytes, capped at the 32 read above: total for every `BandWord` (a width the
+        // crate does not support, see `supported_beta`, gets a truncated word, never a panic).
+        let nbytes = ((beta / 8) as usize).min(coeffs.len());
+        let word = W::from_le_bytes(&coeffs[..nbytes]);
         // `Band::new` fails only on bit 0 (forced above for every shipped width) or on
         // `start + beta > rho`; validating against `max(rho, beta)` makes this total.
         Band::new(start, word, rho.max(beta)).unwrap_or_else(|_| Band::trivial())

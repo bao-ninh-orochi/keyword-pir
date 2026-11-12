@@ -365,3 +365,216 @@ fn a_public_with_another_fingerprint_width_decodes_and_checks_to_none() {
     let merged = vec![0u16; bad.codec.width() as usize];
     assert_eq!(a.check(&bad, &key, &merged), None);
 }
+
+/// #55: the window reports the type's own band width, and the empty window for a `pp` of another
+/// width, never the untrusted `pp.beta`.
+#[test]
+fn window_reports_the_types_band_width_not_the_publics() {
+    let a = Ribbon::<u128>::new(F).unwrap();
+    let enc = a
+        .encode(&kv(100), &codec(F), &mut BuildCtx::new(Seed::from_u64(8)))
+        .unwrap();
+    let good = a.window(&enc.public);
+    assert_eq!(
+        (good.segments, good.tau, good.d),
+        (u64::from(enc.public.rho), 1, 128)
+    );
+    let mut bad = enc.public.clone();
+    bad.beta = 64;
+    let w = a.window(&bad);
+    assert_eq!((w.segments, w.d), (0, 128));
+    assert_eq!(w.d as usize, a.probes());
+}
+
+/// #56: the limit is checked at the largest `rho` the fit can reach, before the fit allocates
+/// anything: no phase has run when the error comes back.
+#[test]
+fn an_absurd_load_is_refused_before_the_fit_allocates() {
+    let c = codec(F);
+    let mut ctx = BuildCtx::new(Seed::from_u64(1));
+    let e = Ribbon::<u128>::with_load(F, 1e-9)
+        .unwrap()
+        .encode(&kv(10), &c, &mut ctx)
+        .err()
+        .expect("rho saturates at u32::MAX");
+    assert_eq!(e.kind(), ErrorKind::TooLarge);
+    assert!(ctx.phases().is_empty(), "{:?}", ctx.phases());
+
+    let mut ctx = BuildCtx::new(Seed::from_u64(1));
+    let e = Ribbon::<keyword_pir_ribbon::U256>::with_load(F, 1e-9)
+        .unwrap()
+        .encode(&kv(10), &c, &mut ctx)
+        .err()
+        .expect("rho saturates at u32::MAX");
+    assert_eq!(e.kind(), ErrorKind::TooLarge);
+    assert!(ctx.phases().is_empty());
+
+    // A small ceiling: the model refuses before any phase, not after the fit.
+    let mut tight = BuildCtx::new(Seed::from_u64(1)).with_limits(Limits {
+        max_buffer_words: 100,
+    });
+    let a = Ribbon::<u128>::new(F).unwrap();
+    assert_eq!(
+        a.encode(&kv(300), &c, &mut tight).err().unwrap().kind(),
+        ErrorKind::TooLarge
+    );
+    assert!(tight.phases().is_empty());
+}
+
+/// A band word of `B` bits backed by a `U256` (every method total), for widths the crate does not
+/// support.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Odd<const B: u32>(keyword_pir_ribbon::U256);
+
+impl<const B: u32> BandWord for Odd<B> {
+    const BITS: u32 = B;
+    const ZERO: Self = Odd(keyword_pir_ribbon::U256([0; 4]));
+    fn from_le_bytes(bytes: &[u8]) -> Self {
+        Odd(<keyword_pir_ribbon::U256 as BandWord>::from_le_bytes(bytes))
+    }
+    fn is_zero(self) -> bool {
+        self.0.is_zero()
+    }
+    fn xor(self, rhs: Self) -> Self {
+        Odd(self.0.xor(rhs.0))
+    }
+    fn trailing_zeros(self) -> u32 {
+        self.0.trailing_zeros().min(B)
+    }
+    fn shr(self, n: u32) -> Self {
+        Odd(self.0.shr(n))
+    }
+    fn bit(self, j: u32) -> bool {
+        self.0.bit(j)
+    }
+    fn clear_lowest_set_bit(self) -> Self {
+        Odd(self.0.clear_lowest_set_bit())
+    }
+    fn count_ones(self) -> u32 {
+        self.0.count_ones()
+    }
+}
+
+/// #244: a `BandWord` of an unsupported width is refused by `with_load` (typed error), and the band
+/// hash is total for it (no slice out of range for a width above 256 bits).
+#[test]
+fn an_unsupported_band_width_is_refused_and_the_band_hash_never_panics() {
+    for load in [0.5, 1.0] {
+        for e in [
+            Ribbon::<Odd<3>>::with_load(F, load).err(),
+            Ribbon::<Odd<100>>::with_load(F, load).err(),
+            Ribbon::<Odd<512>>::with_load(F, load).err(),
+        ] {
+            assert_eq!(
+                e.expect("unsupported width").kind(),
+                ErrorKind::InvalidParams
+            );
+        }
+        assert!(Ribbon::<u64>::with_load(F, load).is_ok());
+    }
+    let pp = keyword_pir_ribbon::RibbonLanesPublic {
+        beta: 512,
+        band_seed: [7; 32],
+    };
+    for rho in [0u32, 5, 600, 10_000] {
+        let b = keyword_pir_ribbon::RibbonLanes::<Odd<512>>::new().band(&pp, rho, b"key");
+        assert!(b.coeffs().bit(0));
+    }
+    let b = keyword_pir_ribbon::RibbonLanes::<Odd<3>>::new().band(&pp, 10, b"key");
+    assert!(b.coeffs().bit(0));
+}
+
+/// #58 (1): the reseeded path (`attempt >= 1`: the `NoFeasibleRho => continue` arm and the
+/// attempt-1 seeds) is reached. Found by searching `Seed::from_u64(0..400)` at m = 64,
+/// `Ribbon::<u32>::with_load(32, 1.0)`, one value byte, kappa = 9: seed 119 exhausts the fit's
+/// retries on attempt 0 and succeeds on attempt 1. The pin depends on the hash labels and the fit;
+/// if it moves, re-run the search, do not edit the seed to make the test pass.
+#[test]
+fn ribbon_reseed_is_reached() {
+    let pairs: Vec<(Vec<u8>, Vec<u8>)> = (0..64u64)
+        .map(|i| {
+            (
+                i.to_le_bytes().to_vec(),
+                vec![u8::try_from(i * 7 % 200).unwrap()],
+            )
+        })
+        .collect();
+    let store = VecKv::new(1, pairs).unwrap();
+    let c = PayloadCodec::new(32, 1, PlainSpace::pow2(9).unwrap()).unwrap();
+    let ctx = || BuildCtx::new(Seed::from_u64(119));
+
+    let one = Ribbon::<u32>::with_load(32, 1.0)
+        .unwrap()
+        .with_max_attempts(1);
+    let e = one
+        .encode(&store, &c, &mut ctx())
+        .err()
+        .expect("attempt 0 exhausts the fit");
+    assert_eq!(e.kind(), ErrorKind::Build);
+
+    let a = Ribbon::<u32>::with_load(32, 1.0).unwrap();
+    let enc = a.encode(&store, &c, &mut ctx()).unwrap();
+    assert_eq!(enc.report.attempts, 2);
+    // The winning seeds are the attempt-1 seeds, and the array built after a reseed still decodes.
+    let aseed = Seed::from_u64(119).derive_indexed("ribbon/attempt", 1);
+    assert_eq!(
+        enc.public.band_seed,
+        *aseed.derive("ribbon/band").as_bytes()
+    );
+    assert_eq!(
+        enc.public.fp_seed,
+        *aseed.derive("ribbon/fingerprint").as_bytes()
+    );
+    let mut key = Vec::new();
+    for i in 0..store.len() {
+        store.key_into(i, &mut key).unwrap();
+        assert_eq!(
+            lookup(&a, &enc.public, &enc.db, &key).as_deref(),
+            store.get(&key),
+            "key {i}"
+        );
+    }
+}
+
+/// #58 (2): at f = 64 (the production width) a flip in any bit of the fingerprint, high half
+/// included, is rejected by `check`, not only a flip in the low 32 bits.
+#[test]
+fn check_compares_all_64_fingerprint_bits() {
+    let kappa = 9u32;
+    let a = Ribbon::<u128>::new(64).unwrap();
+    let c = codec(64);
+    let store = kv(200);
+    let enc = a
+        .encode(&store, &c, &mut BuildCtx::new(Seed::from_u64(4)))
+        .unwrap();
+    let w = c.width() as usize;
+    let mask = c.space().mask();
+    let mut probes = Vec::new();
+    let mut coef = vec![0u16; 128];
+    for i in [0u64, 7, 99, 199] {
+        let key = i.to_le_bytes();
+        a.locate(&enc.public, &key, &mut probes);
+        let cells = fetch(&enc.db, &probes);
+        a.coefficients(&enc.public, &key, &mut coef);
+        let mut merged = vec![0u16; w];
+        for (cell, &k) in cells.iter().zip(&coef) {
+            for (m, &x) in merged.iter_mut().zip(*cell) {
+                *m = m.wrapping_add(k.wrapping_mul(x)) & mask;
+            }
+        }
+        assert_eq!(
+            a.check(&enc.public, &key, &merged).as_deref(),
+            store.get(&key),
+            "control, key {i}"
+        );
+        for bit in [0u32, 31, 32, 40, 63] {
+            let mut bad = merged.clone();
+            bad[(bit / kappa) as usize] ^= 1 << (bit % kappa);
+            assert_eq!(
+                a.check(&enc.public, &key, &bad),
+                None,
+                "fingerprint bit {bit} of key {i}"
+            );
+        }
+    }
+}
