@@ -956,6 +956,53 @@ fn frodo_default_stores_centered_cells_and_round_trips() {
     }
 }
 
+/// SHA-256 (hex) of a byte string.
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    use std::fmt::Write;
+    Sha256::digest(bytes)
+        .iter()
+        .fold(String::new(), |mut acc, b| {
+            let _ = write!(acc, "{b:02x}");
+            acc
+        })
+}
+
+/// F-LWEB-03: a known-answer test of the production pipeline (`ctx.seed().derive("lwe/matrix")`,
+/// reshape, lift, expand, hint, wire encoding) at the shipped defaults: the digest of the encoded
+/// `Public` pins the matrix seed derivation, the lift (centering included) and the hint. The values
+/// are what the code produced when the test was written (they pin current behaviour; they are
+/// not an independent recomputation), on a fixed 2048 x 8 `CellArray` at `kappa = 9`, `Lanes(8)`.
+#[test]
+fn setup_known_answer_at_the_shipped_defaults() {
+    fn digest_of<S: LweScheme>(pir: LwePir<S>) -> String {
+        let db = cells(9, 2048, 8, 5);
+        let s = pir
+            .with_shape(ShapePolicy::Lanes(8))
+            .setup(db, &mut ctx(7), &mut rng(7))
+            .unwrap();
+        assert_eq!((s.public.rows(), s.public.lanes()), (256, 8));
+        sha256_hex(&s.public.to_bytes())
+    }
+    let frodo = digest_of(FrodoPir::new(space(9)).unwrap());
+    let simple = digest_of(SimplePir::new(space(9)).unwrap());
+    assert_eq!(
+        frodo, "33c012726d04bc13d73a786123742ab58aa9ab6efa0811395fc1571f126e3d14",
+        "FrodoPIR (centered cells) Public digest"
+    );
+    assert_eq!(
+        simple, "bb71b629ecdef9653dc9b55a7be5bdb0f052bd0883733b6a9bdf6ecd3e4775cf",
+        "SimplePIR (centered cells) Public digest"
+    );
+    // The representation is part of the pinned bytes: canonical Frodo cells give another Public.
+    let canonical = digest_of(
+        FrodoPir::new(space(9))
+            .unwrap()
+            .with_centering(crate::Centering::Canonical),
+    );
+    assert_ne!(canonical, frodo);
+}
+
 #[cfg(feature = "fast-kernel")]
 #[test]
 fn fast_profile_is_bit_equal_to_reference() {
