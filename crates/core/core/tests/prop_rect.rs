@@ -97,7 +97,7 @@ fn readable(s: Shape, x: &[u32]) -> Vec<bool> {
 /// The rows and the lanes (as masks) of the cells of `mask`.
 fn rows_lanes(s: Shape, mask: usize) -> (usize, usize) {
     let (mut rows, mut lanes) = (0, 0);
-    for c in (0..s.cells()).filter(|c| mask >> c & 1 == 1) {
+    for c in (0..s.cells()).filter(|c| (mask >> c) & 1 == 1) {
         rows |= 1 << (c / s.lanes);
         lanes |= 1 << (c % s.lanes);
     }
@@ -107,8 +107,8 @@ fn rows_lanes(s: Shape, mask: usize) -> (usize, usize) {
 /// The cells `R x M` as a mask.
 fn product(s: Shape, rows: usize, lanes: usize) -> usize {
     let mut mask = 0;
-    for r in (0..s.rho).filter(|r| rows >> r & 1 == 1) {
-        for mu in (0..s.lanes).filter(|mu| lanes >> mu & 1 == 1) {
+    for r in (0..s.rho).filter(|r| (rows >> r) & 1 == 1) {
+        for mu in (0..s.lanes).filter(|mu| (lanes >> mu) & 1 == 1) {
             mask |= 1 << (r * s.lanes + mu);
         }
     }
@@ -150,7 +150,7 @@ fn what_one_query_reads_is_a_rectangle() {
                 );
                 let (rows, _) = rows_lanes(s, mask);
                 assert!(
-                    (0..s.rho).all(|r| rows >> r & 1 == 0 || x[r] != 0),
+                    (0..s.rho).all(|r| (rows >> r) & 1 == 0 || x[r] != 0),
                     "rho {} lanes {} p {} x {x:?}: readable set {mask:#b} has a row with weight 0",
                     s.rho,
                     s.lanes,
@@ -168,7 +168,9 @@ fn what_one_query_reads_is_a_rectangle() {
 fn every_rectangle_is_readable() {
     for s in shapes() {
         for rows in 1..1usize << s.rho {
-            let x: Vec<u32> = (0..s.rho).map(|r| u32::from(rows >> r & 1 == 1)).collect();
+            let x: Vec<u32> = (0..s.rho)
+                .map(|r| u32::from((rows >> r) & 1 == 1))
+                .collect();
             let table = readable(s, &x);
             for lanes in 1..1usize << s.lanes {
                 assert!(
@@ -189,8 +191,8 @@ fn every_rectangle_is_readable() {
 fn probes_in_distinct_rows_and_lanes_are_never_readable() {
     for kappa in [1, 2] {
         let s = Shape::new(3, 3, kappa);
-        let diagonal = (0..3).fold(0, |m, i| m | 1 << (i * 3 + i));
-        let two = 1 | 1 << (3 + 1); // (0, 0) and (1, 1)
+        let diagonal = (0..3).fold(0, |m, i| m | (1 << (i * 3 + i)));
+        let two = 1 | (1 << (3 + 1)); // (0, 0) and (1, 1)
         for x in all_x(s) {
             let table = readable(s, &x);
             assert!(!table[diagonal], "p {} x {x:?} reads the diagonal", s.p);
