@@ -260,6 +260,24 @@ fn adapter_controls() {
         adapter::absent_fp_rate(&bff(BffFlaw::SloppyFp), Some(&small), &k),
         FailureKind::AbsentFp,
     );
+    // exact_xi: a claimed xi eight times too large passes the one-sided law and fails the exact one.
+    let pessimistic = |f| ToyBff::new(3, f).with_flaw(BffFlaw::PessimisticXi);
+    passes(adapter::absent_fp_rate(
+        &pessimistic(32),
+        Some(&pessimistic(8)),
+        &k,
+    ));
+    let mut exact = knobs("ctl-adapter-exact");
+    exact.exact_xi = true;
+    trips(
+        adapter::absent_fp_rate(&pessimistic(32), Some(&pessimistic(8)), &exact),
+        FailureKind::AbsentFp,
+    );
+    passes(adapter::absent_fp_rate(
+        &ToyBff::new(3, 32),
+        Some(&ToyBff::new(3, 8)),
+        &exact,
+    ));
     trips(
         adapter::public_only(
             &bff(BffFlaw::LeakMasterSeed),

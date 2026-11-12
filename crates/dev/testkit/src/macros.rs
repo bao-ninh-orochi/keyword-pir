@@ -10,8 +10,8 @@
 //!
 //! After the constructor, options are `key = value` pairs: constructor options (`small_f`, `mismatch`,
 //! `hand_sum`, `digest`, `inner`, `counters`, `expect`), and knobs (`cap = Tier::Small`, `skip = [(property,
-//! reason)]`, `stateful = n`, `seedless`, `secret_free`, `exact_xi`, `empty_store_ok`, `d_max`, `kappa`,
-//! `value_len`, `min_store`, `max_support`, `plan_tolerance`). Skips are printed. The tier comes from `KWPIR_TESTKIT_PROFILE`.
+//! reason)]`, `stateful = n`, `exact_xi`, `empty_store_ok`, `kappa`, `value_len`, `min_store`, `max_support`,
+//! `plan_tolerance`). Skips are printed. The tier comes from `KWPIR_TESTKIT_PROFILE`.
 
 /// Set the knobs named in an option list (the rest of the options are read by the macro itself).
 #[doc(hidden)]
@@ -40,24 +40,12 @@ macro_rules! __kp_knobs_munch {
         $k.max_support = Some($v);
         $crate::__kp_knobs_munch!($k; $($($rest)*)?);
     };
-    ($k:ident; seedless = $v:expr $(, $($rest:tt)*)?) => {
-        $k.seedless = $v;
-        $crate::__kp_knobs_munch!($k; $($($rest)*)?);
-    };
-    ($k:ident; secret_free = $v:expr $(, $($rest:tt)*)?) => {
-        $k.secret_free = $v;
-        $crate::__kp_knobs_munch!($k; $($($rest)*)?);
-    };
     ($k:ident; exact_xi = $v:expr $(, $($rest:tt)*)?) => {
         $k.exact_xi = $v;
         $crate::__kp_knobs_munch!($k; $($($rest)*)?);
     };
     ($k:ident; empty_store_ok = $v:expr $(, $($rest:tt)*)?) => {
         $k.empty_store_ok = $v;
-        $crate::__kp_knobs_munch!($k; $($($rest)*)?);
-    };
-    ($k:ident; d_max = $v:expr $(, $($rest:tt)*)?) => {
-        $k.d_max = $v;
         $crate::__kp_knobs_munch!($k; $($($rest)*)?);
     };
     ($k:ident; kappa = $v:expr $(, $($rest:tt)*)?) => {

@@ -261,7 +261,7 @@ pub fn edge_errors<P: IndexPir>(p: &P, k: &Knobs) -> Check {
 }
 
 /// PIR-I3 and RULE-S1: setup is a pure function of `(config, db, seed)` for every `threads` and any client
-/// randomness; another seed gives another `Public` (unless the PIR is seedless).
+/// randomness; another seed gives another `Public`.
 pub fn setup_is_pure<P: IndexPir>(p: &P, k: &Knobs) -> Check {
     const PROP: &str = "setup_is_pure";
     let space = p.plain_space();
@@ -341,23 +341,21 @@ pub fn setup_is_pure<P: IndexPir>(p: &P, k: &Knobs) -> Check {
                 "answers differ for the same (config, db, seed) at index {i}"
             );
         }
-        if !k.seedless {
-            let c = kp_try!(
-                k,
-                PROP,
-                FailureKind::SetupImpure,
-                case,
-                setup_inst(p, src, seed.wrapping_add(1), 1, &mut r1)
-            );
-            kp_ensure!(
-                k,
-                PROP,
-                FailureKind::SetupImpure,
-                case,
-                bytes_differ(&a.pp, &c.pp),
-                "another seed gave the same Public (use `seedless` for a PIR without seed-dependent public data)"
-            );
-        }
+        let c = kp_try!(
+            k,
+            PROP,
+            FailureKind::SetupImpure,
+            case,
+            setup_inst(p, src, seed.wrapping_add(1), 1, &mut r1)
+        );
+        kp_ensure!(
+            k,
+            PROP,
+            FailureKind::SetupImpure,
+            case,
+            bytes_differ(&a.pp, &c.pp),
+            "another seed gave the same Public"
+        );
     }
     PASS
 }
@@ -409,13 +407,6 @@ pub fn client_secrets_from_rng_only<P: IndexPir>(p: &P, k: &Knobs) -> Check {
         !bytes_differ(&a.pp, &b.pp) && !bytes_differ(&a.pp, &c.pp),
         "Public differs between setups with one seed"
     );
-    if k.secret_free {
-        k.note_skip(
-            PROP,
-            "secret_free: the query is not randomised, so S2 on queries is not checked",
-        );
-        return PASS;
-    }
     let seeded = |s: u64| ChaCha20Rng::seed_from_u64(s);
     let (q1, _) = kp_try!(
         k,

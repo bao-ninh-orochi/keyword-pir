@@ -13,15 +13,22 @@ adapter_conformance!(bff3, Bff::new(3, 64), small_f = Bff::new(3, 8));
 Each macro expands to `mod <suite>` of `#[test]` functions, one per property; each calls a generic check
 `checks::<area>::<property>(&X, &Knobs) -> Result<(), Failure>`. Options after the constructor are
 `key = value` pairs (`small_f`, `mismatch`, `hand_sum`, `digest`, `expect`, `counters`, and the knobs `cap`,
-`skip`, `stateful`, `seedless`, `secret_free`, `exact_xi`, `empty_store_ok`, `d_max`, `kappa`, `value_len`,
-`min_store`, `max_support`).
+`skip`, `stateful`, `exact_xi`, `empty_store_ok`, `kappa`, `value_len`, `min_store`, `max_support`,
+`plan_tolerance`). `exact_xi` adds the two-sided law (absent-key rate within `[xi/4, xi]`) to the adapter
+suites whose `xi` is exact (the toys); `kappa` and `value_len` move an adapter or keyword suite off the default
+`kappa = 8`, 16-byte values (the toys also run at 9 and 32); `max_support` is the declared support bound of a
+linear adapter's query. Knobs that no suite set (`seedless`, `secret_free`, `d_max`) were removed. A check that
+has nothing to measure under its options calls `Knobs::note_skip`, which prints `[testkit] SKIP <suite>/<property>:
+<reason>` and counts it (`Knobs::skipped`); `cargo test` shows the line for a passing test only under
+`--nocapture`.
 
 ## Profiles and seeds
 
 `KWPIR_TESTKIT_PROFILE=tiny|small|heavy` (default `tiny`, the CI tier). Randomness is a `ChaCha20Rng` from
-SHAKE128 of `(suite, property, tier, case)`; a failure prints `suite/property case=N seed=<hex>` and
-`KWPIR_TESTKIT_SEED=<hex>` replays that case. Conformance configurations use `small_f = 8` in the Tiny tier
-(D84 (1)). Never change a seed to make a test pass.
+SHAKE128 of `(suite, property, tier, case)`; a failure prints `suite/property case=N seed=<hex>`, and
+`KWPIR_TESTKIT_SEED=<hex> KWPIR_TESTKIT_CASE=N` replays exactly that case (a check derives everything a case
+does from the case's seed). A malformed `KWPIR_TESTKIT_PROFILE`, `_SEED` or `_CASE` panics. Conformance configurations use `small_f = 8` in
+the Tiny tier (D84 (1)). Never change a seed to make a test pass.
 
 ## Statistics
 

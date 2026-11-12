@@ -221,12 +221,6 @@ pub struct Knobs {
     pub skip: Vec<(&'static str, &'static str)>,
     /// Client query budget of a stateful PIR (`stateful = N` option).
     pub stateful: Option<u64>,
-    /// The PIR has no seed-dependent public data (skips the "other seed differs" half of `setup_is_pure`).
-    pub seedless: bool,
-    /// The PIR's query is not randomised (skips `client_secrets_from_rng_only`; MockPir must not need it).
-    pub secret_free: bool,
-    /// Largest number of instances in the additive checks.
-    pub d_max: u32,
     /// `kappa` of the adapter and keyword suites (`PIR` suites use the PIR's own).
     pub kappa: u32,
     /// Value bytes of the adapter and keyword suites.
@@ -263,9 +257,6 @@ impl Knobs {
             suite: suite.to_string(),
             skip: Vec::new(),
             stateful: None,
-            seedless: false,
-            secret_free: false,
-            d_max: 4,
             kappa: 8,
             value_len: 16,
             exact_xi: false,

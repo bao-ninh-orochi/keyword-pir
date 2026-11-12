@@ -28,23 +28,61 @@ index_pir_conformance!(toy_rlwe, ToyRlwe::new(8));
 linear_answer_conformance!(mock8_lin, MockPir::new(8));
 linear_answer_conformance!(mock11_lanes3_lin, MockPir::new(11).with_lanes(3));
 
+// `exact_xi`: the toy filters accept an absent key with probability exactly 2^-f, so the two-sided law
+// (rate within [xi/4, xi]) also runs and an over-pessimistic claim is caught (review #196).
 adapter_conformance!(
     bff3,
     ToyBff::new(3, 32),
     small_f = ToyBff::new(3, 8),
-    mismatch = ToyBff::new(4, 32)
+    mismatch = ToyBff::new(4, 32),
+    exact_xi = true
 );
 adapter_conformance!(
     bff4,
     ToyBff::new(4, 32),
     small_f = ToyBff::new(4, 8),
-    mismatch = ToyBff::new(3, 32)
+    mismatch = ToyBff::new(3, 32),
+    exact_xi = true
 );
 adapter_conformance!(
     ribbon,
     ToyRibbon::new(32),
     small_f = ToyRibbon::new(8),
-    mismatch = ToyRibbon::new(16)
+    mismatch = ToyRibbon::new(16),
+    exact_xi = true
+);
+// The paper runs kappa 9 and 10 with 256-byte and 1 KiB values; the default suites use kappa 8 and 16 bytes
+// (byte-aligned). The same adapters at a non-byte-aligned `kappa` and a longer value.
+adapter_conformance!(
+    bff3_k9_v32,
+    ToyBff::new(3, 32),
+    small_f = ToyBff::new(3, 8),
+    mismatch = ToyBff::new(4, 32),
+    kappa = 9,
+    value_len = 32
+);
+adapter_conformance!(
+    ribbon_k9_v32,
+    ToyRibbon::new(32),
+    small_f = ToyRibbon::new(8),
+    mismatch = ToyRibbon::new(16),
+    kappa = 9,
+    value_len = 32
+);
+windowed_conformance!(
+    ribbon_window_k9_v32,
+    ToyRibbon::new(32),
+    sum_decode = true,
+    kappa = 9,
+    value_len = 32
+);
+sum_decode_conformance!(
+    ribbon_sum_k9_v32,
+    ToyRibbon::new(32),
+    small_f = ToyRibbon::new(8),
+    mergeable = false,
+    kappa = 9,
+    value_len = 32
 );
 adapter_conformance!(
     cuckoo,

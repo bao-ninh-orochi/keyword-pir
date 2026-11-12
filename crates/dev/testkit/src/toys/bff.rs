@@ -36,6 +36,9 @@ pub enum BffFlaw {
     LyingMergeable,
     /// `decode` is not `check` of the sum: it reads the first cell only (`sum_decode`).
     DecodeNotSum,
+    /// `bounds` reports a `xi_R` eight times too large: safe for the one-sided law, caught only by the exact
+    /// law of `exact_xi` (`absent_fp_rate`). A factor of two stays inside the law's `[xi/4, xi]` window.
+    PessimisticXi,
     /// `check` accepts every merged cell, whatever its fingerprint, while `decode` stays `check` of the sum
     /// (`sum_decode` garbage-rate half).
     AcceptsGarbage,
@@ -430,9 +433,14 @@ impl Adapter for ToyBff {
     }
 
     fn bounds(&self, pp: &BffPublic) -> AdapterBounds {
+        let lie = if self.has(BffFlaw::PessimisticXi) {
+            3.0
+        } else {
+            0.0
+        };
         AdapterBounds {
             log2_delta: Log2Prob::ZERO,
-            log2_xi: log2_prob(-f64::from(pp.codec.fingerprint_bits())),
+            log2_xi: log2_prob(lie - f64::from(pp.codec.fingerprint_bits())),
             basis: Basis::Derived,
         }
     }

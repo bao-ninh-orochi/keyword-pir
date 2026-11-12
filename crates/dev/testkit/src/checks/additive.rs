@@ -171,13 +171,16 @@ pub fn answer_eq_finalize<P: AdditivePir>(p: &P, k: &Knobs) -> Check {
     PASS
 }
 
-/// ADD-A2: for `d` in `2..=d_max` independent instances, `recover_sum(aggregate(partials))` is the sum of the
+/// Largest number of independent instances of the additive checks.
+const D_MAX: usize = 4;
+
+/// ADD-A2: for `d` in `2..=D_MAX` independent instances, `recover_sum(aggregate(partials))` is the sum of the
 /// `d` cells mod `2^kappa`.
 pub fn agg_sum<P: AdditivePir>(p: &P, k: &Knobs) -> Check {
     const PROP: &str = "agg_sum";
     let space = p.plain_space();
     let mut case = 0;
-    for d in 2..=k.d_max.max(2) as usize {
+    for d in 2..=D_MAX {
         for _ in 0..4 {
             let mut rng = k.rng(PROP, case);
             let mut m = multi(p, k, PROP, case, d, &mut rng)?;
