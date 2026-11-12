@@ -326,7 +326,7 @@ fn registry() -> Registry {
             "hashlane{lanes=64}(ribbon{beta=128})",
         ),
     ] {
-        r.register_zoo(recipe, k, pir, e);
+        r.register_zoo(recipe, k, pir, e).unwrap();
     }
     r
 }
@@ -685,6 +685,36 @@ fn registry_rejects_duplicates_and_sorts_listings() {
     assert_eq!(r.constructions().len(), 4);
     assert_eq!(r.pir("mock").unwrap().meta.maturity, Maturity::InsecureTest);
     assert!(r.zoo().iter().any(|z| z.recipe == "lanepir-f"));
+}
+
+/// `register_zoo` checks what it is given, like every other `register_*`.
+#[test]
+fn register_zoo_rejects_an_unknown_pir_an_empty_expression_and_a_duplicate() {
+    let mut r = registry();
+    let n = r.zoo().len();
+    assert!(
+        r.register_zoo(
+            "x",
+            ConstructionKind::Linear,
+            "nope",
+            "anylane{eta=4,l0=0}(ribbon{beta=128})"
+        )
+        .is_err()
+    );
+    assert!(
+        r.register_zoo("x", ConstructionKind::Linear, "mock", " ")
+            .is_err()
+    );
+    // the triple that "lanepir-f-full" registered already
+    let dup = "anylane{eta=4,l0=0,rho=fit_square(0.99)}(ribbon{beta=128,f=64})";
+    assert!(
+        r.register_zoo("again", ConstructionKind::Linear, "mock", dup)
+            .is_err()
+    );
+    assert_eq!(r.zoo().len(), n, "a refused triple is not added");
+    r.register_zoo("new", ConstructionKind::Linear, "mock", "bff{arity=3}")
+        .unwrap();
+    assert_eq!(r.zoo().len(), n + 1);
 }
 
 #[test]
