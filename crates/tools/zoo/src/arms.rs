@@ -513,12 +513,15 @@ macro_rules! typed_arms {
         /// Returns `None` when no typed arm exists (a sweep, a PIR or adapter chain outside the table, MockPir
         /// without feature `mock`, or a value a typed arm cannot represent such as `ribbon{beta=64}`), so the
         /// caller can fall back to the erased layer. `Some(Err(_))` is a construction failure: invalid parameters,
-        /// or `Misaligned` for `ibff-hom-s`.
+        /// `Unsupported` for `profile = "fast"`, or `Misaligned` for `ibff-hom-s`.
         pub fn dispatch<V: KeywordVisitor>(
             recipe: &ResolvedRecipe,
             visitor: V,
         ) -> Option<Result<V::Out>> {
             let (c, p, chain) = arm_key_of(recipe)?;
+            if let Err(e) = crate::params::require_reference(recipe) {
+                return Some(Err(e));
+            }
             $(
                 $(#[$m])*
                 if c == Construction::$cons && p == PirKind::$pir && chain == $chain {

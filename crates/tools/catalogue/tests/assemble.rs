@@ -210,3 +210,16 @@ fn invalid_input_is_an_error_not_a_panic() {
     let p = ParamMap::new().with("kappa", 40i64);
     assert!(build_pir(&reg, "frodo", &p).is_err());
 }
+
+/// `profile = "fast"` has no path to the fast kernel: the erased build refuses it as the typed one does.
+#[test]
+fn the_fast_profile_is_refused_by_the_erased_path() {
+    let reg = registry();
+    let mut r = scaled("risepir-s");
+    assemble_recipe(&reg, &r).expect("the reference profile builds");
+    r.profile = keyword_pir_recipe::Profile::Fast;
+    let e = assemble_recipe(&reg, &r).err().expect("fast is refused");
+    assert_eq!(e.source.kind(), ErrorKind::Unsupported, "{e}");
+    assert!(e.to_string().contains("profile fast"), "{e}");
+    assert!(keyword_pir_catalogue::pir_params(&r).is_err());
+}

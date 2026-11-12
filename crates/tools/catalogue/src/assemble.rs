@@ -27,7 +27,7 @@ use keyword_pir_erased::{
     DynUnitWindowedSum, DynWindowed, DynWindowedMergeable, DynWindowedPick, DynWindowedSum, Erase,
     ErasedKeywordPir, erase_adapter,
 };
-use keyword_pir_recipe::{PirKind, ResolvedRecipe};
+use keyword_pir_recipe::{PirKind, Profile, ResolvedRecipe};
 use keyword_pir_registry::{AdapterExpr, AdapterShape, Code, ParamMap, Registry};
 use std::fmt;
 
@@ -39,6 +39,9 @@ pub const FIXED_LANE_RHO: RhoPolicy = RhoPolicy::TargetLoadNoBump {
     step: 0.005,
     max_retries: 16,
 };
+
+/// The capability named by the refusal of `profile = "fast"` (no recipe path selects `KernelProfile::Fast`).
+const FAST_PROFILE: &str = "profile fast (no path from a recipe to the fast kernel)";
 
 /// Why an assembly failed: the underlying error and, when the failure is one of the matrix's refusals, its stable
 /// code.
@@ -415,8 +418,12 @@ pub fn build_pir(reg: &Registry, id: &str, params: &ParamMap) -> Result<DynPir> 
 /// The PIR parameters of a resolved recipe, as a registry map.
 ///
 /// # Errors
-/// [`Error::InvalidParams`] for a sweep.
+/// [`Error::InvalidParams`] for a sweep. [`Error::Unsupported`] for `profile = "fast"`: nothing maps the
+/// recipe's profile onto the LWE kernel, so a `fast` recipe would run the reference kernel under a `fast` label.
 pub fn pir_params(r: &ResolvedRecipe) -> Result<ParamMap> {
+    if r.profile == Profile::Fast {
+        return Err(Error::unsupported(FAST_PROFILE));
+    }
     let p = r
         .pir
         .as_ref()
