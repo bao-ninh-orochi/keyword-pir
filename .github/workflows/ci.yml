@@ -81,6 +81,29 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
+      # Cheap script checks first, so a script mistake fails in seconds, not after the build.
+      - name: shellcheck and bash -n (scripts)
+        # shellcheck is preinstalled on ubuntu runners. SC1091 is the note for the
+        # `source "$(dirname "$0")/lib.sh"` lines, which a static check cannot follow; SC2054 is a false
+        # positive (a comma inside one array element of reproduce-paper.sh). Not covered: bash 3.2
+        # (the macOS /bin/bash that lib.sh promises to support) needs a macOS job, billed at 10x the
+        # minutes, so it is not run; keep scripts free of bash 4 features by review.
+        run: |
+          git ls-files -z '*.sh' | xargs -0 shellcheck -x -e SC1091 -e SC2054
+          git ls-files -z '*.sh' | xargs -0 -n1 bash -n
+      - name: script dry runs
+        # Only the dry runs that need no cloud access and no release build: run-set.sh --dry-run builds
+        # the bench binary to list the registry, so it is left out. lib.sh refuses a non-empty RUSTFLAGS.
+        run: |
+          scripts/reproduce-paper.sh --dry-run --dev --results-dir "$RUNNER_TEMP/dry-reproduce"
+          scripts/baselines.sh --dry-run
+        env:
+          RUSTFLAGS: ""
+      - name: check-kat
+        # Regenerates the hash and codec known-answer files from their independent Python reference
+        # (stdlib only) and fails if the committed files differ.
+        run: bash crates/core/hash/tests/kat/check.sh
+
       - run: cargo fmt --all -- --check
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       - run: cargo test --locked --workspace --all-features
