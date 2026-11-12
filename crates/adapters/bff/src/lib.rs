@@ -7,7 +7,6 @@
 //!
 //! Hash labels (protocol constants, D77): [`POSITIONS_LABEL`], [`FINGERPRINT_LABEL`],
 //! [`ATTEMPT_LABEL`].
-#![warn(missing_docs)]
 
 pub mod adapter;
 pub mod error;

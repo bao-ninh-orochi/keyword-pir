@@ -30,7 +30,6 @@ keyword-pir-recipe = { workspace = true }
 keyword-pir-zoo = { workspace = true }
 clap = { workspace = true }
 rand_chacha = { workspace = true }
-serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 

@@ -16,8 +16,4 @@ workspace = true
 [dependencies]
 keyword-pir-core = { workspace = true }
 keyword-pir-hash = { workspace = true }
-rand = { workspace = true }
 rand_chacha = { workspace = true }
-
-[dev-dependencies]
-proptest = { workspace = true }
