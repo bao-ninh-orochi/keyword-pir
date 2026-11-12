@@ -1,7 +1,8 @@
 //! Cells, matrices, relaxed databases, probes, geometry and query vectors (D5, D19, D52).
 //!
 //! Numeric types: kappa, widths, rows and lanes are `u32`; positions, indices and cell counts are `u64`;
-//! `Sparse` holds `(u32, u16)`. Conversions use `try_from`, never `as`.
+//! `Sparse` holds `(u32, u16)`. Conversions that can lose data use `try_from`; the `as usize` casts widen a `u32`
+//! and are lossless.
 use crate::error::{Error, Result};
 
 /// The plaintext space `Z_{2^kappa}`, `kappa` in `1..=16`. The field is private so prime moduli can be added later.
@@ -143,8 +144,8 @@ impl CellArray {
         self.data
     }
 
-    /// Reshape without copying the payload: cell `i` goes to row `i / lanes`, lane `i % lanes`. The tail is padded
-    /// with zero cells to a whole number of rows. An empty array and `lanes == 0` are
+    /// Reshape, reusing the element buffer: cell `i` goes to row `i / lanes`, lane `i % lanes`. The tail is padded
+    /// with zero cells to a whole number of rows (the buffer is reallocated if the padding exceeds its capacity). An empty array and `lanes == 0` are
     /// [`Error::InvalidParams`], as for [`CellMatrix::new`] (a matrix has at least one row).
     pub fn into_matrix(mut self, lanes: u32) -> Result<CellMatrix> {
         if lanes == 0 {
@@ -516,7 +517,7 @@ impl MatrixShape {
     ///
     /// [`Error::IndexOutOfRange`] past `rho * L`.
     pub fn locate(&self, index: u64) -> Result<(u32, u32)> {
-        if index >= self.cells() || self.lanes == 0 {
+        if index >= self.cells() {
             return Err(Error::IndexOutOfRange {
                 what: "cell",
                 index,
@@ -601,7 +602,8 @@ impl QueryVector {
     }
 }
 
-/// Allocation ceiling in `u32` words, checked against the full product BEFORE allocating.
+/// Allocation ceiling in `u32` words, checked against the full product BEFORE allocating. A caller that holds a
+/// count of `u16` elements may pass that count as is: it over-counts the words by up to 2x, which is conservative.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     /// The ceiling in `u32` words.

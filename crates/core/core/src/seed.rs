@@ -5,8 +5,8 @@ use std::fmt;
 
 /// 32-byte seed. `Debug` is redacted; no `Display`; no serde.
 ///
-/// A seed is never a secret and never a source of one (rule S2): client-secret randomness comes from the `rng`
-/// argument only.
+/// A seed is never a source of client secrets (rule S2): client-secret randomness comes from the `rng` argument
+/// only. Server-private seeds (the lane map, the solver seed) stay out of `Public`.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct Seed([u8; 32]);
 

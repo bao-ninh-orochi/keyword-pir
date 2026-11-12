@@ -96,12 +96,11 @@ impl Xof {
     /// ends, so this always terminates with a result that is exactly
     /// uniform on `[0, n)` — not merely close to uniform, the way a
     /// direct `% n` reduction of a fixed-width word would be. The exact
-    /// rejection probability is `t / 2^64`, which is under `n / 2^64`
-    /// always (about `2^-46` at the paper's largest `ρ`, a rare event and
-    /// not a speed concern there), except when `n` is just over half of
-    /// `2^64` — it peaks at about `1/2` near `n = 2^63` (the regime
-    /// ``below_is_exact_uniform`-style huge-`n` case),
-    /// then falls back toward `0` as `n` climbs on toward `2^64`.
+    /// rejection probability is `t / 2^64`, which is always under
+    /// `n / 2^64` (about `2^-46` at the paper's largest `ρ`, a rare event
+    /// and not a speed concern there). It is not small for huge `n`: it
+    /// peaks at about `1/2` near `n = 2^63`, then falls back toward `0`
+    /// as `n` climbs on toward `2^64`.
     ///
     /// # Errors
     ///
