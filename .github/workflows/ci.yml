@@ -6,6 +6,8 @@ name: CI
 on:
   pull_request:
     branches: [main]
+    # `edited` re-runs the attribution check when the title or body changes.
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
   workflow_dispatch:
@@ -19,15 +21,37 @@ env:
   RUSTFLAGS: "-Dwarnings"
 
 jobs:
-  check:
-    name: check
+  attribution:
+    name: attribution
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
           # check-attribution.sh walks the PR's commit range.
           fetch-depth: 0
+      - name: check-attribution (pull request)
+        # The commit range and the PR title/body come from the event payload
+        # (read with jq inside the script); no `gh` call is needed.
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: scripts/check-attribution.sh "$BASE_SHA..$HEAD_SHA"
+      - name: check-attribution (push)
+        # A squash-merged push to main carries the PR title and body in its
+        # commit message; check that single commit.
+        if: github.event_name != 'pull_request'
+        run: scripts/check-attribution.sh
+
+  check:
+    name: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    # A title or body edit (`edited`) needs only the attribution job above.
+    if: github.event.action != 'edited'
+    steps:
+      - uses: actions/checkout@v7
 
       # `rust-toolchain.toml` pins 1.85.0 with rustfmt+clippy; installing it
       # explicitly keeps this step boring and reproducible on a plain
@@ -38,26 +62,26 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - run: cargo fmt --all -- --check
-      - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
-      - run: cargo test --workspace --all-features
+      - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - run: cargo test --locked --workspace --all-features
       - name: bench --no-run (compile check only)
         # Compiles the bench targets without running them, so the release
         # profile's fat LTO / single codegen unit / debug info (tuned for
         # measurement quality) only cost CI minutes. Override them here alone.
-        run: cargo bench --workspace --no-run --all-features
+        run: cargo bench --locked --workspace --no-run --all-features
         env:
           CARGO_PROFILE_BENCH_LTO: "false"
           CARGO_PROFILE_BENCH_CODEGEN_UNITS: "16"
           CARGO_PROFILE_BENCH_DEBUG: "0"
       - name: doc
-        run: cargo doc --workspace --no-deps --all-features
+        run: cargo doc --locked --workspace --no-deps --all-features
         env:
           RUSTDOCFLAGS: "-D warnings"
 
       - name: docs-fresh
         # Regenerates docs/catalogue.md, docs/compat-matrix.md, docs/zoo.md and docs/cli.md in memory and compares
         # them byte for byte with the committed files. On a difference it prints a unified diff and the fix
-        # command (`cargo run -p keyword-pir-cli -- docs --write`); it also fails on a recipes/*.toml that does
+        # command (`cargo run -p keyword-pir-cli --locked -- docs --write`); it also fails on a recipes/*.toml that does
         # not resolve in the registry or that the matrix refuses.
         run: cargo run -p keyword-pir-cli --locked -- docs --check
 
@@ -69,20 +93,11 @@ jobs:
         run: scripts/check-census.sh
       - name: check-wording
         run: scripts/check-wording.sh
-      - name: check-attribution (pull request)
-        # The commit range and the PR title/body come from the event payload
-        # (read with jq inside the script); no `gh` call is needed.
-        if: github.event_name == 'pull_request'
-        run: scripts/check-attribution.sh "${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
-      - name: check-attribution (push)
-        # A squash-merged push to main carries the PR title and body in its
-        # commit message; check that single commit.
-        if: github.event_name != 'pull_request'
-        run: scripts/check-attribution.sh
       - name: smoke
-        # scripts/smoke.sh builds with --features mock and without LTO and runs every bench target and subcommand
-        # at tiny scale (about a minute warm). Its lib.sh guard refuses any non-empty RUSTFLAGS (even this
-        # job's -Dwarnings), so the step clears it rather than loosening the guard.
+        # scripts/smoke.sh builds with --features mock and without LTO and runs the answer and setup benches and
+        # the list, params, pins, expand, appb and report subcommands at tiny scale (not kernel_parity, not drift).
+        # Its lib.sh guard refuses any non-empty RUSTFLAGS (even this job's -Dwarnings), so the step clears it
+        # rather than loosening the guard.
         run: scripts/smoke.sh
         env:
           RUSTFLAGS: ""
@@ -98,10 +113,10 @@ jobs:
         run: rustup toolchain install 1.85.0 --profile minimal -c rustfmt -c clippy
       - uses: Swatinem/rust-cache@v2
       - name: Conformance tiers at the heavy profile
-        run: cargo test --release --workspace
+        run: cargo test --locked --release --workspace
         env:
           KWPIR_TESTKIT_PROFILE: heavy
       - name: Ignored probes, one at a time
-        run: cargo test --release --workspace -- --ignored --test-threads=1
+        run: cargo test --locked --release --workspace -- --ignored --test-threads=1
         env:
           KWPIR_TESTKIT_PROFILE: heavy
