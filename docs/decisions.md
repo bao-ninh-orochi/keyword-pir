@@ -978,3 +978,64 @@ what the paper run published; nothing here changes a published output.
   as measured, except Criterion's own cache, with a `SHA256SUMS` over every file and a `summary.md` that
   `scripts/archive-run.sh` writes and checks. The CSVs are never edited or regenerated; the paper's tables are
   reproduced from them by `report --verify`. The ignore rule for `results/` has an exception for this directory only.
+
+## Part 9 — Review-round rulings, second list (2026-11-12 to 2026-11-13)
+
+Rulings of the lead for the same fix round (Part 8). Like Part 8, they record what the round does with what the paper
+run published; no published output changes. D129 to D134 record rulings given while the fixes were made; D135 and D136
+record rules that the round's code states, and D137 lists what the round leaves undone.
+
+- **D129 (L, 2026-11-12) — The CSV schema v1 is frozen; further run facts go to the `run.json` sidecar.** The five
+  bench CSVs keep their columns, their order and their meaning (`schema` 1, D120). A fact that the review asked to
+  record next to a row (the kernel's rows per pass, the per-trial `other_s`, the thread-check verdict, the CPU
+  affinity and governor, the build profile, a run's commit and time) is written to the `runs` list of
+  `<results-dir>/run.json` (`keyword-pir/run/v1`), one record per run, and never to a new CSV column. The paper's
+  "work" column has no CSV column either: it is `answer_runs * rho * omega`, derived from the existing columns by
+  the report and by `CostReport::work_elements` (issue #121).
+- **D130 (L, 2026-11-12) — What `db_digest` and `hint_digest` mean.** `db_digest` is the digest of one untimed encode
+  of the relaxed database for (config, store, seed), written into every row of a run; it is equal across the rows of one
+  run by construction. `hint_digest` is computed per trial from that trial's own public parameters (which contain the
+  hint `A * DB~`), so it is the determinism check of the timed trials (`SETUP-DET`). The cost of the untimed encode
+  stays outside every phase (D121).
+- **D131 (L, 2026-11-13) — The Sigma_hom `Agg` probe keeps recomputing its inputs.** The probe that times `Agg`
+  (`AggProbe`, `agg_mean_ns`) builds each input with `d` untimed `answer_partial` calls and times only `aggregate`. Reusing
+  cloned partials would shorten the untimed part of a run, but a measurement at small scale gave about half the time
+  for `Agg` (the inputs are no longer cold in the cache), so it would change a published number (`HOM-AGG`, "Agg takes
+  only 0.80 us"). The probe is therefore unchanged, and issue #83 stays open for the author: a cheaper probe needs a new
+  decision, and its column would be a different, lower quantity than the paper's.
+- **D132 (L, 2026-11-13) — `Error::Build` keeps its D54 shape.** `Build { what: &'static str, attempts }` does not
+  carry the target and the last `rho` of a failed fit: D54 fixes the variant set, and compose reseeds on
+  `kind() == Build`. The numbers stay in `FitError`'s own `Display`, and `Build.attempts` carries the candidates tried.
+  Issue #118 is resolved by this ruling, not by a new variant.
+- **D133 (L, 2026-11-13) — The anonymised snapshot is an export script; the repository is not rewritten.** The
+  double-blind copy for review is produced by `scripts/anonymize.sh` from `git archive HEAD` (rewrite rules and a gate
+  that rejects names, hosts and account identifiers) and the history of this repository is kept as it is. The script and
+  its section of `REPRODUCIBILITY.md` are dropped from the snapshot.
+- **D134 (L, 2026-11-13) — CI tiers.** The Small conformance tier runs weekly (Monday 03:41 UTC) and on manual dispatch;
+  the Heavy tier runs on manual dispatch only (D108); there is no macOS job, so bash 3.2 compatibility of the scripts is
+  not run in CI (`CLAUDE.md` section 11). Every CI command uses `--locked`.
+- **D135 (L, 2026-11-13) — The unit rule of `Limits`; `FingerprintBits`.** `Limits::check` takes `u32` words and
+  `Limits::check_u16` takes a count of `u16` elements and converts it, two per word, rounded up; a site that allocates
+  several buffers sums them in words and checks once, so the ceiling bounds what is live together.
+  The fingerprint width `f` is validated once, where
+  it enters (an adapter's constructor, the payload codec), as a `FingerprintBits`; the checked hash functions stay as
+  thin wrappers over the infallible entry points, with the same draws and the same values.
+- **D136 (L, 2026-11-13) — The any-lane proposition is labelled `Prop. 5`.** The final paper numbers it Proposition 5
+  (`prop:anylane`; Proposition 4 is `prop:rect`), so `Basis::Proven("Prop. 5")` is the label the bounds carry. The
+  previous label `Prop. 4` appears in no archived output; the claim page `docs/math/prop-anylane.md` records the change.
+  The claim `prop:rect` has a row, a page and an exhaustive tiny-shape test (`crates/core/core/tests/prop_rect.rs`).
+- **D137 (L, 2026-11-13) — Deferred and cut items of v1, recorded.** Not done, and not hidden by a test or a doc: the D96
+  `map_bytes(pp)` hook (a built linear plan derives `seed_bytes` from the modelled `map_bytes`); `plan_matches_build` for
+  `HashBins` and `Mphf` (skipped); mutation testing of the testkit's controls; the manual parity A/B and the
+  kernel-overhead gates of the measurement contract; a recorded run of the Heavy conformance tier (the CI job is manual
+  only, D134); the `estimate` options `--sweep`, `--relative`, `--fit` and `--format tex` and the model estimates (F3);
+  a file `docs/ai-disclosure.md` (the paper's acknowledgment carries the AI-use disclosure, and this repository has none).
+  Each is a separate issue where one was filed, and none changes a published output.
+
+*Notes 2026-11-13 on earlier entries (their text is not rewritten):*
+
+- **D30:** "Only Prop. 4 is proven in the paper" now reads Proposition 5 (`prop:anylane`) in the final paper, see D136.
+- **D83:** the sentence "`zoo`, `bench` and the facade depend on `bins` and `mphf`" holds for the zoo and the facade only;
+  `bench` reaches both through the zoo and no longer lists them (the unused-dependency check, `cargo machete`).
+- **Part 3:** "See `14-future-extensions.md`" names a design-phase document that is not in this repository; the list of
+  deferred items above it is what binds.

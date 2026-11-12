@@ -44,6 +44,8 @@ case CF1, and `Interleave::new(bff)` is the fix.
   `Interleave<ToyBff>`, `d` in `{2, 3}`, 2^14 trials per cell (Clopper-Pearson at alpha = 1e-6): the rate is within
   `delta_R + sum_j delta_j`, not far below the union bound, and absent keys stay within `xi`
 - `prop_interleave.rs::worked_case_d_does_not_divide_s` (S = 263, tau = 4096, d = 4)
+- `crates/adapters/bff/tests/keyword_lwe.rs`: the keyword laws (KW1 to KW8, cost and bound laws) on real LWE (`FrodoPir`, `SimplePir`, toy `n = 64`) with the real `Bff`
+- `crates/compose/compose/tests/review_compose_2.rs::the_strict_mock_catches_states_handed_to_the_wrong_probe`: the strict `MockPir` binds states to their query and instance
 
 ## Known gaps
 

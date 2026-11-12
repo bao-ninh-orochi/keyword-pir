@@ -51,6 +51,8 @@ making `Q` queries whenever `Q_Pi >= d (Q + 1) - 1`. Its running time adds one `
   many small setups (Clopper-Pearson at alpha = 1e-6), with a lower check against double counting
 - `thm_generic.rs::recover_with_a_wrong_answer_count_is_an_error_not_a_panic`: `recover` with fewer or more answers than queries is `ErrorKind::Invariant`, never a panic or a `Some`
 - `bounds_formula.rs::grid_matches_the_independent_formulas`
+- `crates/adapters/bff/tests/keyword_lwe.rs`: the keyword laws (KW1 to KW8, cost and bound laws) on real LWE (`FrodoPir`, `SimplePir`, toy `n = 64`) with the real `Bff`
+- `crates/compose/compose/tests/review_compose_2.rs::the_strict_mock_catches_states_handed_to_the_wrong_probe`: the strict `MockPir` binds states to their query and instance
 
 ## Known gaps
 

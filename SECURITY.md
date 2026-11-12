@@ -20,14 +20,21 @@ user data.
   keyword (a selective-failure channel). The client checks a received `Public`
   against the PIR's own `Public` once, so a malformed `pp` cannot make query failures
   keyword-dependent (this hardens the `pp` channel only); the tampering of answers is
-  not defended.
+  not defended. A further check inside the LWE crate, that the `lanes` of a received `pp` agree with the shape policy,
+  was tried and reverted: `setup_matrix` legitimately builds a `pp` whose arrangement ignores the policy (the linear
+  reductions, for example LanePIR-F on a one-per-row FrodoPIR with `lanes = 4`), and `pp` does not record which path
+  built it. The check of the compose layer (adapter geometry against the PIR `Public`, once, key-independent) stays
+  the resolution of the `pp` channel (issue #113).
 - **Out of scope: a malicious client, local observers, transport.** There is no
   transport layer (query, answer and hint objects are in-process Rust values or
   simple byte payloads), so authentication and transport security are out of scope.
 - **The client's randomness must be fresh and secret.** A query is private only if
   its secret and error come from a fresh, unpredictable `rng`. The CLI and the bench
   derive client rngs from fixed seeds so that runs are reproducible; they are
-  measurement tools, not clients.
+  measurement tools, not clients. A generator that the server can recompute (a constant seed, the recipe's
+  seed) lets it read the queried index off the query; a `Seed` is for the reproducible public setup only, and the
+  routines that take an `rng` (`IndexPir::query`, `LinearAnswerPir::query_vector`, `KeywordPir::query`) document the
+  same requirement.
 - **The master seed.** Every public and server-side value (the matrix `A`, the lane
   free rows, the solver seed) derives from the recipe's master seed, and every paper
   recipe uses a public label (`label:keyword-pir/<id>`). The paper assumes the seed

@@ -51,6 +51,9 @@ A3 (`query`, per key) are in `alignment_rules.rs`; the single golden `Misaligned
   probability `delta_Pi`; 2^14 trials per `delta_Pi`, within `delta_R + delta_hom` and not far below it, absent
   keys within `xi`
 - `alignment_rules.rs` (A1, A2, A3 and the golden text), compile-fail CF2 and CF3
+- `crates/adapters/bff/tests/keyword_lwe.rs`: the keyword laws on real `FrodoPir` (the additive PIR) with the interleaved `Bff`
+- `crates/compose/compose/tests/review_compose_2.rs::the_strict_mock_catches_states_handed_to_the_wrong_probe`: the strict
+  `MockPir` binds states to their query and instance, in the order `recover_sum` receives them
 
 ## Known gaps
 
