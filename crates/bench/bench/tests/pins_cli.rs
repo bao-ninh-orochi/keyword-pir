@@ -305,3 +305,30 @@ fn a_seed_override_at_the_paper_scale_does_not_consult_the_recipe_pins() {
     let store = PinStore::new(&catalog, dir.path());
     assert_eq!(store.lookup(&lane, &r).unwrap(), None);
 }
+
+/// F-BENA-24: a variant that is expected to fail is listed and the selection goes on, as `params` does.
+#[test]
+fn pins_lists_an_expected_failure_and_goes_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = bench(&[
+        "pins",
+        "--results-dir",
+        dir.path().to_str().unwrap(),
+        "--dev",
+        "--m",
+        "1200",
+        "--tag",
+        "square",
+    ]);
+    let (stdout, stderr) = text(&out);
+    assert_eq!(out.status.code(), Some(0), "{stdout}\n{stderr}");
+    let failure_at = stdout
+        .lines()
+        .position(|l| l.starts_with("ibff-hom-s@") && l.contains("expected failure"))
+        .unwrap_or_else(|| panic!("ibff-hom-s is not listed as an expected failure:\n{stdout}"));
+    assert!(
+        stdout.lines().count() > failure_at + 1
+            || stdout.lines().any(|l| l.contains("pins written")),
+        "the variants after it are visited:\n{stdout}"
+    );
+}

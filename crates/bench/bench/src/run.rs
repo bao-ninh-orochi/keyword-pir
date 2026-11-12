@@ -466,6 +466,8 @@ pub struct PinsReport {
     pub drifted: usize,
     /// Variants verify-only found unpinned.
     pub unpinned: usize,
+    /// Variants that fail as their recipe expects (`expect_failure`): listed, not pinned.
+    pub expected_failures: usize,
 }
 
 /// The `pins` subcommand. Returns the report; the caller exits 3 if `drifted > 0`.
@@ -480,7 +482,29 @@ pub fn pins(common: &Common, select: &Select, mode: PinMode) -> Result<PinsRepor
     let mut report = PinsReport::default();
     for v in catalog.select(&select.selection())? {
         let r = scale.apply(&v.resolved)?;
-        let probe = dispatch_or_err(&r, ProbeVisitor)??;
+        let probe = match dispatch_or_err(&r, ProbeVisitor).and_then(|p| p) {
+            Ok(probe) => probe,
+            // A recipe that is expected to fail (D113) is reported, like `params` does, and the selection goes on.
+            Err(BenchError::ExpectedFailure { code, message }) => {
+                let line = format!("{}: expected failure {code}: {message}", v.id);
+                println!("{line}");
+                report.lines.push(line);
+                report.expected_failures += 1;
+                continue;
+            }
+            Err(e) if r.expect_failure.is_some() => {
+                let line = format!(
+                    "{}: expected failure {}: {e}",
+                    v.id,
+                    r.expect_failure.as_deref().unwrap_or_default()
+                );
+                println!("{line}");
+                report.lines.push(line);
+                report.expected_failures += 1;
+                continue;
+            }
+            Err(e) => return Err(e),
+        };
         let facts = PinFacts::from_probe(&probe);
         let status = store.apply(&v, &r, &facts, mode)?;
         let place = if PinStore::in_recipe(&v, &r) {
