@@ -106,7 +106,17 @@ jobs:
 
       - run: cargo fmt --all -- --check
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - name: clippy (default features)
+        # The paper binaries are built with default features (no `mock`, no `fast-kernel`), so the
+        # `cfg(not(feature = ...))` code is linted here. Selected per package on purpose: catalogue's
+        # dev-dependency on `keyword-pir-zoo/mock` would unify `mock` into any workspace-wide build.
+        # keyword-pir-catalogue is left out for the same reason (its default-feature tests need it alone).
+        run: cargo clippy --locked -p keyword-pir-zoo -p keyword-pir-bench -p keyword-pir-cli -p keyword-pir-lwe --all-targets -- -D warnings
       - run: cargo test --locked --workspace --all-features
+      - name: test (default features)
+        # Runs `mock_recipes_have_no_arm_without_the_feature` (no INSECURE MockPir arm in the paper build)
+        # and the lwe tests of the default kernel; see the clippy step above for the package selection.
+        run: cargo test --locked -p keyword-pir-zoo -p keyword-pir-bench -p keyword-pir-cli -p keyword-pir-lwe
       - name: bench --no-run (compile check only)
         # Compiles the bench targets without running them, so the release
         # profile's fat LTO / single codegen unit / debug info (tuned for
