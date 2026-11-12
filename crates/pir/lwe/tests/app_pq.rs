@@ -36,6 +36,74 @@ fn p_divides_q_guard() {
     assert!(PlainSpace::pow2(32).is_err());
 }
 
+/// `Delta = q / p` as the crate uses it, read off two queries drawn from the same RNG seed: they share
+/// `(s, e)`, so `qu(index 0) - qu(index 1)` is `Delta` at row 0 and `-Delta` at row 1 (the difference
+/// of the two lifted unit vectors). It fails if the crate's `Delta` is not `2^(32 - kappa)`.
+#[test]
+fn delta_through_the_crate_is_q_over_p() {
+    for kappa in 1..=16u32 {
+        let pir = FrodoPir::new(space(kappa)).unwrap().with_lwe_dim(64);
+        let mut r = ChaCha20Rng::from_seed([kappa as u8; 32]);
+        let db = CellArray::new(space(kappa), 1, vec![0u16, 1]).unwrap();
+        let mut s = pir
+            .setup(db, &mut BuildCtx::new(Seed::from_u64(2)), &mut r)
+            .unwrap();
+        let mut query_at = |index: u64| {
+            let mut same = ChaCha20Rng::from_seed([0x77; 32]);
+            pir.query(&s.public, &mut s.client, index, &mut same)
+                .unwrap()
+                .0
+        };
+        let (q0, q1) = (query_at(0), query_at(1));
+        let delta = 1u32 << (32 - kappa);
+        assert_eq!(q0.as_slice().len(), 2, "kappa {kappa}");
+        assert_eq!(q0.as_slice()[0].wrapping_sub(q1.as_slice()[0]), delta);
+        assert_eq!(q1.as_slice()[1].wrapping_sub(q0.as_slice()[1]), delta);
+        assert_eq!(
+            u64::from(delta) * u64::from(space(kappa).modulus()),
+            1u64 << 32,
+            "Delta * p = q at kappa {kappa}"
+        );
+    }
+}
+
+/// Deterministic round trips at the kappas the `max_kappa` bound puts inside the noise cliff at
+/// paper size (13..=15). At a handful of rows the noise `e^T D` of the ternary error is at most
+/// `rho * p / 2` in magnitude (centered cells), below `Delta / 2` for `rho <= 4` at kappa 13 and 14
+/// and for `rho = 1` at kappa 15; kappa 16 can fail even at `rho = 1`.
+#[test]
+fn round_trip_at_toy_sizes_up_to_kappa_15() {
+    for (kappa, max_rows) in [(13u32, 4u32), (14, 4), (15, 1)] {
+        for rows in 1..=max_rows {
+            let pir = FrodoPir::new(space(kappa)).unwrap().with_lwe_dim(64);
+            let mut r = ChaCha20Rng::from_seed([kappa as u8 ^ 0x40; 32]);
+            // Worst-case cells for the centered lift: p/2 (stored as -p/2) and p/2 - 1, plus a spread.
+            let half = u16::try_from(1u32 << (kappa - 1)).unwrap();
+            let data: Vec<u16> = (0..rows)
+                .map(|i| match i % 3 {
+                    0 => half,
+                    1 => half - 1,
+                    _ => u16::try_from(r.next_u32() & ((1u32 << kappa) - 1)).unwrap(),
+                })
+                .collect();
+            let db = CellArray::new(space(kappa), 1, data).unwrap();
+            let mut s = pir
+                .setup(db.clone(), &mut BuildCtx::new(Seed::from_u64(3)), &mut r)
+                .unwrap();
+            for i in 0..u64::from(rows) {
+                let (q, st) = pir.query(&s.public, &mut s.client, i, &mut r).unwrap();
+                let ans = pir.answer(&s.public, &s.server, &q).unwrap();
+                let got = pir.recover(&s.public, &mut s.client, st, &ans).unwrap();
+                assert_eq!(
+                    got,
+                    db.cell(i).unwrap(),
+                    "kappa {kappa}, rho {rows}, row {i}"
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn round_trip_at_every_small_kappa() {
     for kappa in 1..=12 {

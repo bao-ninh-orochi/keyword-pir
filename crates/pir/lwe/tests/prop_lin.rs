@@ -116,18 +116,6 @@ fn x_times_db_on_all_columns_simple() {
 }
 
 #[test]
-fn p_divides_q_for_every_supported_kappa() {
-    // Delta * p = 2^32 for kappa in 1..=16, visible through the plan's bound (finite, <= 0).
-    for kappa in 1..=16 {
-        let space = PlainSpace::pow2(kappa).unwrap();
-        assert_eq!(u64::from(space.modulus()), 1u64 << kappa);
-        assert_eq!((1u64 << 32) % u64::from(space.modulus()), 0, "p | q");
-    }
-    assert!(PlainSpace::pow2(0).is_err());
-    assert!(PlainSpace::pow2(17).is_err());
-}
-
-#[test]
 fn linear_matches_the_index_path_on_unit_vectors() {
     // setup(db) == setup_matrix(arrange(db)) and the unit vector is the row (N2, N3).
     let pir = SimplePir::new(PlainSpace::pow2(KAPPA).unwrap())

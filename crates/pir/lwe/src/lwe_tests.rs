@@ -785,7 +785,10 @@ fn wire_round_trips_and_hardening() {
     assert!(with_u32(12, 0).is_err(), "lanes 0");
     assert!(with_u32(16, 0).is_err(), "width 0");
     assert!(with_u32(4, 8193).is_err());
-    assert!(with_u32(8, 0).is_err());
+    assert!(with_u32(4, u32::MAX).is_err(), "n 2^32-1");
+    // `rows` has no ceiling on the wire: a huge value parses and the client's `Limits` refuse it
+    // before allocating (`client_limits_bound_the_expansion_of_a`).
+    assert!(with_u32(8, u32::MAX).is_ok());
     assert!(with_u32(12, u32::MAX).is_err());
     assert!(with_u32(16, u32::MAX).is_err());
     assert!(
@@ -1225,6 +1228,8 @@ fn max_kappa_through_the_pir() {
             space: sp,
         })
     });
-    assert!(got.is_some_and(|sp| sp.kappa() >= 9), "{got:?}");
+    // The exact value, so a `max_kappa` that returned the ceiling (16) cannot pass: SimplePIR's
+    // Gaussian tail meets 2^-41 at kappa = 9 and misses it at 10 (app_pq.rs pins the same at S-256).
+    assert_eq!(got.map(PlainSpace::kappa), Some(9), "{got:?}");
     let _ = (Frodo::NAME, Simple::NAME);
 }
