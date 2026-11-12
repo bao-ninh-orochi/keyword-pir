@@ -120,11 +120,13 @@ fn dispatch(cli: Cli) -> Result<i32, BenchError> {
             common,
             table2_from,
             table3_from,
+            setup_from,
             out_dir,
             baselines,
             session,
             verify,
             figure_baseline,
+            paper,
         } => {
             let results = common.results();
             let out = out_dir.unwrap_or_else(|| results.join("report"));
@@ -132,16 +134,15 @@ fn dispatch(cli: Cli) -> Result<i32, BenchError> {
                 results_dir: results,
                 table2_from,
                 table3_from,
+                setup_from,
                 out_dir: Some(out.clone()),
                 baselines: baselines.parse::<BaselineMode>().map_err(invalid)?,
                 session,
                 verify,
                 dev: common.dev,
                 figure_baseline,
-                recipes_dir: common
-                    .recipes_dir
-                    .is_dir()
-                    .then(|| common.recipes_dir.clone()),
+                paper,
+                recipes_dir: Some(common.recipes_dir.clone()),
                 ..ReportOptions::default()
             };
             let report = report::run(&opts);
@@ -158,6 +159,7 @@ fn dispatch(cli: Cli) -> Result<i32, BenchError> {
         }
         Cmd::Drift {
             common,
+            table2_from,
             table3_from,
             out_dir,
             session,
@@ -166,15 +168,14 @@ fn dispatch(cli: Cli) -> Result<i32, BenchError> {
             let out = out_dir.unwrap_or_else(|| results.join("report"));
             let opts = ReportOptions {
                 results_dir: results,
+                table2_from,
                 table3_from,
                 session,
                 dev: common.dev,
                 ..ReportOptions::default()
             };
-            let (table, errors) = report::drift_only(&opts);
-            for (f, e) in &errors {
-                eprintln!("drift: error reading {f}: {e}");
-            }
+            // Unreadable files and an empty comparison are Fail issues of the table.
+            let (table, _) = report::drift_only(&opts);
             std::fs::create_dir_all(&out).map_err(|e| invalid(e.to_string()))?;
             std::fs::write(out.join("drift.md"), table.to_markdown())
                 .map_err(|e| invalid(e.to_string()))?;
@@ -185,7 +186,7 @@ fn dispatch(cli: Cli) -> Result<i32, BenchError> {
             }
             println!(
                 "drift: {} comparisons -> {}",
-                table.rows.len(),
+                table.compared(),
                 out.display()
             );
             let failed = table.failed()

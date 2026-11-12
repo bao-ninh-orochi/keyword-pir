@@ -280,19 +280,26 @@ pub enum Cmd {
         /// Common flags (`--results-dir`, `--recipes-dir`, `--dev`).
         #[command(flatten)]
         common: Common,
-        /// Directory whose `answer.csv` feeds Table II (none: Table II is not requested). Its
-        /// `expansion.csv`, `appb.csv` and `params.csv` feed the expansion study, Appendix B and the plan columns.
-        /// Without it these come from `--table3-from` (`params.csv` only) or the results directory.
+        /// Directory whose `answer.csv` feeds Tables II to IV (none: they are not requested); every variant is
+        /// taken from it by recipe, whatever its `table` tag. Its `expansion.csv`, `appb.csv` and `params.csv` feed
+        /// the expansion study, Appendix B and the plan columns. Without it `params.csv` comes from
+        /// `--table3-from` or the results directory.
         #[arg(long)]
         table2_from: Option<PathBuf>,
-        /// Directory whose `answer.csv` feeds Table III (none: Table III is not requested). Its `setup.csv` and
-        /// `baselines/` feed the setup study and the drift table. Without it they come from the results directory.
+        /// A second directory with `answer.csv` rows (the earlier two-machine layout); its rows join those of
+        /// `--table2-from`. Its `setup.csv` (without `--setup-from`) and `baselines/` feed Table V and the drift
+        /// table; without it they come from the results directory.
         #[arg(long)]
         table3_from: Option<PathBuf>,
+        /// A directory whose `setup.csv` feeds Table V; repeat it when the setups ran on several instances (the
+        /// paper run: 256 B and 1024 B).
+        #[arg(long)]
+        setup_from: Vec<PathBuf>,
         /// Where the report is written. Default: `<results-dir>/report`.
         #[arg(long)]
         out_dir: Option<PathBuf>,
-        /// `native`, `external` or `both` (the Table III rule of `docs/paper-numbers.md`).
+        /// `native` skips the drift table; `external` and `both` compute it when `baselines/` exists. The tables
+        /// always print native rows.
         #[arg(long, default_value = "both", value_parser = ["native", "external", "both"])]
         baselines: String,
         /// A native row and its authors'-code pair must share a `run_id`.
@@ -304,14 +311,20 @@ pub enum Cmd {
         /// The existing `e2_expansion.csv`, for the D70 gate.
         #[arg(long)]
         figure_baseline: Option<PathBuf>,
+        /// The paper's `main.tex`: warn when its sha256 differs from the one the contract was read from.
+        #[arg(long)]
+        paper: Option<PathBuf>,
     },
-    /// Drift of the native Table III rows against the authors' code (`<results-dir>/baselines`); exit 5 on FAIL.
+    /// Drift of the native rows against the authors' code (`<results-dir>/baselines`); exit 5 on FAIL, on an
+    /// unreadable file and when nothing was compared.
     Drift {
         /// Common flags.
         #[command(flatten)]
         common: Common,
-        /// Directory whose `answer.csv` holds the native Table III rows; its `baselines/` is compared
-        /// (default: the results directory).
+        /// Directory whose `answer.csv` holds the native rows (default: the results directory).
+        #[arg(long)]
+        table2_from: Option<PathBuf>,
+        /// A second directory with native rows; its `baselines/` is compared (default: the results directory).
         #[arg(long)]
         table3_from: Option<PathBuf>,
         /// Where `drift.md` and `drift.csv` are written. Default: `<results-dir>/report`.
@@ -389,20 +402,25 @@ mod tests {
             "a",
             "--table3-from",
             "b",
+            "--setup-from",
+            "c",
+            "--setup-from",
+            "d",
             "--baselines",
             "native",
             "--verify",
             "--session",
         ])
         .unwrap();
-        assert!(matches!(
-            c.cmd,
+        match c.cmd {
             Cmd::Report {
                 verify: true,
                 session: true,
+                setup_from,
                 ..
-            }
-        ));
+            } => assert_eq!(setup_from.len(), 2),
+            other => panic!("{other:?}"),
+        }
         assert!(
             Cli::try_parse_from(["keyword-pir-bench", "report", "--baselines", "quoted"]).is_err()
         );

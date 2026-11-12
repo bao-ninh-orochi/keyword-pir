@@ -97,13 +97,14 @@ fn the_documented_tables_are_the_generated_ones() {
             text.replace_range(b..e, &want);
         }
     }
-    if std::env::var("KWPIR_BLESS").as_deref() == Ok("1") {
+    // Blessing the contract document is separate from blessing the report goldens (`KWPIR_BLESS`).
+    if std::env::var("KWPIR_BLESS_IDS").as_deref() == Ok("1") {
         std::fs::write(doc_path(), &text).unwrap();
         return;
     }
     assert!(
         stale.is_empty(),
-        "docs/paper-numbers.md is stale for groups {stale:?}; run KWPIR_BLESS=1 cargo test -p keyword-pir-bench --test report_ids"
+        "docs/paper-numbers.md is stale for groups {stale:?}; run KWPIR_BLESS_IDS=1 cargo test -p keyword-pir-bench --test report_ids"
     );
 }
 
@@ -145,14 +146,17 @@ fn patterns_expand_left_to_right() {
     assert_eq!(expand_pattern("A"), ["A"]);
     assert_eq!(expand_pattern("A-{B,C}"), ["A-B", "A-C"]);
     assert_eq!(expand_pattern("{A,B}-{C,D}"), ["A-C", "A-D", "B-C", "B-D"]);
-    assert_eq!(expand_pattern("T2-S-GEN-{WORK,Q}").len(), 2);
+    assert_eq!(expand_pattern("T2-KVS-S-{WORK,Q}").len(), 2);
 }
 
 #[test]
 fn the_contract_has_the_expected_shape() {
     let count = |g: Group| paper_ids().iter().filter(|e| e.group == g).count();
-    assert_eq!(count(Group::T2), 8 * 8 + 2);
-    assert_eq!(count(Group::T3), 6 * 7 + 1);
+    // 13 rows: Table II 9 fields, Table III 6, Table IV 8 per size, Table V 3 per size, 4 x 5 phases.
+    assert_eq!(count(Group::T2), 13 * 9);
+    assert_eq!(count(Group::T3), 13 * 6);
+    assert_eq!(count(Group::T4), 13 * 2 * 8);
+    assert_eq!(count(Group::T5), 13 * 2 * 3 + 4 * 5);
     assert_eq!(count(Group::Drift), 4 * 2 * 5);
     // 8 lane counts x 2 policies + the single line, 3 values each.
     assert_eq!(
@@ -162,13 +166,21 @@ fn the_contract_has_the_expected_shape() {
             .count(),
         17 * 3
     );
-    // Every Table II and III cell has a current string (the paper prints it).
+    // Every cell of Tables II to V has the string the paper prints.
     for e in paper_ids()
         .iter()
-        .filter(|e| e.id.starts_with("T2-") || e.id.starts_with("T3-"))
+        .filter(|e| matches!(e.group, Group::T2 | Group::T3 | Group::T4 | Group::T5))
     {
-        if e.id.ends_with("-AGG") || e.id.ends_with("-SESSION-VAR") {
-            assert!(e.current.is_empty(), "{}", e.id);
-        }
+        assert!(!e.current.is_empty(), "{}", e.id);
     }
+    // Retired with the pre-AWS paper: the session, dagger and 1 kB-plaintext contract.
+    for gone in ["T3-SESSION-VAR", "S-P-KPI-1K", "W-KPI", "T2-F-HOM-AGG"] {
+        assert!(!paper_id_set().contains(gone), "{gone}");
+    }
+}
+
+#[test]
+fn the_literature_range_of_the_bff_is_not_a_pipeline_value() {
+    use keyword_pir_bench::report::ids::{Status, entry};
+    assert_eq!(entry("BFF-E-RANGE").unwrap().status, Status::Literature);
 }

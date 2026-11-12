@@ -1,10 +1,14 @@
 //! Row selection (design 09 section 8): which rows may reach a paper table.
 //!
-//! A row counts only if `contract = 1`, `path = typed` and `insecure = 0` (when
-//! the bench has those columns), and, for the `answer` bench, if it also passes
-//! [`is_conforming`], the report's own defence in depth against a hand-edited
-//! CSV. Per `(recipe, variant, machine, table)` only the latest `run_id` is kept
-//! and its repeats are averaged. A repeat that disagrees on a size is an error.
+//! A row of the `answer` or `setup` bench counts only if its `contract` flag is
+//! `1`, `path` is `typed` and `insecure` is `0`; a blank or unparseable flag
+//! excludes the row, with its own reason (a hand-edited CSV never gets in by
+//! leaving a flag out). A row that claims `contract = 1` must also pass
+//! [`is_conforming`] (answer) or [`is_conforming_setup`] (setup), the report's own
+//! defence in depth. Per `(recipe, variant, machine, table)` only the latest
+//! `run_id` is kept and its repeats are averaged; the checks of a cell run on the
+//! cell that is kept, never on one that a later run or machine supersedes. A
+//! repeat that disagrees on a size is an error.
 
 use super::csv::{Rec, RecExt};
 use super::{Issue, IssueKind, Severity};
@@ -139,27 +143,52 @@ pub fn latest_run_per_group<K: Ord>(rows: Vec<Rec>, key: impl Fn(&Rec) -> K) -> 
         .collect()
 }
 
+/// The LWE dimensions the paper fixes for 128-bit security (`n = 1275` for
+/// SimplePIR, `n = 1566` for FrodoPIR); any other `n` has no security claim.
+const PAPER_N: [(&str, u64); 2] = [("simple", 1275), ("frodo", 1566)];
+
+fn toolchain_ok(r: &Rec) -> bool {
+    r.s("rustc").starts_with("rustc 1.85.0")
+        && r.s("rustflags") == "none"
+        && matches!(r.s("target_features"), "sse2" | "neon" | "none")
+}
+
+/// False for an LWE row whose `n` is not the paper's for its scheme.
+fn security_ok(r: &Rec) -> bool {
+    PAPER_N
+        .iter()
+        .find(|(pir, _)| *pir == r.s("pir"))
+        .is_none_or(|(_, n)| r.u("n") == Some(*n))
+}
+
 /// True if an `answer` row meets the numbers of the measurement contract.
 pub fn is_conforming(r: &Rec) -> bool {
     r.u("sample_size") == Some(CONTRACT_SAMPLES)
         && r.f("warmup_s") == Some(CONTRACT_WARMUP_S)
         && r.f("measurement_s") == Some(CONTRACT_MEASUREMENT_S)
-        && r.s("rustc").starts_with("rustc 1.85.0")
-        && r.s("rustflags") == "none"
-        && matches!(r.s("target_features"), "sse2" | "neon" | "none")
+        && toolchain_ok(r)
+        && security_ok(r)
 }
 
-/// Why an answer row is not conforming, for the message of a violation.
-fn nonconformity(r: &Rec) -> String {
+/// True if a `setup` row meets the toolchain part of the contract: the same
+/// compiler, flags and target features as the answer rows, and the paper's `n`.
+pub fn is_conforming_setup(r: &Rec) -> bool {
+    toolchain_ok(r) && security_ok(r)
+}
+
+/// Why a row is not conforming, for the message of a violation.
+fn nonconformity(r: &Rec, bench: &str) -> String {
     let mut why = Vec::new();
-    if r.u("sample_size") != Some(CONTRACT_SAMPLES) {
-        why.push(format!("sample_size={}", r.s("sample_size")));
-    }
-    if r.f("warmup_s") != Some(CONTRACT_WARMUP_S) {
-        why.push(format!("warmup_s={}", r.s("warmup_s")));
-    }
-    if r.f("measurement_s") != Some(CONTRACT_MEASUREMENT_S) {
-        why.push(format!("measurement_s={}", r.s("measurement_s")));
+    if bench == "answer" {
+        if r.u("sample_size") != Some(CONTRACT_SAMPLES) {
+            why.push(format!("sample_size={}", r.s("sample_size")));
+        }
+        if r.f("warmup_s") != Some(CONTRACT_WARMUP_S) {
+            why.push(format!("warmup_s={}", r.s("warmup_s")));
+        }
+        if r.f("measurement_s") != Some(CONTRACT_MEASUREMENT_S) {
+            why.push(format!("measurement_s={}", r.s("measurement_s")));
+        }
     }
     if !r.s("rustc").starts_with("rustc 1.85.0") {
         why.push(format!("rustc={}", r.s("rustc")));
@@ -170,39 +199,64 @@ fn nonconformity(r: &Rec) -> String {
     if !matches!(r.s("target_features"), "sse2" | "neon" | "none") {
         why.push(format!("target_features={}", r.s("target_features")));
     }
+    if !security_ok(r) {
+        why.push(format!(
+            "n={} has no security claim for pir={}",
+            r.s("n"),
+            r.s("pir")
+        ));
+    }
     why.join(", ")
 }
 
-/// Select the rows of `table` (`t2`, `t3`, `setup`, `exp`, `dev`; `None` takes
-/// every table) from `rows`.
+/// Select the rows of the paper tables `tables` (`t2`, `t3`, `setup`, `exp`,
+/// `dev`; empty takes every table) from `rows`.
 ///
-/// `bench` is `answer`, `setup`, `params` or `expansion`; only `answer` rows are
-/// checked with [`is_conforming`]. `label` names the source in messages.
-pub fn select(rows: &[Rec], table: Option<&str>, bench: &str, label: &str) -> Selection {
+/// `bench` is `answer`, `setup`, `params` or `expansion`. For `answer` and `setup`
+/// the `contract`, `insecure` and `path` columns must be present and valid, and a
+/// row that claims `contract = 1` is checked with [`is_conforming`] or
+/// [`is_conforming_setup`]. `label` names the source in messages.
+pub fn select(rows: &[Rec], tables: &[&str], bench: &str, label: &str) -> Selection {
+    let strict = bench == "answer" || bench == "setup";
     let mut sel = Selection::default();
     // (recipe, variant, machine) -> run_id -> rows
     let mut groups: BTreeMap<(String, String, String), BTreeMap<String, Vec<Rec>>> =
         BTreeMap::new();
     for r in rows {
-        if table.is_some_and(|t| r.s("table") != t) {
+        if !tables.is_empty() && !tables.contains(&r.s("table")) {
             continue;
         }
         let recipe = r.s("recipe").to_string();
         let variant = r.variant();
         let mut why: Vec<String> = Vec::new();
-        if r.flag("contract") == Some(false) {
-            let reasons = r.s("non_contract");
-            why.push(if reasons.is_empty() {
-                "contract = 0".to_string()
-            } else {
-                format!("contract = 0 ({reasons})")
-            });
+        match r.flag("contract") {
+            Some(false) => {
+                let reasons = r.s("non_contract");
+                why.push(if reasons.is_empty() {
+                    "contract = 0".to_string()
+                } else {
+                    format!("contract = 0 ({reasons})")
+                });
+            }
+            None if strict => why.push(format!(
+                "contract missing or invalid (`{}`)",
+                r.s("contract")
+            )),
+            _ => {}
         }
-        if r.get("path").is_some() && r.s("path") != "typed" {
-            why.push(format!("path = {}", r.s("path")));
+        match r.get("path").map(String::as_str) {
+            Some("typed") => {}
+            None if !strict => {}
+            None | Some("") => why.push("path missing".to_string()),
+            Some(other) => why.push(format!("path = {other}")),
         }
-        if r.flag("insecure") == Some(true) {
-            why.push("insecure = 1".to_string());
+        match r.flag("insecure") {
+            Some(true) => why.push("insecure = 1".to_string()),
+            None if strict => why.push(format!(
+                "insecure missing or invalid (`{}`)",
+                r.s("insecure")
+            )),
+            _ => {}
         }
         if !why.is_empty() {
             for reason in why {
@@ -214,14 +268,23 @@ pub fn select(rows: &[Rec], table: Option<&str>, bench: &str, label: &str) -> Se
             }
             continue;
         }
-        if bench == "answer" && r.flag("contract") == Some(true) && !is_conforming(r) {
+        let conforming = match bench {
+            "answer" => is_conforming(r),
+            "setup" => is_conforming_setup(r),
+            _ => true,
+        };
+        if !conforming {
             sel.issues.push(Issue::new(
                 Severity::Fail,
-                IssueKind::ContractViolation,
+                if bench == "setup" {
+                    IssueKind::SetupContract
+                } else {
+                    IssueKind::ContractViolation
+                },
                 format!(
                     "{label}: {variant} run {}: a row claims contract = 1 but does not meet it ({})",
                     r.s("run_id"),
-                    nonconformity(r)
+                    nonconformity(r, bench)
                 ),
             ));
             continue;
@@ -234,7 +297,8 @@ pub fn select(rows: &[Rec], table: Option<&str>, bench: &str, label: &str) -> Se
             .push(r.clone());
     }
 
-    // Latest run per (recipe, variant, machine); then the latest machine per variant.
+    // Latest run per (recipe, variant, machine); then the latest machine per variant
+    // (on an equal run id the first machine in name order wins).
     for ((recipe, variant, machine), runs) in groups {
         let Some((run_id, recs)) = runs.into_iter().next_back() else {
             continue;
@@ -247,7 +311,6 @@ pub fn select(rows: &[Rec], table: Option<&str>, bench: &str, label: &str) -> Se
             run_id,
             recs,
         };
-        check_cell(&cell, label, &mut sel.issues);
         match sel.cells.get(&variant) {
             Some(old) if old.run_id >= cell.run_id => {
                 sel.issues.push(Issue::new(
@@ -274,6 +337,10 @@ pub fn select(rows: &[Rec], table: Option<&str>, bench: &str, label: &str) -> Se
                 sel.cells.insert(variant, cell);
             }
         }
+    }
+    // The checks of a cell run on the cells that are kept.
+    for cell in sel.cells.values() {
+        check_cell(cell, label, &mut sel.issues);
     }
     sel
 }
