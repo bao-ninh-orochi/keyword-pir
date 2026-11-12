@@ -796,6 +796,7 @@ dependencies = [
  "keyword-pir-bins",
  "keyword-pir-compose",
  "keyword-pir-core",
+ "keyword-pir-hash",
  "keyword-pir-lwe",
  "keyword-pir-mphf",
  "keyword-pir-pla",
