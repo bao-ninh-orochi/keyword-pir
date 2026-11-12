@@ -313,11 +313,11 @@ mod tests {
         let mut seen = 0;
         for e in c.entries() {
             for id in e.recipe.variants() {
-                let Some(t) = e.recipe.pins(&id).filter(|t| !t.is_empty()) else {
+                let Some(t) = e.recipe.pins(id).filter(|t| !t.is_empty()) else {
                     continue;
                 };
                 let linear =
-                    e.recipe.resolve(&id).unwrap().construction == Some(Construction::Linear);
+                    e.recipe.resolve(id).unwrap().construction == Some(Construction::Linear);
                 assert_eq!(block_state(t, linear), BlockState::Complete, "{id}");
                 seen += 1;
             }
