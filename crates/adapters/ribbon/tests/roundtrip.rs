@@ -365,3 +365,23 @@ fn a_public_with_another_fingerprint_width_decodes_and_checks_to_none() {
     let merged = vec![0u16; bad.codec.width() as usize];
     assert_eq!(a.check(&bad, &key, &merged), None);
 }
+
+/// #55: the window reports the type's own band width, and the empty window for a `pp` of another
+/// width, never the untrusted `pp.beta`.
+#[test]
+fn window_reports_the_types_band_width_not_the_publics() {
+    let a = Ribbon::<u128>::new(F).unwrap();
+    let enc = a
+        .encode(&kv(100), &codec(F), &mut BuildCtx::new(Seed::from_u64(8)))
+        .unwrap();
+    let good = a.window(&enc.public);
+    assert_eq!(
+        (good.segments, good.tau, good.d),
+        (u64::from(enc.public.rho), 1, 128)
+    );
+    let mut bad = enc.public.clone();
+    bad.beta = 64;
+    let w = a.window(&bad);
+    assert_eq!((w.segments, w.d), (0, 128));
+    assert_eq!(w.d as usize, a.probes());
+}

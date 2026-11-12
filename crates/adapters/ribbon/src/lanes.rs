@@ -37,7 +37,9 @@ pub const FREE_ROWS_LABEL: &str = "ribbon/free-rows";
 /// the 32 seed bytes (36 bytes, `payload_len == encoded_len`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RibbonLanesPublic {
-    /// The band width `beta` (`W::BITS`); re-checked by every consumer (R1).
+    /// The band width `beta` (`W::BITS`). Only [`RibbonLanes::solve`] compares it with `W::BITS`;
+    /// `item`, `lane_hash` and `query_of` use `W::BITS` and ignore it, so on the client a `beta` that
+    /// differs from the structure's width changes nothing (the plain `Ribbon` re-checks it, R1).
     pub beta: u32,
     /// The seed of the band hash.
     pub band_seed: [u8; 32],

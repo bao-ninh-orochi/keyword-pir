@@ -457,3 +457,33 @@ fn check_compares_all_64_fingerprint_bits() {
         }
     }
 }
+
+/// #55: a `pp` of another arity is refused everywhere: `check` returns `None`, and the geometry and
+/// part length are empty (as `locate`, `decode` and `window` already were).
+#[test]
+fn a_public_of_another_arity_is_refused_by_check_geometry_and_part_len() {
+    let a = Bff::new(3, 32).unwrap();
+    let c = codec(32, 8);
+    let store = kv(200, 8);
+    let enc = a
+        .encode(&store, &c, &mut BuildCtx::new(Seed::from_u64(4)))
+        .unwrap();
+    let key = 7u64.to_le_bytes();
+    let mut probes = Vec::new();
+    let mut merged = vec![0u16; c.width() as usize];
+    a.locate(&enc.public, &key, &mut probes);
+    a.merge(&enc.public, &fetch(&enc.db, &probes), &mut merged);
+    assert_eq!(
+        a.check(&enc.public, &key, &merged).as_deref(),
+        store.get(&key),
+        "control"
+    );
+    assert!(a.geometry(&enc.public).part_lens[0] > 0);
+
+    let mut bad = enc.public.clone();
+    bad.arity = 4;
+    assert_eq!(a.check(&bad, &key, &merged), None);
+    assert_eq!(a.geometry(&bad).part_lens, vec![0]);
+    assert_eq!(a.part_len(&bad, 0), 0);
+    assert_eq!(a.window(&bad).segments, 0);
+}

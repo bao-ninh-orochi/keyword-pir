@@ -458,10 +458,16 @@ fn f64_to_u64(x: f64) -> u64 {
 
 impl<W: BandWord> Windowed for Ribbon<W> {
     fn window(&self, pp: &RibbonPublic) -> Window {
+        // The window width is this type's `beta`, never the untrusted `pp.beta`; a `pp` of another
+        // band width gets the empty window (as `Bff::window` does for another arity).
         Window {
-            segments: u64::from(pp.rho),
+            segments: if pp.beta == W::BITS {
+                u64::from(pp.rho)
+            } else {
+                0
+            },
             tau: 1,
-            d: pp.beta,
+            d: W::BITS,
         }
     }
 }

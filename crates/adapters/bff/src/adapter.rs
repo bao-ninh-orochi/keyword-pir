@@ -235,7 +235,9 @@ impl Adapter for Bff {
     }
 
     fn geometry(&self, pp: &BffPublic) -> Geometry {
-        let cells = pp.geometry().map_or(0, |g| u64::from(g.array_len()));
+        let cells = self
+            .geometry_of(pp)
+            .map_or(0, |g| u64::from(g.array_len()));
         Geometry {
             part_lens: vec![cells],
             cell_width: pp.codec.width(),
@@ -244,7 +246,8 @@ impl Adapter for Bff {
 
     fn part_len(&self, pp: &BffPublic, part: u32) -> u64 {
         if part == 0 {
-            pp.geometry().map_or(0, |g| u64::from(g.array_len()))
+            self.geometry_of(pp)
+                .map_or(0, |g| u64::from(g.array_len()))
         } else {
             0
         }
@@ -362,7 +365,8 @@ impl SumDecode for Bff {
     }
 
     fn check(&self, pp: &BffPublic, key: &[u8], merged: &[u16]) -> Option<Vec<u8>> {
-        if pp.codec.fingerprint_bits() != self.fingerprint_bits
+        if pp.arity != self.arity
+            || pp.codec.fingerprint_bits() != self.fingerprint_bits
             || merged.len() != pp.codec.width() as usize
         {
             return None;
