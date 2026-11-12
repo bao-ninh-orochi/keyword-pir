@@ -108,7 +108,7 @@ impl InterleaveMap {
             data[b % self.d as usize].extend_from_slice(chunk);
         }
         data.into_iter()
-            .map(|v| CellArray::new(space, width, v))
+            .map(|v| CellArray::new_trusted(space, width, v))
             .collect()
     }
 }
