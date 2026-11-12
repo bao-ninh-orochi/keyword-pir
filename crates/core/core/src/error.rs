@@ -126,6 +126,7 @@ pub const MISALIGNED_TEXT: &str = "Misaligned: the PIR returns several cells per
 
 impl Error {
     /// The discriminant of this error.
+    #[must_use]
     pub fn kind(&self) -> ErrorKind {
         match self {
             Error::InvalidParams { .. } => ErrorKind::InvalidParams,
@@ -153,6 +154,7 @@ impl Error {
     }
 
     /// A missing capability; `capability` names it.
+    #[must_use]
     pub fn unsupported(capability: &'static str) -> Self {
         Error::Unsupported { capability }
     }
@@ -163,6 +165,7 @@ impl Error {
     }
 
     /// A broken internal invariant.
+    #[must_use]
     pub fn invariant(what: &'static str) -> Self {
         Error::Invariant { what }
     }

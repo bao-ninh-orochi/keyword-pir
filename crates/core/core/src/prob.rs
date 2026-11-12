@@ -23,11 +23,13 @@ impl Log2Prob {
     }
 
     /// The base-2 logarithm.
+    #[must_use]
     pub fn log2(self) -> f64 {
         self.0
     }
 
     /// `log2(2^a + 2^b)`, a stable log-sum-exp, capped at `0`.
+    #[must_use]
     pub fn union(self, o: Self) -> Self {
         let (hi, lo) = if self.0 >= o.0 {
             (self.0, o.0)
@@ -41,6 +43,7 @@ impl Log2Prob {
     }
 
     /// Union bound over `n` events of this probability, capped at `0`. `n = 0` gives [`Log2Prob::ZERO`].
+    #[must_use]
     pub fn times(self, n: u64) -> Self {
         if n == 0 {
             return Self::ZERO;

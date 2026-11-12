@@ -24,16 +24,19 @@ impl PlainSpace {
     }
 
     /// Bits per element.
+    #[must_use]
     pub fn kappa(self) -> u32 {
         u32::from(self.kappa)
     }
 
     /// The modulus `p = 2^kappa`.
+    #[must_use]
     pub fn modulus(self) -> u32 {
         1u32 << self.kappa
     }
 
     /// Mask of the low `kappa` bits; `wrapping_add` followed by this mask is arithmetic mod `p`.
+    #[must_use]
     pub fn mask(self) -> u16 {
         u16::try_from(self.modulus() - 1).unwrap_or(u16::MAX)
     }
@@ -101,26 +104,31 @@ impl CellArray {
     }
 
     /// The element space.
+    #[must_use]
     pub fn space(&self) -> PlainSpace {
         self.space
     }
 
     /// Elements per cell.
+    #[must_use]
     pub fn width(&self) -> u32 {
         self.width
     }
 
     /// Number of cells `N`.
+    #[must_use]
     pub fn len(&self) -> u64 {
         u64::try_from(self.data.len() / self.width as usize).unwrap_or(u64::MAX)
     }
 
     /// True if there are no cells.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.data.is_empty()
     }
 
     /// Cell `i`, or `None` past the end.
+    #[must_use]
     pub fn cell(&self, i: u64) -> Option<&[u16]> {
         let w = self.width as usize;
         let lo = usize::try_from(i).ok()?.checked_mul(w)?;
@@ -135,11 +143,13 @@ impl CellArray {
     }
 
     /// All elements, row-major.
+    #[must_use]
     pub fn as_slice(&self) -> &[u16] {
         &self.data
     }
 
     /// Take the element buffer.
+    #[must_use]
     pub fn into_data(self) -> Vec<u16> {
         self.data
     }
@@ -237,26 +247,31 @@ impl CellMatrix {
     }
 
     /// The element space.
+    #[must_use]
     pub fn space(&self) -> PlainSpace {
         self.space
     }
 
     /// Rows `rho`.
+    #[must_use]
     pub fn rows(&self) -> u32 {
         self.rows
     }
 
     /// Lanes `L`.
+    #[must_use]
     pub fn lanes(&self) -> u32 {
         self.lanes
     }
 
     /// Elements per cell `w`.
+    #[must_use]
     pub fn width(&self) -> u32 {
         self.width
     }
 
     /// Columns `omega = L*w`.
+    #[must_use]
     pub fn omega(&self) -> u64 {
         u64::from(self.lanes) * u64::from(self.width)
     }
@@ -266,6 +281,7 @@ impl CellMatrix {
     }
 
     /// Row `r` (all `omega` elements), or `None` past the end.
+    #[must_use]
     pub fn row(&self, r: u32) -> Option<&[u16]> {
         let om = self.omega_usize();
         let lo = (r as usize).checked_mul(om)?;
@@ -273,6 +289,7 @@ impl CellMatrix {
     }
 
     /// Strided read view of lane `mu`, or `None` past the last lane.
+    #[must_use]
     pub fn lane(&self, mu: u32) -> Option<LaneView<'_>> {
         if mu >= self.lanes {
             return None;
@@ -300,11 +317,13 @@ impl CellMatrix {
     }
 
     /// All elements, row-major.
+    #[must_use]
     pub fn as_slice(&self) -> &[u16] {
         &self.data
     }
 
     /// Take the element buffer.
+    #[must_use]
     pub fn into_data(self) -> Vec<u16> {
         self.data
     }
@@ -321,6 +340,7 @@ pub struct LaneView<'a> {
 
 impl<'a> LaneView<'a> {
     /// Number of rows `rho`.
+    #[must_use]
     pub fn rows(&self) -> usize {
         self.rows
     }
@@ -329,6 +349,7 @@ impl<'a> LaneView<'a> {
     ///
     /// # Panics
     /// If `r >= rows()`; the view is a hot-loop accessor, so the bound is the caller's (use `rows()`).
+    #[must_use]
     pub fn row(&self, r: usize) -> &'a [u16] {
         let lo = r * self.row_stride;
         &self.data[lo..lo + self.width]
@@ -346,6 +367,7 @@ pub struct LaneViewMut<'a> {
 
 impl LaneViewMut<'_> {
     /// Number of rows `rho`.
+    #[must_use]
     pub fn rows(&self) -> usize {
         self.rows
     }
@@ -354,6 +376,7 @@ impl LaneViewMut<'_> {
     ///
     /// # Panics
     /// If `r >= rows()`.
+    #[must_use]
     pub fn row(&self, r: usize) -> &[u16] {
         let lo = r * self.row_stride;
         &self.data[lo..lo + self.width]
@@ -406,16 +429,19 @@ impl RelaxedDb {
     }
 
     /// A single-array database.
+    #[must_use]
     pub fn single(a: CellArray) -> Self {
         RelaxedDb { parts: vec![a] }
     }
 
     /// The partitions.
+    #[must_use]
     pub fn parts(&self) -> &[CellArray] {
         &self.parts
     }
 
     /// Take the partitions.
+    #[must_use]
     pub fn into_parts(self) -> Vec<CellArray> {
         self.parts
     }
@@ -426,6 +452,7 @@ impl RelaxedDb {
     }
 
     /// The cell a probe names, or `None` if the part or position is out of range.
+    #[must_use]
     pub fn cell(&self, p: &Probe) -> Option<&[u16]> {
         self.parts.get(p.part as usize)?.cell(p.pos)
     }
@@ -454,11 +481,13 @@ pub struct Geometry {
 
 impl Geometry {
     /// Number of parts.
+    #[must_use]
     pub fn parts(&self) -> usize {
         self.part_lens.len()
     }
 
     /// Cells over all parts (saturating: `pp` comes from the server).
+    #[must_use]
     pub fn total_cells(&self) -> u64 {
         self.part_lens
             .iter()
@@ -466,6 +495,7 @@ impl Geometry {
     }
 
     /// Position of a probe in the stacked array; `None` for an out-of-range part or position (ONR-005).
+    #[must_use]
     pub fn flat_index(&self, p: &Probe) -> Option<u64> {
         let len = *self.part_lens.get(p.part as usize)?;
         if p.pos >= len {
@@ -504,11 +534,13 @@ pub struct MatrixShape {
 
 impl MatrixShape {
     /// Cells `rho * L`.
+    #[must_use]
     pub fn cells(&self) -> u64 {
         u64::from(self.rows) * u64::from(self.lanes)
     }
 
     /// Columns `omega = L * w`.
+    #[must_use]
     pub fn omega(&self) -> u64 {
         u64::from(self.lanes) * u64::from(self.width)
     }

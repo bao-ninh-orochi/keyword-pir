@@ -43,26 +43,31 @@ impl PayloadCodec {
     }
 
     /// Elements per payload `w`.
+    #[must_use]
     pub fn width(&self) -> u32 {
         self.w
     }
 
     /// Fingerprint bits `f`.
+    #[must_use]
     pub fn fingerprint_bits(&self) -> u32 {
         self.f
     }
 
     /// Value bytes `l`.
+    #[must_use]
     pub fn value_bytes(&self) -> u32 {
         self.value_bytes
     }
 
     /// The element space.
+    #[must_use]
     pub fn space(&self) -> PlainSpace {
         self.space
     }
 
     /// Zero padding bits `w*kappa - (f + 8l)`, always `< kappa`; they live only in the final cell.
+    #[must_use]
     pub fn padding_bits(&self) -> u32 {
         let total = u64::from(self.w) * u64::from(self.space.kappa());
         u32::try_from(total - u64::from(self.f) - 8 * u64::from(self.value_bytes))
@@ -140,6 +145,7 @@ impl PayloadCodec {
     }
 
     /// The fingerprint (low `f` bits). Never panics: missing high-order bits read as zero.
+    #[must_use]
     pub fn fingerprint(&self, cells: &[u16]) -> u64 {
         self.bits(cells, 0, self.f)
     }

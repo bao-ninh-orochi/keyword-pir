@@ -38,6 +38,7 @@ pub struct BoundSum {
 
 impl BoundSum {
     /// Sum the terms: `total` is their union.
+    #[must_use]
     pub fn new(terms: Vec<BoundTerm>) -> Self {
         let total = terms.iter().fold(Log2Prob::ZERO, |a, t| a.union(t.value));
         BoundSum { terms, total }
@@ -121,6 +122,7 @@ impl Bounds {
     }
 
     /// The `Q_Pi` an adversary making `q` queries requires (saturating).
+    #[must_use]
     pub fn q_pi_required(&self, q: u64) -> u64 {
         match self.budget {
             BudgetRule::DTimesQPlusOneMinusOne { d } => u64::from(d)

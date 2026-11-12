@@ -23,6 +23,7 @@ pub struct SetupReport {
 
 impl SetupReport {
     /// `SetupReport::new(ctx.take_phases(), encode_report)`.
+    #[must_use]
     pub fn new(phases: Vec<PhaseRecord>, enc: EncodeReport) -> Self {
         SetupReport {
             phases,

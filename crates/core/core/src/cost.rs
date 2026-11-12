@@ -171,6 +171,7 @@ fn round_kb(bytes: u64) -> u64 {
 
 impl CostReport {
     /// The Table II view.
+    #[must_use]
     pub fn table2_row(&self) -> Table2Row {
         Table2Row {
             work: self.work_multiple,
@@ -184,6 +185,7 @@ impl CostReport {
     }
 
     /// The Table III view.
+    #[must_use]
     pub fn table3_row(&self) -> Table3Row {
         Table3Row {
             query_kb: f(self.query_bytes) / 1e3,
@@ -195,6 +197,7 @@ impl CostReport {
     }
 
     /// Ratios against an ideal report (`sim/cost.py`): compute is cells processed, comm is query plus answer.
+    #[must_use]
     pub fn relative(&self, ideal: &CostReport) -> RelativeCost {
         RelativeCost {
             compute: ratio(f(self.answer_cells), f(ideal.answer_cells)),
@@ -209,6 +212,7 @@ impl CostReport {
     /// Compare this (planned) report with the built one, column by column. Byte columns are `Exact` (payload bytes
     /// are asserted equal by the testkit); counts that depend on the adapter's shape estimate are `Model`; the
     /// expansion is `Reported`.
+    #[must_use]
     pub fn drift(&self, built: &CostReport) -> Vec<Drift> {
         let col = |column: &'static str, planned: f64, b: f64, class: DriftClass| Drift {
             column,

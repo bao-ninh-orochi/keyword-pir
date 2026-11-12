@@ -74,6 +74,7 @@ impl Xof {
     /// `domain` must not be one of [`RESERVED_DOMAINS`]; that is a
     /// `debug_assert!` (debug builds panic, release builds proceed unchanged).
     /// Use [`Xof::new_reserved`] to open a reserved domain on purpose.
+    #[must_use]
     pub fn new(domain: &str, seed: &Seed32, index: u64, key: &[u8]) -> Self {
         debug_assert!(
             !RESERVED_DOMAINS.contains(&domain),
@@ -85,6 +86,7 @@ impl Xof {
     /// [`Xof::new`] without the reserved-domain check: this crate's own
     /// derivations and its known-answer tests open the reserved domains
     /// through it. Outputs are identical to `new` for every input.
+    #[must_use]
     pub fn new_reserved(domain: &str, seed: &Seed32, index: u64, key: &[u8]) -> Self {
         let mut hasher = Shake128::default();
         hasher.update(PROTOCOL_TAG);

@@ -18,16 +18,19 @@ impl fmt::Debug for Seed {
 
 impl Seed {
     /// Wrap 32 bytes.
+    #[must_use]
     pub const fn from_bytes(b: [u8; 32]) -> Self {
         Seed(b)
     }
 
     /// A seed for tests and benches: `x` expanded to 32 bytes by `master_from_u64`.
+    #[must_use]
     pub fn from_u64(x: u64) -> Self {
         Seed(master_from_u64(x))
     }
 
     /// The raw bytes.
+    #[must_use]
     pub fn as_bytes(&self) -> &[u8; 32] {
         &self.0
     }
@@ -35,16 +38,19 @@ impl Seed {
     /// Child seed for `label` (no index: distinct from `derive_indexed(label, 0)`).
     ///
     /// Domain `"seed"` of `keyword-pir-hash` (D77): the first 32 bytes of the SHAKE128 stream keyed by `self`.
+    #[must_use]
     pub fn derive(&self, label: &str) -> Seed {
         Seed(derive_seed(&self.0, label))
     }
 
     /// Child seed for `label` and `index` (instance j of a construction); domain `"seed/indexed"` (D77).
+    #[must_use]
     pub fn derive_indexed(&self, label: &str, index: u64) -> Seed {
         Seed(derive_seed_indexed(&self.0, label, index))
     }
 
     /// Expand into a deterministic generator, e.g. `ChaCha20Rng`.
+    #[must_use]
     pub fn expand<R: SeedableRng<Seed = [u8; 32]>>(&self) -> R {
         R::from_seed(self.0)
     }

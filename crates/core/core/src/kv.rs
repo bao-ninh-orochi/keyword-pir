@@ -77,6 +77,7 @@ impl VecKv {
     }
 
     /// Ground-truth lookup (tests and the testkit's oracle).
+    #[must_use]
     pub fn get(&self, key: &[u8]) -> Option<&[u8]> {
         let i = *self.index.get(key)?;
         self.values
