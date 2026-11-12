@@ -361,7 +361,7 @@ fn compute_hint_rejects_row_count_mismatch() {
     let lwe = LweParams::from_bits(8, 8, Centering::Canonical).unwrap();
     let shape = Shape::new(5, 3).unwrap();
     let db = Database::from_zp(shape, lwe, vec![0u32; 15], &Limits::DEFAULT).unwrap();
-    let err = matrix::compute_hint(&a, &db).unwrap_err();
+    let err = matrix::compute_hint(&a, &db, &Limits::DEFAULT).unwrap_err();
     assert!(matches!(err, LweError::ParamsMismatch { .. }));
 }
 

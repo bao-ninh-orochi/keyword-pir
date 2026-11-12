@@ -30,7 +30,7 @@ pub struct PirSetup<P: IndexPir + ?Sized> {
 pub trait IndexPir {
     /// `pp`: parameters, seed, hint, shape. Self-describing (decode is context-free).
     type Public: Wire + Send + Sync + 'static;
-    /// `cpriv`: LWE lazily expanded `A`; Spiral secret key; Piano hint table.
+    /// `cpriv`: LWE lazily expanded `A`; for a future RLWE PIR (deferred) its secret key.
     type ClientPriv: Send + 'static;
     /// `DB~`.
     type ServerDb: Send + Sync + 'static;
@@ -111,9 +111,9 @@ pub trait IndexPir {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Alignment {
-    /// One cell per answer (Frodo), or the PIR aligns by itself (Respire's private rotation).
+    /// One cell per answer (Frodo), or a PIR that aligns by itself (a future RLWE PIR with a private rotation; deferred).
     Any,
-    /// Merge only if every probe is in one slot: a SimplePIR lane, a Spiral coefficient range.
+    /// Merge only if every probe is in one slot: a SimplePIR lane (a future RLWE PIR: a coefficient range).
     SameSlot,
 }
 
@@ -121,9 +121,13 @@ pub enum Alignment {
 ///
 /// The slot count is `plan_for(pp)?.arrangement.lanes`; Sigma_hom rejects only `SameSlot` with `lanes > 1`.
 /// Laws A1-A7 are enforced by `additive_conformance!`.
+///
+/// Length contract of [`AdditivePir::aggregate`] and [`AdditivePir::recover_sum`]: the parallel slices (`pps`,
+/// and `partials`, or `cprivs` and `states`) all have the same length `d`, otherwise [`Error::Mismatch`]; a
+/// `slot` at or beyond the slot count is [`Error::IndexOutOfRange`].
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not an additive PIR",
-    note = "Sigma_hom needs Agg and Recover*: use an additive PIR (FrodoPir, SimplePir, Spiral, Respire), or switch to `PartiteReduction`"
+    note = "Sigma_hom needs Agg and Recover*: use an additive PIR such as `FrodoPir` (RLWE schemes are deferred), or switch to `PartiteReduction`"
 )]
 pub trait AdditivePir: IndexPir {
     /// The answer before the final modulus switch / compression. Frodo: same type as `Answer`.
@@ -186,7 +190,8 @@ pub trait AdditivePir: IndexPir {
     fn finalize(&self, pp: &Self::Public, partial: Self::Partial) -> Result<Self::Answer>;
 
     /// `Agg`: sums the partials, THEN finalizes once (the sum-before-switch rule; the signature accepts only
-    /// `Partial`s, never finished `Answer`s). `|result| <= |one Answer|`.
+    /// `Partial`s, never finished `Answer`s). `|result| <= |one Answer|`. `pps.len() == partials.len()`, else
+    /// [`Error::Mismatch`].
     fn aggregate(
         &self,
         pps: &[&Self::Public],
@@ -194,8 +199,9 @@ pub trait AdditivePir: IndexPir {
     ) -> Result<Self::Answer>;
 
     /// `Recover*`: the cell `Merge(c_0 .. c_{d-1}) = sum_j c_j` (`w` elements). `slot` is the common merge slot
-    /// (0 for `Any`). Reference slices, not slices of owned values: the erased layer cannot build a contiguous
-    /// `&mut [ClientPriv]` (E0308).
+    /// (0 for `Any`); `slot` below the slot count, else [`Error::IndexOutOfRange`]. `pps`, `cprivs` and `states`
+    /// have equal length `d`, else [`Error::Mismatch`]. Reference slices, not slices of owned values: the erased
+    /// layer cannot build a contiguous `&mut [ClientPriv]` (E0308).
     fn recover_sum(
         &self,
         pps: &[&Self::Public],

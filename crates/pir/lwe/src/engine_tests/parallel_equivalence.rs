@@ -80,8 +80,9 @@ fn compute_hint_parallel_is_bit_identical() {
         let a = matrix::expand_public_matrix(&seed, rows, lwe_dim, &limits).unwrap();
         let db = make_db(rows, cols, 8, Centering::Canonical, lwe_dim);
 
-        let reference = matrix::compute_hint(&a, &db).unwrap();
-        let parallel = matrix::compute_hint_parallel_with_threads(&a, &db, THREADS).unwrap();
+        let reference = matrix::compute_hint(&a, &db, &Limits::DEFAULT).unwrap();
+        let parallel =
+            matrix::compute_hint_parallel_with_threads(&a, &db, &Limits::DEFAULT, THREADS).unwrap();
         assert_eq!(
             reference.as_slice(),
             parallel.as_slice(),
@@ -143,7 +144,8 @@ fn parallel_matches_reference_below_threshold_too() {
     assert!(u64::from(rows2) * u64::from(lwe_dim2) * u64::from(cols2) < PAR_MIN_HINT_MACS);
     let a = matrix::expand_public_matrix(&seed, rows2, lwe_dim2, &limits).unwrap();
     let db = make_db(rows2, cols2, 8, Centering::Canonical, lwe_dim2);
-    let reference_hint = matrix::compute_hint(&a, &db).unwrap();
-    let parallel_hint = matrix::compute_hint_parallel_with_threads(&a, &db, THREADS).unwrap();
+    let reference_hint = matrix::compute_hint(&a, &db, &Limits::DEFAULT).unwrap();
+    let parallel_hint =
+        matrix::compute_hint_parallel_with_threads(&a, &db, &Limits::DEFAULT, THREADS).unwrap();
     assert_eq!(reference_hint.as_slice(), parallel_hint.as_slice());
 }

@@ -3,7 +3,9 @@
 // and its test, and every doc mention): the library reads no environment variable, threads come
 // from `BuildCtx::threads()` and the caller applies `MAX_SETUP_THREADS`. The threshold-pin test
 // is renamed and its comment updated (the parallel-equivalence tests now live in this crate).
-// `balanced_chunk_len`, `par_chunks_mut` and the three constants are unchanged.
+// `balanced_chunk_len` and the three constants are unchanged. `par_chunks_mut` spawns through the new
+// `spawn_or_run` (`Builder::spawn_scoped`) and runs a chunk inline on the calling thread when the OS
+// refuses a thread, instead of panicking in `Scope::spawn` (the same chunks, so bit-identical output).
 
 // PORTED-FROM: IKPIR crates/ikpir-common/src/backend/parallel.rs @ fcfb2b5 (Apache-2.0)
 // Changed: the environment variable is renamed `IKPIR_SETUP_THREADS` -> `LANEPIR_SETUP_THREADS`
@@ -56,6 +58,9 @@
 //!
 //! `sampler.rs` (`sample_public_matrix_parallel*`), `matrix.rs`
 //! (`compute_hint_parallel*`), `pir.rs` (`setup_parallel*`).
+
+use std::sync::{Mutex, PoisonError};
+use std::thread::Scope;
 
 /// Upper bound on the optimized path's worker count.
 ///
@@ -114,8 +119,57 @@ pub(crate) const fn balanced_chunk_len(total: usize, unit: usize, parts: usize) 
     total.div_ceil(parts).div_ceil(unit) * unit
 }
 
+/// Take the work out of a slot (tolerating a poisoned lock: the slot holds plain borrowed data).
+fn take_work<W>(slot: &Mutex<Option<W>>) -> Option<W> {
+    slot.lock().unwrap_or_else(PoisonError::into_inner).take()
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Test hook: make every `spawn_or_run` on this thread behave as if the OS refused the thread.
+    pub(crate) static SPAWN_FAILS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+fn spawn_fails() -> bool {
+    SPAWN_FAILS.with(std::cell::Cell::get)
+}
+
+#[cfg(not(test))]
+const fn spawn_fails() -> bool {
+    false
+}
+
+/// Run `job` on the work in `slot` on a new scoped thread, or, when the OS refuses the thread
+/// (`pids.max`, `ulimit -u`), inline on the calling thread. `std::thread::Scope::spawn` would
+/// panic instead. The work is claimed through the slot, so it runs exactly once either way and the
+/// result is identical (chunks are disjoint).
+pub(crate) fn spawn_or_run<'scope, 'env, W, F>(
+    scope: &'scope Scope<'scope, 'env>,
+    slot: &'scope Mutex<Option<W>>,
+    job: &'scope F,
+) where
+    W: Send + 'scope,
+    F: Fn(W) + Sync + 'scope,
+{
+    let spawned = !spawn_fails()
+        && std::thread::Builder::new()
+            .spawn_scoped(scope, move || {
+                if let Some(w) = take_work(slot) {
+                    job(w);
+                }
+            })
+            .is_ok();
+    if !spawned {
+        if let Some(w) = take_work(slot) {
+            job(w);
+        }
+    }
+}
+
 /// Apply `f` to each `chunk_len`-sized contiguous chunk of `data`, one
-/// scoped thread per chunk.
+/// scoped thread per chunk (inline on the calling thread when a thread
+/// cannot be spawned).
 ///
 /// `f(offset, chunk)` receives the index of the chunk's first element
 /// within `data`, so a task can recover its absolute position.
@@ -140,10 +194,15 @@ where
         f(0, data);
         return;
     }
+    let slots: Vec<_> = data
+        .chunks_mut(chunk_len)
+        .enumerate()
+        .map(|(i, chunk)| Mutex::new(Some((i * chunk_len, chunk))))
+        .collect();
+    let job = |(offset, chunk): (usize, &mut [T])| f(offset, chunk);
     std::thread::scope(|scope| {
-        for (i, chunk) in data.chunks_mut(chunk_len).enumerate() {
-            let f = &f;
-            scope.spawn(move || f(i * chunk_len, chunk));
+        for slot in &slots {
+            spawn_or_run(scope, slot, &job);
         }
     });
 }
@@ -172,6 +231,20 @@ mod tests {
             });
             assert_eq!(data, (0..100).collect::<Vec<_>>(), "chunk_len={chunk_len}");
         }
+    }
+
+    /// F-LWEB-02: with every spawn refused, the work still runs (inline) and is identical.
+    #[test]
+    fn par_chunks_mut_survives_refused_spawns() {
+        SPAWN_FAILS.with(|f| f.set(true));
+        let mut data = vec![0usize; 100];
+        par_chunks_mut(&mut data, 7, |offset, chunk| {
+            for (i, cell) in chunk.iter_mut().enumerate() {
+                *cell = offset + i;
+            }
+        });
+        SPAWN_FAILS.with(|f| f.set(false));
+        assert_eq!(data, (0..100).collect::<Vec<_>>());
     }
 
     /// Pins the two threshold constants' values (the in-crate parallel-equivalence tests assert

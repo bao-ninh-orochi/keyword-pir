@@ -190,7 +190,7 @@ impl<S: LaneStructure> Placer<S> {
         };
         if initial > max_lanes {
             return Err(Error::TooLarge {
-                what: "lanes",
+                what: "lane count",
                 words: u64::from(initial),
                 max: u64::from(max_lanes),
             });
@@ -233,7 +233,7 @@ impl<S: LaneStructure> Placer<S> {
         let next = lane_index(self.lanes.len())?;
         if next >= self.max_lanes {
             return Err(Error::TooLarge {
-                what: "lanes",
+                what: "lane count",
                 words: u64::from(next) + 1,
                 max: u64::from(self.max_lanes),
             });
@@ -400,32 +400,38 @@ impl<S: LaneStructure> Placer<S> {
     }
 
     /// The lanes open now.
+    #[must_use]
     pub fn lanes(&self) -> &[S::Lane] {
         &self.lanes
     }
 
     /// Lanes open now.
+    #[must_use]
     pub fn lane_count(&self) -> u32 {
         u32::try_from(self.lanes.len()).unwrap_or(u32::MAX)
     }
 
     /// Statistics so far.
+    #[must_use]
     pub fn stats(&self) -> &PlacementStats {
         &self.stats
     }
 
     /// This placer's rows per lane.
+    #[must_use]
     pub fn rho(&self) -> u32 {
         self.rho
     }
 
     /// This placer's policy.
+    #[must_use]
     pub fn policy(&self) -> PlacementPolicy {
         self.policy
     }
 
     /// Finish: ids per lane in acceptance order, plus statistics. The lanes (pivot tables) are
     /// dropped.
+    #[must_use]
     pub fn finish(self) -> Placement {
         Placement {
             rho: self.rho,

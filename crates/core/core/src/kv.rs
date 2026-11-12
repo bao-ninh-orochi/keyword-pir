@@ -77,6 +77,7 @@ impl VecKv {
     }
 
     /// Ground-truth lookup (tests and the testkit's oracle).
+    #[must_use]
     pub fn get(&self, key: &[u8]) -> Option<&[u8]> {
         let i = *self.index.get(key)?;
         self.values
@@ -92,7 +93,10 @@ impl KvSource for VecKv {
         self.value_len
     }
     fn key_into(&self, index: usize, out: &mut Vec<u8>) -> Result<()> {
-        let k = self.keys.get(index).ok_or(oob(index, self.keys.len()))?;
+        let k = self
+            .keys
+            .get(index)
+            .ok_or_else(|| oob(index, self.keys.len()))?;
         out.clear();
         out.extend_from_slice(k);
         Ok(())
@@ -105,10 +109,16 @@ impl KvSource for VecKv {
                 got: u64::try_from(out.len()).unwrap_or(u64::MAX),
             });
         }
+        // Bound the index first: then `index * value_len` cannot overflow, because
+        // `values.len() == keys.len() * value_len`.
+        if index >= self.keys.len() {
+            return Err(oob(index, self.keys.len()));
+        }
+        let lo = index * self.value_len;
         let v = self
             .values
-            .get(index * self.value_len..(index + 1) * self.value_len)
-            .ok_or(oob(index, self.keys.len()))?;
+            .get(lo..lo + self.value_len)
+            .ok_or_else(|| oob(index, self.keys.len()))?;
         out.copy_from_slice(v);
         Ok(())
     }
@@ -125,6 +135,7 @@ fn oob(index: usize, len: usize) -> Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error::ErrorKind;
 
     #[test]
     fn vec_kv() {
@@ -143,5 +154,26 @@ mod tests {
         assert!(VecKv::new(1, vec![(b"a".to_vec(), vec![1]), (b"a".to_vec(), vec![2])]).is_err());
         let by_ref: &dyn KvSource = &&kv;
         assert_eq!(by_ref.len(), 2);
+    }
+
+    #[test]
+    fn huge_and_zero_width_indices_are_out_of_range() {
+        let kv = VecKv::new(2, vec![(b"a".to_vec(), vec![1, 2])]).unwrap();
+        let mut v = [0u8; 2];
+        for i in [1, 1usize << 63, usize::MAX / 2, usize::MAX] {
+            assert_eq!(
+                kv.value_into(i, &mut v).unwrap_err().kind(),
+                ErrorKind::IndexOutOfRange
+            );
+        }
+        // zero-width values: every index past `len` is still out of range
+        let z = VecKv::new(0, vec![(b"a".to_vec(), vec![])]).unwrap();
+        assert!(z.value_into(0, &mut []).is_ok());
+        for i in [1, 5, usize::MAX] {
+            assert_eq!(
+                z.value_into(i, &mut []).unwrap_err().kind(),
+                ErrorKind::IndexOutOfRange
+            );
+        }
     }
 }

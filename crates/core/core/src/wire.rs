@@ -5,7 +5,8 @@
 //!
 //! - a **leaf vector** (the `u32` data of an LWE query, answer or hint) is a `u32` element count followed by the
 //!   elements: `encoded_len = 4 + payload_len`;
-//! - `Vec<T: Wire>` is a `u64` count followed by the elements;
+//! - `Vec<T: Wire>` is a `u64` count followed by the elements (`T` must be at least one byte wide, or the vector
+//!   does not decode);
 //! - tuples and named structs are the concatenation of their fields.
 //!
 //! All integers are little-endian. `payload_len` of every composite is the **sum** of its parts.
@@ -154,6 +155,11 @@ impl<const N: usize> Wire for [u8; N] {
     }
 }
 
+/// A `u64` count followed by the elements.
+///
+/// `T` must consume at least one byte per element. For a zero-width `T` (`()`, `[u8; 0]`, a struct of those)
+/// `encode_into` succeeds, but `decode` rejects the result with [`Error::Wire`], because a 9-byte message could
+/// otherwise ask for 2^64 iterations. Such a vector therefore does not round-trip.
 impl<T: Wire> Wire for Vec<T> {
     fn payload_len(&self) -> usize {
         self.iter().map(Wire::payload_len).sum()

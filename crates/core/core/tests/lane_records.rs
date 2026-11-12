@@ -1,4 +1,6 @@
-//! `LaneRecords` exposes the element space (the solver needs `kappa`).
+//! Object-safety control for `LaneRecords`: the trait can be implemented from outside the crate, used as
+//! `&dyn LaneRecords`, and exposes the element space (the solver needs `kappa`). The `Rec` implementation below is
+//! test code, so this checks the trait's shape, not any behaviour of `keyword-pir-core`.
 
 use keyword_pir_core::PlainSpace;
 use keyword_pir_core::lane::LaneRecords;

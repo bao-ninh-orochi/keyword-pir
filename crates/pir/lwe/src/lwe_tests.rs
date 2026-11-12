@@ -97,6 +97,91 @@ fn round_trip_every_policy_simple() {
     round_trip(SimplePir::tiny());
 }
 
+/// F-LWEA-01: a `Fixed` shape with slack rows is built as planned (`plan == plan_for`), and every
+/// index below `rows·lanes` reads back (the cells, then zeros).
+#[test]
+fn fixed_shape_with_slack_rows_is_built_as_planned() {
+    fn check<S: LweScheme>(base: LwePir<S>) {
+        let pir = base.with_shape(ShapePolicy::Fixed { rows: 10, lanes: 2 });
+        let db = cells(8, 5, 1, 4);
+        let reference = db.clone();
+        let shape = DbShape {
+            cells: 5,
+            width: 1,
+            space: space(8),
+        };
+        let planned = pir.plan(&shape).unwrap();
+        let setup = pir.setup(db, &mut ctx(5), &mut rng(5)).unwrap();
+        assert_eq!(setup.public.rows(), 10);
+        assert_eq!(setup.public.lanes(), 2);
+        assert_eq!(planned, pir.plan_for(&setup.public).unwrap());
+        let (pp, mut cp, sdb) = (setup.public, setup.client, setup.server);
+        for i in 0..20u64 {
+            let (q, st) = pir.query(&pp, &mut cp, i, &mut rng(i as u8)).unwrap();
+            let ans = pir.answer(&pp, &sdb, &q).unwrap();
+            let got = pir.recover(&pp, &mut cp, st, &ans).unwrap();
+            let want = reference
+                .cell(i)
+                .map_or_else(|| vec![0u16], <[u16]>::to_vec);
+            assert_eq!(got, want, "{} index {i}", S::NAME);
+        }
+    }
+    check(FrodoPir::tiny());
+    check(SimplePir::tiny());
+}
+
+/// F-LWEA-04: a hint of more than `u32::MAX` words (it cannot be encoded) is refused by the plan and
+/// by `setup` before anything is allocated, whatever `Limits` allow.
+#[test]
+fn hint_beyond_u32_words_is_refused_under_any_limits() {
+    let pir = FrodoPir::tiny().with_lwe_dim(8192);
+    let width = (1u32 << 19) + 1; // n * omega = 4_294_975_488 > u32::MAX
+    let shape = keyword_pir_core::MatrixShape {
+        rows: 1,
+        lanes: 1,
+        width,
+        space: space(8),
+    };
+    assert_eq!(err_of(pir.plan_matrix(&shape)).kind(), ErrorKind::TooLarge);
+    // Just below the bound it still plans.
+    let ok = keyword_pir_core::MatrixShape {
+        width: (1u32 << 19) - 1,
+        ..shape
+    };
+    assert!(pir.plan_matrix(&ok).is_ok());
+    // `setup` refuses before the 16 GiB hint is allocated (the database is only 1 MiB).
+    let db = CellArray::zeros(space(8), width, 1).unwrap();
+    let mut c = ctx(1).with_limits(keyword_pir_core::Limits {
+        max_buffer_words: u64::MAX,
+    });
+    assert_eq!(
+        err_of(pir.setup(db, &mut c, &mut rng(1))).kind(),
+        ErrorKind::TooLarge
+    );
+}
+
+/// F-LWEB-01: a cell `>= p` written through `lane_mut(..).row_mut(..)` is a typed error in every build
+/// profile (it used to panic in debug and be accepted in release).
+#[test]
+fn setup_matrix_refuses_a_cell_at_or_above_p() {
+    for (bad, kappa) in [(0xFFFFu16, 8u32), (256, 8), (1 << 9, 9)] {
+        let pir = FrodoPir::new(space(kappa)).unwrap().with_lwe_dim(64);
+        let mut m = CellMatrix::zeros(space(kappa), 4, 1, 2).unwrap();
+        m.lane_mut(0).unwrap().row_mut(1)[1] = bad;
+        let e = err_of(pir.setup_matrix(m, &mut ctx(1), &mut rng(1)));
+        assert_eq!(
+            e.kind(),
+            ErrorKind::ValueOutOfRange,
+            "{bad} at kappa {kappa}"
+        );
+    }
+    // The largest canonical value is still accepted.
+    let pir = FrodoPir::tiny();
+    let mut m = CellMatrix::zeros(space(8), 4, 1, 2).unwrap();
+    m.lane_mut(0).unwrap().row_mut(1)[1] = 255;
+    assert!(pir.setup_matrix(m, &mut ctx(1), &mut rng(1)).is_ok());
+}
+
 #[test]
 fn round_trip_through_a_deserialized_public() {
     // client_init rebuilds A from pp alone (lazily, on the first query).
@@ -353,6 +438,175 @@ fn misaligned_states_and_single_partial_identity() {
     assert!(
         matches!(err, Error::Misaligned { ref slots } if slots == &[0, 1]),
         "{err:?}"
+    );
+}
+
+/// F-LWEB-10 / F-LWEA-10: a state of another instance, or `recover_sum` states out of order, is a typed
+/// `Mismatch`, never a wrong value; a state's `Debug` does not print the queried lane (F-SEC-07).
+#[test]
+fn states_are_bound_to_their_instance() {
+    let pir = FrodoPir::tiny().with_shape(ShapePolicy::Lanes(3));
+    let mut a = pir
+        .setup(cells(8, 12, 4, 1), &mut ctx(70), &mut rng(0))
+        .unwrap();
+    let mut b = pir
+        .setup(cells(8, 12, 4, 2), &mut ctx(71), &mut rng(0))
+        .unwrap();
+    // Same slot (lane 1) in both instances, so only the instance binding can tell the states apart.
+    let (qa, sta) = pir.query(&a.public, &mut a.client, 1, &mut rng(1)).unwrap();
+    let (qb, stb) = pir.query(&b.public, &mut b.client, 4, &mut rng(2)).unwrap();
+    let ans_a = pir.answer(&a.public, &a.server, &qa).unwrap();
+    let ans_b = pir.answer_partial(&b.public, &b.server, &qb).unwrap();
+
+    // The lane is not printed.
+    assert!(!format!("{sta:?}").contains("lane"), "{sta:?}");
+
+    // `recover` with the state of the other instance.
+    let (_, foreign) = pir.query(&b.public, &mut b.client, 4, &mut rng(3)).unwrap();
+    let e = err_of(pir.recover(&a.public, &mut a.client, foreign, &ans_a));
+    assert_eq!(e.kind(), ErrorKind::Mismatch);
+    // The right state still decodes.
+    let got = pir.recover(&a.public, &mut a.client, sta, &ans_a).unwrap();
+    assert_eq!(got, cells(8, 12, 4, 1).cell(1).unwrap());
+
+    // `recover_sum` with the states swapped.
+    let (qa, sta) = pir.query(&a.public, &mut a.client, 1, &mut rng(4)).unwrap();
+    let ans_a = pir.answer_partial(&a.public, &a.server, &qa).unwrap();
+    let sum = pir
+        .aggregate(&[&a.public, &b.public], vec![ans_a, ans_b])
+        .unwrap();
+    let pps = [&a.public, &b.public];
+    let mut cps = [&mut a.client, &mut b.client];
+    let e = err_of(pir.recover_sum(&pps, &mut cps, vec![stb, sta], &sum, 1));
+    assert_eq!(e.kind(), ErrorKind::Mismatch);
+}
+
+/// The warm path is bound too: a `LwePrepared` made for one instance is refused by another.
+#[test]
+fn prepared_queries_are_bound_to_their_instance() {
+    let pir = FrodoPir::tiny();
+    let mut a = pir
+        .setup(cells(8, 8, 2, 1), &mut ctx(72), &mut rng(0))
+        .unwrap();
+    let b = pir
+        .setup(cells(8, 8, 2, 2), &mut ctx(73), &mut rng(0))
+        .unwrap();
+    let prep = pir.prepare(&a.public, &mut a.client, &mut rng(1)).unwrap();
+    let e = err_of(pir.query_prepared(&b.public, prep, 0));
+    assert_eq!(e.kind(), ErrorKind::Mismatch);
+    // A prepared state of `a` is refused by `recover_prepared` against `b`.
+    let prep = pir.prepare(&a.public, &mut a.client, &mut rng(2)).unwrap();
+    let (q, st) = pir.query_prepared(&a.public, prep, 3).unwrap();
+    let ans = pir.answer(&a.public, &a.server, &q).unwrap();
+    let e = err_of(pir.recover_prepared(&b.public, st, &ans));
+    assert_eq!(e.kind(), ErrorKind::Mismatch);
+}
+
+/// F-SEC-08 / F-LWEA-08: the client's ceiling for `A` is the caller's: a tampered `rows` is refused before
+/// any allocation under tight limits, and a larger ceiling admits what the default refuses.
+#[test]
+fn client_limits_bound_the_expansion_of_a() {
+    let pir = FrodoPir::tiny();
+    let s = pir
+        .setup(cells(8, 8, 2, 1), &mut ctx(80), &mut rng(0))
+        .unwrap();
+    // A server header with a huge `rows` (hint and seed untouched): 2^30 * 64 words = 2^36.
+    let mut tampered = s.public.clone();
+    tampered.rows = 1 << 30;
+    let tight = keyword_pir_core::Limits {
+        max_buffer_words: 1 << 12,
+    };
+    let mut c = pir.client_init_with_limits(&tampered, tight).unwrap();
+    let e = err_of(pir.query(&tampered, &mut c, 0, &mut rng(1)));
+    assert_eq!(e.kind(), ErrorKind::TooLarge);
+    // The default is unchanged: 2^36 words is refused there too.
+    let mut c = pir.client_init(&tampered).unwrap();
+    let e = err_of(pir.query(&tampered, &mut c, 0, &mut rng(1)));
+    assert_eq!(e.kind(), ErrorKind::TooLarge);
+    // A ceiling below the honest `rho * n` refuses, one at it admits.
+    let rn = u64::from(s.public.rows()) * u64::from(s.public.lwe_dim());
+    let mut low = pir
+        .client_init_with_limits(
+            &s.public,
+            keyword_pir_core::Limits {
+                max_buffer_words: rn - 1,
+            },
+        )
+        .unwrap();
+    let e = err_of(pir.query(&s.public, &mut low, 0, &mut rng(2)));
+    assert_eq!(e.kind(), ErrorKind::TooLarge);
+    let mut exact = pir
+        .client_init_with_limits(
+            &s.public,
+            keyword_pir_core::Limits {
+                max_buffer_words: rn,
+            },
+        )
+        .unwrap();
+    assert!(pir.query(&s.public, &mut exact, 0, &mut rng(2)).is_ok());
+}
+
+/// F-LWEA-09: the wire ids 1 and 2 belong to `Frodo` and `Simple`; a scheme of another type that
+/// claims one (or just the name `"frodo"`) neither poses as FrodoPIR nor gets its security claim.
+#[test]
+fn reserved_wire_ids_belong_to_the_shipped_flavors() {
+    use crate::scheme::ErrorDist;
+
+    macro_rules! scheme {
+        ($name:ident, $id:expr) => {
+            #[derive(Clone, Copy, Debug, Default)]
+            struct $name;
+            impl LweScheme for $name {
+                const NAME: &'static str = "frodo";
+                const DEFAULT_LWE_DIM: u32 = Frodo::DEFAULT_LWE_DIM;
+                const DEFAULT_CENTERING: crate::Centering = Frodo::DEFAULT_CENTERING;
+                const ERROR: ErrorDist = ErrorDist::Ternary;
+                const WIRE_ID: u8 = $id;
+                fn sample_secret<R: rand_core::CryptoRng + ?Sized>(r: &mut R, o: &mut [u32]) {
+                    Frodo::sample_secret(r, o);
+                }
+                fn sample_error<R: rand_core::CryptoRng + ?Sized>(r: &mut R, o: &mut [u32]) {
+                    Frodo::sample_error(r, o);
+                }
+            }
+        };
+    }
+    scheme!(PosesAsFrodo, 1);
+    scheme!(PosesAsSimple, 2);
+    scheme!(OwnId, 0x80);
+
+    let sp = space(8);
+    for (what, kind) in [
+        ("posing as frodo", {
+            let pir = LwePir::<PosesAsFrodo>::new(sp).unwrap().with_lwe_dim(64);
+            let setup = pir.setup(cells(8, 4, 1, 1), &mut ctx(1), &mut rng(1));
+            err_of(setup).kind()
+        }),
+        ("posing as simple", {
+            let pir = LwePir::<PosesAsSimple>::new(sp).unwrap().with_lwe_dim(64);
+            let setup = pir.setup(cells(8, 4, 1, 1), &mut ctx(1), &mut rng(1));
+            err_of(setup).kind()
+        }),
+    ] {
+        assert_eq!(kind, ErrorKind::Unsupported, "{what}");
+    }
+    // A scheme with its own id works in process but has no security claim, even at the default n.
+    let own = LwePir::<OwnId>::new(sp).unwrap();
+    assert!(own.info().security.is_none());
+    let tiny = own.with_lwe_dim(64);
+    let s = tiny
+        .setup(cells(8, 4, 1, 1), &mut ctx(2), &mut rng(2))
+        .unwrap();
+    assert_eq!(s.public.flavor, 0x80);
+    // The shipped flavors keep theirs.
+    assert!(FrodoPir::new(sp).unwrap().info().security.is_some());
+    assert_eq!(
+        FrodoPir::tiny()
+            .setup(cells(8, 4, 1, 1), &mut ctx(3), &mut rng(3))
+            .unwrap()
+            .public
+            .flavor,
+        1
     );
 }
 

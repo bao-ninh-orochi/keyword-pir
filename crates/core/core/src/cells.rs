@@ -1,7 +1,8 @@
 //! Cells, matrices, relaxed databases, probes, geometry and query vectors (D5, D19, D52).
 //!
 //! Numeric types: kappa, widths, rows and lanes are `u32`; positions, indices and cell counts are `u64`;
-//! `Sparse` holds `(u32, u16)`. Conversions use `try_from`, never `as`.
+//! `Sparse` holds `(u32, u16)`. Conversions that can lose data use `try_from`; the `as usize` casts widen a `u32`
+//! and are lossless.
 use crate::error::{Error, Result};
 
 /// The plaintext space `Z_{2^kappa}`, `kappa` in `1..=16`. The field is private so prime moduli can be added later.
@@ -23,16 +24,19 @@ impl PlainSpace {
     }
 
     /// Bits per element.
+    #[must_use]
     pub fn kappa(self) -> u32 {
         u32::from(self.kappa)
     }
 
     /// The modulus `p = 2^kappa`.
+    #[must_use]
     pub fn modulus(self) -> u32 {
         1u32 << self.kappa
     }
 
     /// Mask of the low `kappa` bits; `wrapping_add` followed by this mask is arithmetic mod `p`.
+    #[must_use]
     pub fn mask(self) -> u16 {
         u16::try_from(self.modulus() - 1).unwrap_or(u16::MAX)
     }
@@ -92,36 +96,39 @@ impl CellArray {
         if width == 0 {
             return Err(Error::invalid("cell width must be positive"));
         }
-        let total = cells.checked_mul(u64::from(width)).ok_or(Error::TooLarge {
-            what: "cell array elements",
-            words: u64::MAX,
-            max: u64::MAX,
-        })?;
+        let total = cells
+            .checked_mul(u64::from(width))
+            .ok_or_else(|| Error::invalid("cell array size overflows u64"))?;
         let data = vec![0; to_usize("cell array elements", total)?];
         Ok(CellArray { space, width, data })
     }
 
     /// The element space.
+    #[must_use]
     pub fn space(&self) -> PlainSpace {
         self.space
     }
 
     /// Elements per cell.
+    #[must_use]
     pub fn width(&self) -> u32 {
         self.width
     }
 
     /// Number of cells `N`.
+    #[must_use]
     pub fn len(&self) -> u64 {
         u64::try_from(self.data.len() / self.width as usize).unwrap_or(u64::MAX)
     }
 
     /// True if there are no cells.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.data.is_empty()
     }
 
     /// Cell `i`, or `None` past the end.
+    #[must_use]
     pub fn cell(&self, i: u64) -> Option<&[u16]> {
         let w = self.width as usize;
         let lo = usize::try_from(i).ok()?.checked_mul(w)?;
@@ -136,20 +143,26 @@ impl CellArray {
     }
 
     /// All elements, row-major.
+    #[must_use]
     pub fn as_slice(&self) -> &[u16] {
         &self.data
     }
 
     /// Take the element buffer.
+    #[must_use]
     pub fn into_data(self) -> Vec<u16> {
         self.data
     }
 
-    /// Reshape without copying the payload: cell `i` goes to row `i / lanes`, lane `i % lanes`. The tail is padded
-    /// with zero cells to a whole number of rows.
+    /// Reshape, reusing the element buffer: cell `i` goes to row `i / lanes`, lane `i % lanes`. The tail is padded
+    /// with zero cells to a whole number of rows (the buffer is reallocated if the padding exceeds its capacity). An empty array and `lanes == 0` are
+    /// [`Error::InvalidParams`], as for [`CellMatrix::new`] (a matrix has at least one row).
     pub fn into_matrix(mut self, lanes: u32) -> Result<CellMatrix> {
         if lanes == 0 {
             return Err(Error::invalid("lanes must be positive"));
+        }
+        if self.data.is_empty() {
+            return Err(Error::invalid("cannot reshape an empty cell array"));
         }
         let rows = self.len().div_ceil(u64::from(lanes));
         let rows32 = u32::try_from(rows).map_err(|_| Error::TooLarge {
@@ -160,11 +173,7 @@ impl CellArray {
         let total = rows
             .checked_mul(u64::from(lanes))
             .and_then(|x| x.checked_mul(u64::from(self.width)))
-            .ok_or(Error::TooLarge {
-                what: "matrix elements",
-                words: u64::MAX,
-                max: u64::MAX,
-            })?;
+            .ok_or_else(|| Error::invalid("matrix size overflows u64"))?;
         self.data.resize(to_usize("matrix elements", total)?, 0);
         Ok(CellMatrix {
             space: self.space,
@@ -197,11 +206,7 @@ impl CellMatrix {
         let total = u64::from(rows)
             .checked_mul(u64::from(lanes))
             .and_then(|x| x.checked_mul(u64::from(width)))
-            .ok_or(Error::TooLarge {
-                what: "matrix elements",
-                words: u64::MAX,
-                max: u64::MAX,
-            })?;
+            .ok_or_else(|| Error::invalid("matrix size overflows u64"))?;
         let data = vec![0; to_usize("matrix elements", total)?];
         Ok(CellMatrix {
             space,
@@ -242,26 +247,31 @@ impl CellMatrix {
     }
 
     /// The element space.
+    #[must_use]
     pub fn space(&self) -> PlainSpace {
         self.space
     }
 
     /// Rows `rho`.
+    #[must_use]
     pub fn rows(&self) -> u32 {
         self.rows
     }
 
     /// Lanes `L`.
+    #[must_use]
     pub fn lanes(&self) -> u32 {
         self.lanes
     }
 
     /// Elements per cell `w`.
+    #[must_use]
     pub fn width(&self) -> u32 {
         self.width
     }
 
     /// Columns `omega = L*w`.
+    #[must_use]
     pub fn omega(&self) -> u64 {
         u64::from(self.lanes) * u64::from(self.width)
     }
@@ -271,6 +281,7 @@ impl CellMatrix {
     }
 
     /// Row `r` (all `omega` elements), or `None` past the end.
+    #[must_use]
     pub fn row(&self, r: u32) -> Option<&[u16]> {
         let om = self.omega_usize();
         let lo = (r as usize).checked_mul(om)?;
@@ -278,6 +289,7 @@ impl CellMatrix {
     }
 
     /// Strided read view of lane `mu`, or `None` past the last lane.
+    #[must_use]
     pub fn lane(&self, mu: u32) -> Option<LaneView<'_>> {
         if mu >= self.lanes {
             return None;
@@ -305,11 +317,13 @@ impl CellMatrix {
     }
 
     /// All elements, row-major.
+    #[must_use]
     pub fn as_slice(&self) -> &[u16] {
         &self.data
     }
 
     /// Take the element buffer.
+    #[must_use]
     pub fn into_data(self) -> Vec<u16> {
         self.data
     }
@@ -326,6 +340,7 @@ pub struct LaneView<'a> {
 
 impl<'a> LaneView<'a> {
     /// Number of rows `rho`.
+    #[must_use]
     pub fn rows(&self) -> usize {
         self.rows
     }
@@ -334,6 +349,7 @@ impl<'a> LaneView<'a> {
     ///
     /// # Panics
     /// If `r >= rows()`; the view is a hot-loop accessor, so the bound is the caller's (use `rows()`).
+    #[must_use]
     pub fn row(&self, r: usize) -> &'a [u16] {
         let lo = r * self.row_stride;
         &self.data[lo..lo + self.width]
@@ -351,6 +367,7 @@ pub struct LaneViewMut<'a> {
 
 impl LaneViewMut<'_> {
     /// Number of rows `rho`.
+    #[must_use]
     pub fn rows(&self) -> usize {
         self.rows
     }
@@ -359,6 +376,7 @@ impl LaneViewMut<'_> {
     ///
     /// # Panics
     /// If `r >= rows()`.
+    #[must_use]
     pub fn row(&self, r: usize) -> &[u16] {
         let lo = r * self.row_stride;
         &self.data[lo..lo + self.width]
@@ -411,16 +429,19 @@ impl RelaxedDb {
     }
 
     /// A single-array database.
+    #[must_use]
     pub fn single(a: CellArray) -> Self {
         RelaxedDb { parts: vec![a] }
     }
 
     /// The partitions.
+    #[must_use]
     pub fn parts(&self) -> &[CellArray] {
         &self.parts
     }
 
     /// Take the partitions.
+    #[must_use]
     pub fn into_parts(self) -> Vec<CellArray> {
         self.parts
     }
@@ -431,6 +452,7 @@ impl RelaxedDb {
     }
 
     /// The cell a probe names, or `None` if the part or position is out of range.
+    #[must_use]
     pub fn cell(&self, p: &Probe) -> Option<&[u16]> {
         self.parts.get(p.part as usize)?.cell(p.pos)
     }
@@ -459,11 +481,13 @@ pub struct Geometry {
 
 impl Geometry {
     /// Number of parts.
+    #[must_use]
     pub fn parts(&self) -> usize {
         self.part_lens.len()
     }
 
     /// Cells over all parts (saturating: `pp` comes from the server).
+    #[must_use]
     pub fn total_cells(&self) -> u64 {
         self.part_lens
             .iter()
@@ -471,6 +495,7 @@ impl Geometry {
     }
 
     /// Position of a probe in the stacked array; `None` for an out-of-range part or position (ONR-005).
+    #[must_use]
     pub fn flat_index(&self, p: &Probe) -> Option<u64> {
         let len = *self.part_lens.get(p.part as usize)?;
         if p.pos >= len {
@@ -509,11 +534,13 @@ pub struct MatrixShape {
 
 impl MatrixShape {
     /// Cells `rho * L`.
+    #[must_use]
     pub fn cells(&self) -> u64 {
         u64::from(self.rows) * u64::from(self.lanes)
     }
 
     /// Columns `omega = L * w`.
+    #[must_use]
     pub fn omega(&self) -> u64 {
         u64::from(self.lanes) * u64::from(self.width)
     }
@@ -522,7 +549,7 @@ impl MatrixShape {
     ///
     /// [`Error::IndexOutOfRange`] past `rho * L`.
     pub fn locate(&self, index: u64) -> Result<(u32, u32)> {
-        if index >= self.cells() || self.lanes == 0 {
+        if index >= self.cells() {
             return Err(Error::IndexOutOfRange {
                 what: "cell",
                 index,
@@ -607,7 +634,8 @@ impl QueryVector {
     }
 }
 
-/// Allocation ceiling in `u32` words, checked against the full product BEFORE allocating.
+/// Allocation ceiling in `u32` words, checked against the full product BEFORE allocating. A caller that holds a
+/// count of `u16` elements may pass that count as is: it over-counts the words by up to 2x, which is conservative.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     /// The ceiling in `u32` words.

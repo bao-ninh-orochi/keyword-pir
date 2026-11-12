@@ -212,6 +212,36 @@ fn adapter_stub_encodes_locates_and_decodes() {
     assert_eq!(boxed::<Direct>(enc.public, enc.private).len(), 2);
 }
 
+/// `sum_decode` and the default `merge` check lengths instead of using a partial sum (review #272).
+#[test]
+fn sum_decode_and_merge_check_lengths() {
+    let kv = VecKv::new(4, vec![(0u64.to_le_bytes().to_vec(), vec![7; 4])]).unwrap();
+    let codec = PayloadCodec::new(Direct.fingerprint_bits(), 4, sp(9)).unwrap();
+    let mut ctx = BuildCtx::new(Seed::from_u64(0));
+    let enc = Direct.encode(&kv, &codec, &mut ctx).unwrap();
+    let key = 0u64.to_le_bytes();
+    let cell = enc.db.cell(&Probe { part: 0, pos: 0 }).unwrap();
+    // control: one cell for one probe decodes
+    assert_eq!(
+        sum_decode(&Direct, &enc.public, &key, &[cell]),
+        Some(vec![7; 4])
+    );
+    // no cells and too many cells (probes() == 1) are bottom
+    assert_eq!(sum_decode(&Direct, &enc.public, &key, &[]), None);
+    assert_eq!(sum_decode(&Direct, &enc.public, &key, &[cell, cell]), None);
+    // the default merge: several cells whose sum wraps mod p = 512
+    let (a, b, c) = ([300u16, 500, 0], [300u16, 100, 511], [0u16, 0, 1]);
+    let mut out = [9u16; 3];
+    Direct.merge(&enc.public, &[&a, &b, &c], &mut out);
+    assert_eq!(out, [(300 + 300) % 512, (500 + 100) % 512, 0]);
+    // a cell of the wrong length zeroes the output instead of leaving a partial sum
+    let mut out = [9u16; 3];
+    Direct.merge(&enc.public, &[&a, &b[..2]], &mut out);
+    assert_eq!(out, [0, 0, 0]);
+    Direct.merge(&enc.public, &[], &mut out);
+    assert_eq!(out, [0, 0, 0]);
+}
+
 // ---------------- a linear adapter ----------------
 
 struct DirectLinear {
