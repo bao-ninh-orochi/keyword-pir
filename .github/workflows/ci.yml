@@ -104,6 +104,24 @@ jobs:
         # (stdlib only) and fails if the committed files differ.
         run: bash crates/core/hash/tests/kat/check.sh
 
+      - name: cargo-machete (unused dependencies)
+        # A prebuilt, checksum-pinned release binary: nothing is compiled on the runner. cargo-machete
+        # v0.9.2 (https://github.com/bnjbvr/cargo-machete), linux musl build; the digest is the one the
+        # release publishes. It checks `[dependencies]` only; an unused `[dev-dependencies]` entry is found
+        # by hand (grep the crate name in the crate's src, tests and benches) or by building with
+        # RUSTFLAGS=-Wunused-crate-dependencies.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          asset=cargo-machete-v0.9.2-x86_64-unknown-linux-musl.tar.gz
+          dir="$RUNNER_TEMP/machete"
+          mkdir -p "$dir"
+          gh release download v0.9.2 --repo bnjbvr/cargo-machete --pattern "$asset" --dir "$dir"
+          echo "48200087f54c55aabcd4db4af1e25742b49846c02a1b1bfa134711945b35b2e9  $dir/$asset" | sha256sum --check -
+          tar -xzf "$dir/$asset" -C "$dir" --strip-components=1
+          "$dir/cargo-machete" .
+
       - run: cargo fmt --all -- --check
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       - name: clippy (default features)
