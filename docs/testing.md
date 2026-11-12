@@ -1,7 +1,8 @@
 # Testing
 
 How the workspace is tested, what each tier proves, and what the labelled smoke tests do not.
-The design is `implement-design/08-testing.md`; the testkit README lists every macro and knob.
+The testing decisions are in `docs/decisions.md` (D84, D86, D95 and the entries it cites); the testkit README lists
+every macro and knob.
 
 ## Tiers
 
@@ -9,9 +10,9 @@ The design is `implement-design/08-testing.md`; the testkit README lists every m
 |---|---|---|
 | Unit | `src/` of each crate | Ported code against its original tests; arithmetic, codecs, wire. |
 | Conformance | `tests/conformance.rs` of each PIR, adapter and construction crate | The laws of the traits, through the testkit macros. |
-| Claims | `tests/thm_*.rs`, `prop_*.rs`, `app_*.rs` (named by paper label) | One test per theorem, proposition or table row. |
-| Negative controls | `crates/dev/testkit/tests/negative_controls.rs`, `crates/compose/compose/tests/negative_controls.rs` | Each check fails with its specific `FailureKind` on a deliberately broken subject. |
-| Compile-fail | `crates/compose/compose/tests/compile_fail/` (CF1-CF10, CF12, CF9b), `crates/tools/registry/tests/compile_fail/` (CF11 `declare_overclaim`) | trybuild `=1.0.119`; each case has a passing control in `compile_pass/`; `.stderr` files change only with the toolchain. |
+| Claims | `tests/thm_*.rs`, `prop_*.rs`, `cor_*.rs`, `lem_*.rs`, `fig_*.rs`, `app_*.rs` (named by paper label) | One test file per claim of `docs/math.md`; `scripts/check-claims.sh` checks the files, the pages and (with `--paper`) the paper's labels. |
+| Negative controls | `crates/dev/testkit/tests/negative_controls.rs`, `crates/compose/compose/tests/negative_controls.rs` | Each check fails with its specific `FailureKind` on a deliberately broken subject. Not covered: the D96 `map_bytes(pp)` hook, `plan_matches_build` for `HashBins` and `Mphf`, and mutation testing (deferred). |
+| Compile-fail | `crates/compose/compose/tests/compile_fail/` (CF1-CF10, CF12, CF9b), `crates/tools/registry/tests/compile_fail/` (CF11 `declare_overclaim`) | trybuild `=1.0.119`; each case has a passing control in `compile_pass/`; `.stderr` files change with the toolchain, and the CF11 snapshot also when a `Mergeable` implementor is added to a crate the registry tests link. |
 | Security smoke | `tests/security_smoke.rs` of `keyword-pir-lwe`, `keyword-pir-compose`, `keyword-pir-zoo` | Gross leaks only (below). |
 | Heavy | `#[ignore]` tests, `KWPIR_TESTKIT_PROFILE=heavy` | More than about 10 s or 2 GB; never run in parallel. |
 
@@ -37,18 +38,23 @@ functions, one per property, and each calls a generic check `checks::<area>::<pr
 The families are `index_pir_conformance!`, `additive_conformance!`, `linear_answer_conformance!`,
 `adapter_conformance!` (and its windowed, partite, sum-decode and mergeable variants),
 `linear_adapter_conformance!`, `lane_structure_conformance!`, `compiler_conformance!` and
-`keyword_pir_conformance!`. Reductions need their own types, so `reduction_structure` (KW5) and
-`alignment_error` (KW9) live in compose's `thm_*` and `alignment_rules` tests.
+`keyword_pir_conformance!`. Reductions need their own types, so `reduction_structure` (KW5) lives in compose's
+`thm_*` tests and the alignment rules (KW9) in `alignment_rules.rs`.
 
 ## Statistics rules
 
 - Every random choice comes from a `ChaCha20Rng` seeded from SHAKE128 of
   `(suite, property, tier, case)`. A failure prints `suite/property case=N seed=<hex>`, and
-  `KWPIR_TESTKIT_SEED=<hex>` replays it.
+  `KWPIR_TESTKIT_SEED=<hex> KWPIR_TESTKIT_CASE=N` replays exactly that case (a check derives everything a case does from the
+  case's seed). A malformed `KWPIR_TESTKIT_PROFILE`, `KWPIR_TESTKIT_SEED` or `KWPIR_TESTKIT_CASE` panics instead of being
+  ignored.
 - **A seed is never changed to make a test pass.** A failing statistical test is a finding.
 - Rates are checked with the Clopper-Pearson helpers of `testkit::stats` (`claim_not_refuted`,
-  `rate_in`) at alpha = 1e-6 per side. `scripts/check-census.sh` bounds the number of call sites,
-  so the family-wise error stays below the budget.
+  `rate_in`) at alpha = 1e-6 per side. `scripts/check-census.sh` bounds the number of call sites (a
+  two-sided one counts twice). A call site runs once per conformance suite or loop iteration, so a Tiny run evaluates
+  them more often than there are sites (228 in the census's unit, measured 2026-11-12); the budget of 1000 at
+  alpha = 1e-6 keeps the family-wise error below 1e-3 with margin. A check that cannot run on its subject reports a
+  skip (`[testkit] SKIP suite/property: reason`, counted in `Knobs::skipped`) instead of a silent pass.
 - The smoke statistics use the same alpha. A chi-square or KS test rejects iff its p-value is
   below `1e-6`; the p-values come from `testkit::smoke` (regularised incomplete gamma, asymptotic
   Kolmogorov law), checked there against textbook critical values.

@@ -6,12 +6,16 @@ status: exact
 
 # Proposition 1: interleaving a windowed adapter
 
+Alias: the label `app:interleave` (Appendix D, the compiler in full) names this claim too; it has no row, page or test
+file of its own.
+
 ## Statement
 
 Let `A` be a `d`-windowed adapter over an array of `S` segments of `tau` cells (`S >= d`). Placing segment `b` in
 part `b mod d` at segment `b / d` gives a `d`-partite adapter with the same number of cells, the same expansion
 and the same error terms, in which every key has exactly one probe in each part. Part `j` has
-`ceil((S - j) / d) * tau` cells.
+`ceil((S - j) / d) * tau` cells: the partitions have equal size if `d` divides `S` and otherwise differ in size by at
+most `tau` cells.
 
 ## Hypotheses as traits
 

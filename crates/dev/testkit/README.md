@@ -59,8 +59,8 @@ ids of 05 section 1.8.
 | `compiler_conformance!` | `decodes_like_inner`, `onelane_matches_inner`, `wholerows_window`, `linear_decodes` |
 | `keyword_pir_conformance!` | `e2e` (KW1), `costs_match_wire` (KW2), `plan_vs_built` (D30), `bounds_formula` (KW3), `transcript_deterministic` (KW4), `query_shape_independent` (KW6), `client_from_bytes` (KW7), `absent_never_panics` (KW8) |
 
-`reduction_structure` (KW5) and `alignment_error` (KW9) need the reductions' types and live in compose's
-`thm_*` and `alignment_rules` tests.
+`reduction_structure` (KW5) needs the reductions' types and lives in compose's `thm_*` tests; the alignment rules
+(KW9) are tested in compose's `alignment_rules.rs`.
 
 ## Toys
 
