@@ -138,13 +138,10 @@ fn recover_sum_rejects_each_malformed_input() {
         what: "recover_sum needs equally many parameters, hints and states",
     };
     let none: [&pir::PublicParams<Frodo>; 0] = [];
-    assert_eq!(
-        pir::recover_sum(&none, &[], &[], &ans_a),
-        Err(shape_err.clone())
-    );
+    assert_eq!(pir::recover_sum(&none, &[], &[], &ans_a), Err(shape_err));
     assert_eq!(
         pir::recover_sum(&[&a.params], &[&a.hint, &a.hint], &[&st_a], &ans_a),
-        Err(shape_err.clone())
+        Err(shape_err)
     );
     assert_eq!(
         pir::recover_sum(&[&a.params], &[&a.hint], &[&st_a, &st_a], &ans_a),
