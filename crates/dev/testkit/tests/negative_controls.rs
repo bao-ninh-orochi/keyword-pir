@@ -347,6 +347,17 @@ fn adapter_controls() {
         FailureKind::Panic,
         "corrupt Public",
     );
+    // ... and ragged cells, one element short or too long.
+    trips_with(
+        adapter::no_panic_lite(&bff(BffFlaw::PanicOnShortCells), &k),
+        FailureKind::Panic,
+        "one element short",
+    );
+    trips_with(
+        adapter::no_panic_lite(&bff(BffFlaw::PanicOnLongCells), &k),
+        FailureKind::Panic,
+        "one element too long",
+    );
     passes(adapter::no_panic_lite(&ToyBff::new(3, 32), &k));
     let other = ToyBff::new(4, 32).with_flaw(BffFlaw::IgnoreArity);
     trips(

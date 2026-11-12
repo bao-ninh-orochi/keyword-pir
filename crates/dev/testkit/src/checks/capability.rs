@@ -86,8 +86,10 @@ pub fn partite<A: Partite>(a: &A, k: &Knobs) -> Check {
     PASS
 }
 
-/// W1: one part; `N == S * tau`; `S >= d`; the `d` probes lie in `d` consecutive distinct segments; the offset
-/// inside a segment is below `tau`; the window parameters in `pp` agree with `probes()`.
+/// W1: one part; `N == S * tau`; `S >= d`; the `d` probes lie in `d` consecutive distinct segments, in
+/// increasing segment order and inside the array; the window parameters in `pp` agree with `probes()`. (The
+/// offset inside a segment is not a separate check: segments are `pos / tau`, so it is below `tau` by
+/// construction.)
 pub fn windowed<A: Windowed>(a: &A, k: &Knobs) -> Check {
     const PROP: &str = "windowed";
     let m = k.store_m();

@@ -697,8 +697,9 @@ pub fn edge_stores<A: Adapter>(a: &A, k: &Knobs) -> Check {
     PASS
 }
 
-/// ADP-A7: random cells to `decode`, random keys to `locate`, hostile bytes to `Public::decode` never panic; a
-/// corrupt `Public` never panics any method.
+/// ADP-A7: random cells to `decode`, random keys to `locate`, hostile bytes to `Public::decode` never panic;
+/// empty cells, cells one element short or too long and wrong cell counts never panic `decode`; a corrupt
+/// `Public` never panics any method.
 pub fn no_panic_lite<A: Adapter>(a: &A, k: &Knobs) -> Check {
     const PROP: &str = "no_panic_lite";
     let mut rng = k.rng(PROP, 0);
@@ -739,12 +740,17 @@ pub fn no_panic_lite<A: Adapter>(a: &A, k: &Knobs) -> Check {
             "locate/decode panicked on random input"
         );
     }
-    // Ragged and empty cells, wrong cell counts.
+    // Empty and ragged cells (one element short and one too long), wrong cell counts.
     let empty: Vec<&[u16]> = vec![&[]; d];
     let short: Vec<&[u16]> = vec![&[]; d.saturating_sub(1)];
     let long: Vec<&[u16]> = vec![&[]; d + 1];
+    let (under, over) = (vec![1u16; w.saturating_sub(1)], vec![1u16; w + 1]);
+    let under: Vec<&[u16]> = vec![&under; d];
+    let over: Vec<&[u16]> = vec![&over; d];
     for (what, cells) in [
         ("empty cells", &empty),
+        ("cells one element short", &under),
+        ("cells one element too long", &over),
         ("too few cells", &short),
         ("too many cells", &long),
         ("no cells", &Vec::new()),
@@ -867,3 +873,13 @@ pub fn config_mismatch<A: Adapter>(a: &A, mismatch: Option<&A>, k: &Knobs) -> Ch
     }
     PASS
 }
+
+// `access_count_constant` (design 08 section 3, item 9; review #208) is not implemented. It would check that
+// `decode` reads the same cells for present and absent keys, so that no early return leaks which key matched. A
+// plain `&[u16]` cannot count reads, and nothing observable in `decode`'s result tells whether a cell was
+// touched, so the check needs a seam in core and is DEFERRED. Sketch: give `Adapter::decode` a `Cells<'_>` view
+// (a newtype over `&[&[u16]]` with `get(j) -> &[u16]`) whose `get` bumps a `Cell<u64>` counter behind a
+// `read-count` feature of core (a plain wrapper without the feature); the check then decodes a present and an
+// absent key of one store through a counting view and asserts equal per-probe read counts, and a mutant
+// `Scf::decode` that returns on the first matching slot fails it. The change touches every adapter's `decode`
+// signature, so it belongs to a core change, not to the testkit.

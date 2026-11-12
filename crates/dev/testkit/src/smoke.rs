@@ -367,8 +367,9 @@ pub struct Hardening {
 /// Decode `rounds` random mutations of `valid` as `T`, each under `catch_unwind`.
 ///
 /// Fails (panics with the mutation) on a panic inside `T::from_bytes` or inside `then`, and when a decoded value is
-/// larger than its input (`encoded_len > input length`): decoding must not allocate more than it was given, so no
-/// count field is trusted. `then` is run on every accepted value (for example `plan_for` or `bind_public`) and must
+/// larger than its input (`encoded_len > input length`): a decoder that trusts a count field returns a value
+/// bigger than what it was given. Only the size of an accepted value is observed; an allocation made before an
+/// error return is not. `then` is run on every accepted value (for example `plan_for` or `bind_public`) and must
 /// not panic either.
 pub fn wire_hardening<T: Wire, R: Rng + ?Sized>(
     name: &str,

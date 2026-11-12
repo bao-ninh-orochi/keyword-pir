@@ -632,6 +632,15 @@ pub fn sum_bound<P: AdditivePir>(p: &P, k: &Knobs) -> Check {
             built.log2(),
             planned.log2()
         );
+        kp_ensure!(
+            k,
+            PROP,
+            FailureKind::SumBound,
+            case,
+            built.log2() <= 0.0,
+            "d={d}: the sum bound {} is not a probability",
+            built.log2()
+        );
         let single = kp_try!(
             k,
             PROP,

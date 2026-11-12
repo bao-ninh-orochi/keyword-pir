@@ -39,6 +39,10 @@ pub enum BffFlaw {
     /// `bounds` reports a `xi_R` eight times too large: safe for the one-sided law, caught only by the exact
     /// law of `exact_xi` (`absent_fp_rate`). A factor of two stays inside the law's `[xi/4, xi]` window.
     PessimisticXi,
+    /// `decode` panics on cells one element short, though not on empty ones (`no_panic_lite`, ragged half).
+    PanicOnShortCells,
+    /// `decode` panics on cells one element too long (`no_panic_lite`, ragged half).
+    PanicOnLongCells,
     /// `check` accepts every merged cell, whatever its fingerprint, while `decode` stays `check` of the sum
     /// (`sum_decode` garbage-rate half).
     AcceptsGarbage,
@@ -417,6 +421,15 @@ impl Adapter for ToyBff {
         }
         if self.has(BffFlaw::PanickyDecode) {
             let _ = cells[0][0];
+        }
+        let w = pp.codec.width() as usize;
+        if self.has(BffFlaw::PanicOnShortCells)
+            && cells.iter().any(|c| !c.is_empty() && c.len() + 1 == w)
+        {
+            panic!("toy adapter flaw: short cell");
+        }
+        if self.has(BffFlaw::PanicOnLongCells) && cells.iter().any(|c| c.len() == w + 1) {
+            panic!("toy adapter flaw: long cell");
         }
         if self.has(BffFlaw::DecodeNotSum) {
             return self.check(pp, key, cells.first()?);
