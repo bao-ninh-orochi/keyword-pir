@@ -6,28 +6,72 @@ name: CI
 on:
   pull_request:
     branches: [main]
+    # `edited` re-runs the attribution check when the title or body changes.
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
+  schedule:
+    # Weekly Small tier (job `small`); Monday 03:41 UTC.
+    - cron: '41 3 * * 1'
   workflow_dispatch:
+    inputs:
+      tier:
+        description: 'Conformance tier to run (docs/testing.md)'
+        type: choice
+        options: [heavy, small]
+        default: heavy
+
+# Read-only token for every job; no job here writes to the repository.
+permissions:
+  contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  # Cancel superseded runs on pull-request refs only: a main commit keeps its
+  # own finished run.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: "-Dwarnings"
 
 jobs:
+  attribution:
+    name: attribution
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # check-attribution.sh walks the PR's commit range.
+          fetch-depth: 0
+      - name: check-attribution (pull request)
+        # The commit range and the PR title/body come from the event payload
+        # (read with jq inside the script); no `gh` call is needed.
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: scripts/check-attribution.sh "$BASE_SHA..$HEAD_SHA"
+      - name: check-attribution (push)
+        # A squash-merged push to main carries the PR title and body in its
+        # commit message; check that single commit.
+        if: github.event_name != 'pull_request'
+        run: scripts/check-attribution.sh
+
   check:
     name: check
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    # A title or body edit (`edited`) needs only the attribution job above;
+    # the schedule and manual runs belong to `small` and `heavy` below.
+    if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.action != 'edited')
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # check-attribution.sh walks the PR's commit range.
-          fetch-depth: 0
+          persist-credentials: false
 
       # `rust-toolchain.toml` pins 1.85.0 with rustfmt+clippy; installing it
       # explicitly keeps this step boring and reproducible on a plain
@@ -35,29 +79,80 @@ jobs:
       - name: Install Rust 1.85.0
         run: rustup toolchain install 1.85.0 --profile minimal -c rustfmt -c clippy
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      # Cheap script checks first, so a script mistake fails in seconds, not after the build.
+      - name: shellcheck and bash -n (scripts)
+        # shellcheck is preinstalled on ubuntu runners. SC1091 is the note for the
+        # `source "$(dirname "$0")/lib.sh"` lines, which a static check cannot follow; SC2054 is a false
+        # positive (a comma inside one array element of reproduce-paper.sh). Not covered: bash 3.2
+        # (the macOS /bin/bash that lib.sh promises to support) needs a macOS job, billed at 10x the
+        # minutes, so it is not run; keep scripts free of bash 4 features by review.
+        run: |
+          git ls-files -z '*.sh' | xargs -0 shellcheck -x -e SC1091 -e SC2054
+          git ls-files -z '*.sh' | xargs -0 -n1 bash -n
+      - name: script dry runs
+        # Only the dry runs that need no cloud access and no release build: run-set.sh --dry-run builds
+        # the bench binary to list the registry, so it is left out. lib.sh refuses a non-empty RUSTFLAGS.
+        run: |
+          scripts/reproduce-paper.sh --dry-run --dev --results-dir "$RUNNER_TEMP/dry-reproduce"
+          scripts/baselines.sh --dry-run
+        env:
+          RUSTFLAGS: ""
+      - name: check-kat
+        # Regenerates the hash and codec known-answer files from their independent Python reference
+        # (stdlib only) and fails if the committed files differ.
+        run: bash crates/core/hash/tests/kat/check.sh
+
+      - name: cargo-machete (unused dependencies)
+        # A prebuilt, checksum-pinned release binary: nothing is compiled on the runner. cargo-machete
+        # v0.9.2 (https://github.com/bnjbvr/cargo-machete), linux musl build; the digest is the one the
+        # release publishes. It checks `[dependencies]` only; an unused `[dev-dependencies]` entry is found
+        # by hand (grep the crate name in the crate's src, tests and benches) or by building with
+        # RUSTFLAGS=-Wunused-crate-dependencies.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          asset=cargo-machete-v0.9.2-x86_64-unknown-linux-musl.tar.gz
+          dir="$RUNNER_TEMP/machete"
+          mkdir -p "$dir"
+          gh release download v0.9.2 --repo bnjbvr/cargo-machete --pattern "$asset" --dir "$dir"
+          echo "48200087f54c55aabcd4db4af1e25742b49846c02a1b1bfa134711945b35b2e9  $dir/$asset" | sha256sum --check -
+          tar -xzf "$dir/$asset" -C "$dir" --strip-components=1
+          "$dir/cargo-machete" .
 
       - run: cargo fmt --all -- --check
-      - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
-      - run: cargo test --workspace --all-features
+      - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - name: clippy (default features)
+        # The paper binaries are built with default features (no `mock`, no `fast-kernel`), so the
+        # `cfg(not(feature = ...))` code is linted here. Selected per package on purpose: catalogue's
+        # dev-dependency on `keyword-pir-zoo/mock` would unify `mock` into any workspace-wide build.
+        # keyword-pir-catalogue is left out for the same reason (its default-feature tests need it alone).
+        run: cargo clippy --locked -p keyword-pir-zoo -p keyword-pir-bench -p keyword-pir-cli -p keyword-pir-lwe --all-targets -- -D warnings
+      - run: cargo test --locked --workspace --all-features
+      - name: test (default features)
+        # Runs `mock_recipes_have_no_arm_without_the_feature` (no INSECURE MockPir arm in the paper build)
+        # and the lwe tests of the default kernel; see the clippy step above for the package selection.
+        run: cargo test --locked -p keyword-pir-zoo -p keyword-pir-bench -p keyword-pir-cli -p keyword-pir-lwe
       - name: bench --no-run (compile check only)
         # Compiles the bench targets without running them, so the release
         # profile's fat LTO / single codegen unit / debug info (tuned for
         # measurement quality) only cost CI minutes. Override them here alone.
-        run: cargo bench --workspace --no-run --all-features
+        run: cargo bench --locked --workspace --no-run --all-features
         env:
           CARGO_PROFILE_BENCH_LTO: "false"
           CARGO_PROFILE_BENCH_CODEGEN_UNITS: "16"
           CARGO_PROFILE_BENCH_DEBUG: "0"
       - name: doc
-        run: cargo doc --workspace --no-deps --all-features
+        run: cargo doc --locked --workspace --no-deps --all-features
         env:
           RUSTDOCFLAGS: "-D warnings"
 
       - name: docs-fresh
         # Regenerates docs/catalogue.md, docs/compat-matrix.md, docs/zoo.md and docs/cli.md in memory and compares
         # them byte for byte with the committed files. On a difference it prints a unified diff and the fix
-        # command (`cargo run -p keyword-pir-cli -- docs --write`); it also fails on a recipes/*.toml that does
+        # command (`cargo run -p keyword-pir-cli --locked -- docs --write`); it also fails on a recipes/*.toml that does
         # not resolve in the registry or that the matrix refuses.
         run: cargo run -p keyword-pir-cli --locked -- docs --check
 
@@ -69,39 +164,55 @@ jobs:
         run: scripts/check-census.sh
       - name: check-wording
         run: scripts/check-wording.sh
-      - name: check-attribution (pull request)
-        # The commit range and the PR title/body come from the event payload
-        # (read with jq inside the script); no `gh` call is needed.
-        if: github.event_name == 'pull_request'
-        run: scripts/check-attribution.sh "${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
-      - name: check-attribution (push)
-        # A squash-merged push to main carries the PR title and body in its
-        # commit message; check that single commit.
-        if: github.event_name != 'pull_request'
-        run: scripts/check-attribution.sh
       - name: smoke
-        # scripts/smoke.sh builds with --features mock and without LTO and runs every bench target and subcommand
-        # at tiny scale (about a minute warm). Its lib.sh guard refuses any non-empty RUSTFLAGS (even this
-        # job's -Dwarnings), so the step clears it rather than loosening the guard.
+        # scripts/smoke.sh builds with --features mock and without LTO and runs the answer and setup benches and
+        # the list, params, pins, expand, appb and report subcommands at tiny scale (not kernel_parity, not drift).
+        # Its lib.sh guard refuses any non-empty RUSTFLAGS (even this job's -Dwarnings), so the step clears it
+        # rather than loosening the guard.
         run: scripts/smoke.sh
         env:
           RUSTFLAGS: ""
+
+  small:
+    name: small
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # The Small conformance tier (docs/testing.md), weekly and on request.
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.tier == 'small')
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust 1.85.0
+        run: rustup toolchain install 1.85.0 --profile minimal -c rustfmt -c clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Conformance tiers at the small profile
+        # `--profile heavy` is the workspace profile of that name (opt-level 3, overflow checks and
+        # debug assertions on, no LTO); `--release` would turn the arithmetic guards off.
+        run: cargo test --locked --profile heavy --workspace
+        env:
+          KWPIR_TESTKIT_PROFILE: small
 
   heavy:
     name: heavy
     runs-on: ubuntu-latest
     timeout-minutes: 120
-    if: github.event_name == 'workflow_dispatch'
+    # Manual only (D108): Actions > CI > Run workflow > tier = heavy.
+    if: github.event_name == 'workflow_dispatch' && inputs.tier == 'heavy'
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install Rust 1.85.0
         run: rustup toolchain install 1.85.0 --profile minimal -c rustfmt -c clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # `--profile heavy` keeps overflow checks and debug assertions on (the test profile's rule), which
+      # `cargo test --release` does not; it also avoids fat LTO on every test binary.
       - name: Conformance tiers at the heavy profile
-        run: cargo test --release --workspace
+        run: cargo test --locked --profile heavy --workspace
         env:
           KWPIR_TESTKIT_PROFILE: heavy
       - name: Ignored probes, one at a time
-        run: cargo test --release --workspace -- --ignored --test-threads=1
+        run: cargo test --locked --profile heavy --workspace -- --ignored --test-threads=1
         env:
           KWPIR_TESTKIT_PROFILE: heavy

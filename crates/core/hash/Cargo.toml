@@ -15,6 +15,3 @@ workspace = true
 
 [dependencies]
 shake = { workspace = true }
-
-[dev-dependencies]
-proptest = { workspace = true }

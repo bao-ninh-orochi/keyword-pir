@@ -97,7 +97,6 @@
 //! # Ok(())
 //! # }
 //! ```
-#![warn(missing_docs)]
 
 /// The `rand_core` of the framework (0.10), for the generator that `query` takes. It is exported at the root, not in
 /// the prelude: a glob import of the prelude would otherwise shadow the `rand_core` of your own dependencies.
