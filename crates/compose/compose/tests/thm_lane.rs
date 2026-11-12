@@ -173,14 +173,21 @@ fn any_lane_failure_and_false_positive_rates_respect_prop_4() {
         .with_fingerprint_bits(8)
         .unwrap();
     let codec = PayloadCodec::new(8, 16, PlainSpace::pow2(8).unwrap()).unwrap();
-    let (mut fails, mut keys_tried) = (0u64, 0u64);
+    // Each run claims delta_R = (L_s - 1) 2^-f for the lane count L_s of its own `Public`; the pooled failures
+    // are compared with the key-weighted mean of those claims.
+    let (mut fails, mut keys_tried, mut claimed) = (0u64, 0u64, 0.0f64);
     for seed in 0..64u64 {
         let kv = store(240, &format!("prop4-{seed}"));
         let e = a
             .encode(&kv, &codec, &mut BuildCtx::new(Seed::from_u64(seed)))
             .unwrap();
-        let bounds = a.bounds(&e.public);
-        let delta = bounds.log2_delta.log2().exp2();
+        let lanes = f64::from(e.public.lanes);
+        let delta = a.bounds(&e.public).log2_delta.log2().exp2();
+        assert!(
+            same(lg(delta), lg((lanes - 1.0) / 256.0)),
+            "seed {seed}: the bound is (L - 1) 2^-f for the {lanes} lanes this run opened"
+        );
+        claimed += 240.0 * delta;
         for i in 0..240usize {
             let key = SyntheticKv::key(i);
             let y = naive_product(&a.locate(&e.public, &key), &e.db);
@@ -189,10 +196,14 @@ fn any_lane_failure_and_false_positive_rates_respect_prop_4() {
                 fails += 1;
             }
         }
-        let _ = delta;
     }
-    // L is about 4 here, so the claim is below (L-1)/256 with L the largest lane count of the runs: use 6.
-    claim_not_refuted("prop_anylane_delta", fails, keys_tried, 5.0 / 256.0).unwrap();
+    claim_not_refuted(
+        "prop_anylane_delta",
+        fails,
+        keys_tried,
+        claimed / keys_tried as f64,
+    )
+    .unwrap();
     // Absent keys: a single store, 2^15 absent keys.
     let kv = store(240, "prop4-absent");
     let e = a
