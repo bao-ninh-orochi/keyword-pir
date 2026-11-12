@@ -159,6 +159,12 @@ pub(crate) fn sample_public_matrix_parallel_with_threads(
 ///   `u32` wraparound, so the matvec accumulator's arithmetic works in
 ///   `Z_{2^32}` without sign-extension).
 ///
+/// # Constant time
+///
+/// The mapping of a draw to `0, 1, −1` has no branch and no table lookup on the value. What
+/// remains data-dependent is the rejection of `0b11` (how many words are consumed), which is
+/// independent of the accepted values.
+///
 /// # Complexity
 ///
 /// Expected `O(dst.len() · 8/3 bits)` PRG output.
@@ -170,21 +176,13 @@ pub(crate) fn sample_ternary_into<R: rand_core::CryptoRng + ?Sized>(rng: &mut R,
             if idx == dst.len() {
                 return;
             }
-            match word & 0b11 {
-                0 => {
-                    dst[idx] = 0;
-                    idx += 1;
-                }
-                1 => {
-                    dst[idx] = 1;
-                    idx += 1;
-                }
-                2 => {
-                    dst[idx] = u32::MAX; // -1 mod 2^32
-                    idx += 1;
-                }
-                _ => { /* 0b11 -> reject */ }
-            }
+            // Branch-free on the secret value (F-SEC-05): `v` in 0..=2 maps to 0, 1, -1 mod 2^32
+            // by arithmetic and is always written; the write is kept (`idx` advances) iff
+            // `v != 0b11`, so a rejected draw is overwritten by the next one. Same output stream as
+            // the original `match` (0 -> 0, 1 -> 1, 2 -> u32::MAX, 3 rejected).
+            let v = word & 0b11;
+            dst[idx] = (v & 1).wrapping_sub(v >> 1);
+            idx += usize::from(v != 0b11);
             word >>= 2;
         }
     }
@@ -227,6 +225,15 @@ pub(crate) fn sample_uniform_zq_into<R: rand_core::CryptoRng + ?Sized>(
 /// `x` iff `y < w[x]`; the accepted magnitude is then negated with
 /// probability `1/2`.
 ///
+/// # Constant time
+///
+/// **Not constant-time.** The sign is applied without a branch, but the acceptance test indexes
+/// `weights[candidate]` with the candidate magnitude and branches on the outcome, so a co-located
+/// attacker with cache or branch-predictor probes can learn the error coefficients. The trial
+/// count is independent of the accepted value, so remote timing of a whole query reveals nothing.
+/// A constant-time CDT sampler would change the RNG stream and so every pinned known answer; it is
+/// not done here (F-SEC-05).
+///
 /// # Complexity
 ///
 /// Expected `≈ (t + 1) / (σ√(π/2)) ≈ 16` accept/reject iterations per
@@ -268,13 +275,10 @@ pub(crate) fn sample_discrete_gaussian_into<R: rand_core::CryptoRng + ?Sized>(
                 break candidate;
             }
         };
-        let negate = rng.next_u64() & 1 == 1;
-        let signed = if negate {
-            -(magnitude as i32)
-        } else {
-            magnitude as i32
-        };
-        *cell = signed as u32;
+        // Branch-free sign: `(m ^ -s) + s` is `-m` for `s = 1` and `m` for `s = 0`, in two's
+        // complement `u32` (identical output to the former `if negate`).
+        let sign = (rng.next_u64() & 1) as u32;
+        *cell = (magnitude as u32 ^ sign.wrapping_neg()).wrapping_add(sign);
     }
 }
 
@@ -638,6 +642,58 @@ mod tests {
                 6.0 * var_se,
                 sigma * sigma
             );
+        }
+    }
+
+    /// The branch-free samplers emit the stream of the original branching ones (the KATs pin the
+    /// same thing at two seeds; this covers every length around a word boundary and the sign).
+    #[test]
+    fn branch_free_samplers_match_the_branching_reference() {
+        fn ternary_reference<R: rand_core::CryptoRng + ?Sized>(rng: &mut R, dst: &mut [u32]) {
+            let mut idx = 0;
+            while idx < dst.len() {
+                let mut word = rng.next_u32();
+                for _ in 0..16 {
+                    if idx == dst.len() {
+                        return;
+                    }
+                    match word & 0b11 {
+                        0 => {
+                            dst[idx] = 0;
+                            idx += 1;
+                        }
+                        1 => {
+                            dst[idx] = 1;
+                            idx += 1;
+                        }
+                        2 => {
+                            dst[idx] = u32::MAX;
+                            idx += 1;
+                        }
+                        _ => {}
+                    }
+                    word >>= 2;
+                }
+            }
+        }
+        for len in [0usize, 1, 2, 15, 16, 17, 31, 32, 33, 1000] {
+            for seed in 0..8u8 {
+                let (mut a, mut b) = (
+                    ChaCha20Rng::from_seed([seed; 32]),
+                    ChaCha20Rng::from_seed([seed; 32]),
+                );
+                let (mut got, mut want) = (vec![9u32; len], vec![9u32; len]);
+                sample_ternary_into(&mut a, &mut got);
+                ternary_reference(&mut b, &mut want);
+                assert_eq!(got, want, "len {len} seed {seed}");
+                // The RNG ends in the same state.
+                assert_eq!(a.next_u64(), b.next_u64(), "len {len} seed {seed}");
+            }
+        }
+        // Gaussian sign: `(m ^ -s) + s` is `-m` or `m`.
+        for m in [0u32, 1, 5, 128] {
+            assert_eq!((m ^ 1u32.wrapping_neg()).wrapping_add(1), m.wrapping_neg());
+            assert_eq!((m ^ 0u32.wrapping_neg()).wrapping_add(0), m);
         }
     }
 }
