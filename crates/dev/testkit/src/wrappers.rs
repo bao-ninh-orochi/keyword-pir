@@ -302,6 +302,9 @@ pub enum KwFlaw {
     PanicOnAbsent,
     /// `query` of an absent key fails, so its message count differs (`query_shape_independent`).
     LeakyShape,
+    /// `setup` builds the inner reduction with a build seed drawn from the setup rng, so `Public` depends on the
+    /// rng (`setup_is_pure`).
+    SetupSeedFromRng,
 }
 
 /// A keyword PIR with one deliberate bug, generic over the reduction.
@@ -351,7 +354,13 @@ impl<K: KeywordPir> KeywordPir for KwMutant<K> {
         ctx: &mut BuildCtx,
         rng: &mut R,
     ) -> Result<KeywordSetup<Self>> {
-        let s = self.inner.setup(kv, ctx, rng)?;
+        let s = if self.flaw == KwFlaw::SetupSeedFromRng {
+            let mut seeded =
+                BuildCtx::new(Seed::from_u64(rng.next_u64())).with_threads(ctx.threads());
+            self.inner.setup(kv, &mut seeded, rng)?
+        } else {
+            self.inner.setup(kv, ctx, rng)?
+        };
         Ok(KeywordSetup {
             public: s.public,
             client: s.client,

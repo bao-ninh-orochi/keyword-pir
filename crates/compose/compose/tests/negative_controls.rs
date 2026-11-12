@@ -287,6 +287,11 @@ fn keyword_mutants_trip_their_checks() {
         keyword::transcript_deterministic(&m(KwFlaw::NondetQuery), &k),
         FailureKind::KwDeterminism,
     );
+    keyword::setup_is_pure(&part(), &k).unwrap();
+    trips(
+        keyword::setup_is_pure(&m(KwFlaw::SetupSeedFromRng), &k),
+        FailureKind::SetupImpure,
+    );
     keyword::absent_never_panics(&part(), &k).unwrap();
     trips(
         keyword::absent_never_panics(&m(KwFlaw::PanicOnAbsent), &k),

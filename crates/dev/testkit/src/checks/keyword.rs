@@ -31,9 +31,22 @@ pub struct KwInst<K: KeywordPir> {
 
 /// `Setup` on a synthetic store of `m` pairs with a fixed build seed and setup rng.
 pub fn setup<K: KeywordPir>(kp: &K, tag: &str, m: usize, seed: u64) -> Result<KwInst<K>> {
+    setup_with(kp, tag, m, seed, seed, 1)
+}
+
+/// `Setup` with the build `seed`, a setup rng seeded from `rng_seed`, and `threads` workers: the three inputs
+/// that S1 and S2 keep apart.
+fn setup_with<K: KeywordPir>(
+    kp: &K,
+    tag: &str,
+    m: usize,
+    seed: u64,
+    rng_seed: u64,
+    threads: usize,
+) -> Result<KwInst<K>> {
     let kv = SyntheticKv::new(m, VALUE, tag);
-    let mut rng = ChaCha20Rng::seed_from_u64(seed);
-    let mut ctx = BuildCtx::new(Seed::from_u64(seed));
+    let mut rng = ChaCha20Rng::seed_from_u64(rng_seed);
+    let mut ctx = BuildCtx::new(Seed::from_u64(seed)).with_threads(threads);
     let s = kp.setup(&kv, &mut ctx, &mut rng)?;
     Ok(KwInst {
         kv,
@@ -400,6 +413,75 @@ pub fn bounds_formula<K: KeywordPir>(kp: &K, k: &Knobs, expect: BoundsExpect<'_,
     );
     if let Some(e) = expect {
         e(&inst.pp, &b).map_err(|m| k.fail(FailureKind::KwBounds, PROP, 1, m))?;
+    }
+    PASS
+}
+
+/// KW-S1 (CLAUDE.md section 4): `Setup` is a pure function of `(config, store, seed)`. Two setups with the same
+/// build `Seed` but different setup rngs and `threads` 1 and 4 give byte-identical `Public`, and the servers
+/// answer one fixed query (made by the first client) with identical bytes, for a present and an absent key. A
+/// reduction that draws a part seed, an adapter seed or any `Public` data from the client rng fails here: it
+/// would also leak client randomness into public data.
+pub fn setup_is_pure<K: KeywordPir>(kp: &K, k: &Knobs) -> Check {
+    const PROP: &str = "setup_is_pure";
+    let seed = k.seed_u64(PROP, 0);
+    let mut a = kp_try!(
+        k,
+        PROP,
+        FailureKind::SetupImpure,
+        0,
+        setup_with(kp, &k.suite, 100, seed, 1, 1)
+    );
+    let b = kp_try!(
+        k,
+        PROP,
+        FailureKind::SetupImpure,
+        0,
+        setup_with(kp, &k.suite, 100, seed, 2, 4)
+    );
+    kp_ensure!(
+        k,
+        PROP,
+        FailureKind::SetupImpure,
+        0,
+        a.pp.to_bytes() == b.pp.to_bytes(),
+        "Public differs for the same (config, store, seed) under another setup rng and threads 4"
+    );
+    for (case, key) in [SyntheticKv::key(3), SyntheticKv::absent_key(3)]
+        .into_iter()
+        .enumerate()
+    {
+        let case = u32::try_from(case + 1).unwrap_or(1);
+        let mut qr = ChaCha20Rng::seed_from_u64(77);
+        let (q, _) = kp_try!(
+            k,
+            PROP,
+            FailureKind::SetupImpure,
+            case,
+            kp.query(&a.pp, &mut a.cp, &key, &mut qr)
+        );
+        let ans_a = kp_try!(
+            k,
+            PROP,
+            FailureKind::SetupImpure,
+            case,
+            kp.answer(&a.pp, &a.db, &q)
+        );
+        let ans_b = kp_try!(
+            k,
+            PROP,
+            FailureKind::SetupImpure,
+            case,
+            kp.answer(&b.pp, &b.db, &q)
+        );
+        kp_ensure!(
+            k,
+            PROP,
+            FailureKind::SetupImpure,
+            case,
+            ans_a.to_bytes() == ans_b.to_bytes(),
+            "answers differ for the same (config, store, seed) under another setup rng and threads 4"
+        );
     }
     PASS
 }
