@@ -1,4 +1,4 @@
-<!-- Living log. D1 to D76 originate in implement-design/12-decisions.md of the CSF2027 working folder (design date 2026-10-10); D77 onwards were written in this repository. Text of an existing decision is not rewritten: a decision that no longer holds gets a dated note that names what supersedes it, and new decisions are appended at the end. -->
+<!-- Living log. D1 to D76 originate in implement-design/12-decisions.md of the CSF2027 working folder (design date 2026-10-10); D77 onwards were written in this repository. Text of an existing decision is not rewritten: a decision that no longer holds gets a dated note that names what supersedes it, and new decisions are appended at the end. References such as `implement-design/`, `discussion/`, `14-future-extensions.md`, paper notes N1 to N12 and design sections written as `NN §` point to design-phase documents that are not part of this repository; the decision text is what binds. -->
 
 # 12 — Decision log
 
