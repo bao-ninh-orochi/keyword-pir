@@ -99,6 +99,14 @@ pub enum Flaw {
     OrderDependentAgg,
     /// `log2_correctness_sum` is too small (`sum_bound`).
     SumBoundLow,
+    /// The sum bound, in the plan and in the built `pp` alike, is a tenth of what it should be: it agrees with
+    /// itself but falls below the single-instance bound (`sum_bound`, the `>= single` half).
+    SumBoundShrinks,
+    /// The sum bound, in the plan and in the built `pp` alike, is halved for three instances: above the single
+    /// bound but not monotone in `d` (`sum_bound`, the monotone half).
+    SumBoundNotMonotone,
+    /// `aggregate` appends a zero element, so the answer is longer than the plan says (`sizes_match`).
+    AggregateLenLiar,
     /// `alignment` says `Any` although cells pack, and `recover_sum` merges across slots (`alignment`).
     LyingAlignment,
     /// `alignment_hint` says one record per answer although cells pack (`alignment`).
@@ -233,7 +241,14 @@ impl MockPir {
             FailureModel::None => 0.0,
             FailureModel::Constant(d) => d.clamp(0.0, 1.0),
             FailureModel::PerRow(d) => {
-                (rows.iter().map(|&r| f64::from(r)).sum::<f64>() * d).clamp(0.0, 1.0)
+                let mut p = rows.iter().map(|&r| f64::from(r)).sum::<f64>() * d;
+                if self.has(Flaw::SumBoundShrinks) {
+                    p *= 0.1;
+                }
+                if self.has(Flaw::SumBoundNotMonotone) && rows.len() == 3 {
+                    p *= 0.5;
+                }
+                p.clamp(0.0, 1.0)
             }
         }
     }
@@ -845,6 +860,9 @@ impl AdditivePir for MockPir {
             }
         }
         let mut data = self.reduce(&sum);
+        if self.has(Flaw::AggregateLenLiar) {
+            data.push(0);
+        }
         if self.has(Flaw::AggD1) && partials.len() == 1 {
             if let Some(v) = data.first_mut() {
                 *v = v.wrapping_add(1) & u32::from(self.space.mask());

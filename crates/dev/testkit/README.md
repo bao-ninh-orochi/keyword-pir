@@ -66,8 +66,12 @@ coefficients, **not** mergeable: D43a), `ToyCuckoo` (partite, pick), `ToyUnitPic
 ## Negative controls
 
 `tests/negative_controls.rs` asserts that every check fails with its specific `FailureKind` on a deliberately
-broken subject (the `with_flaw` constructors, `#[doc(hidden)]`). Properties no control trips yet
-(`UNPROVEN-DETECTOR`): `index_pir::state_single_use`, `additive::sizes_match`, the linear-adapter
-`config_mismatch`, and the keyword `client_from_bytes`. `adapter::access_count_constant` of design 08 is not
-implemented: a plain `&[u16]` cannot count reads. The compose controls (compiler mutants, reduction mutants,
-`KwMutant`) are in `crates/compose/compose/tests/negative_controls.rs`.
+broken subject (the `with_flaw` constructors, `#[doc(hidden)]`), and that the honest subject passes. A control
+of one half of a multi-part check (`trips_with`) also names the half it trips, so another half cannot satisfy
+it. Every property has a control, including `index_pir::state_single_use` (`Flaw::RecoverUsesLastQuery` on a
+packing mock), `additive::sizes_match` (`Flaw::AggregateLenLiar`), the linear-adapter `config_mismatch` and the
+keyword `client_from_bytes` (both in compose's controls). The halves of `wire_laws` have one `Wire` type each.
+Still without a control: the Public round-trip half of the linear-adapter `deterministic`.
+`adapter::access_count_constant` of design 08 is not implemented (a plain `&[u16]` cannot count reads; sketch in
+`checks/adapter.rs`, review #208). The compose controls (compiler mutants, reduction mutants, `KwMutant`) are in
+`crates/compose/compose/tests/negative_controls.rs`.

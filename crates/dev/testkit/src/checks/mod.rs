@@ -102,7 +102,8 @@ pub(crate) fn bytes_differ<T: Wire>(a: &T, b: &T) -> bool {
 
 /// Wire identities of one value: framing length, round trip, truncated and extended input, and the shapes
 /// that must never panic or allocate by the declared length.
-pub(crate) fn wire_laws<T: Wire>(x: &T) -> core::result::Result<(), String> {
+#[doc(hidden)]
+pub fn wire_laws<T: Wire>(x: &T) -> core::result::Result<(), String> {
     let b = x.to_bytes();
     if b.len() != x.encoded_len() {
         return Err(format!(

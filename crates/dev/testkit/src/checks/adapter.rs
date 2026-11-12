@@ -50,8 +50,15 @@ pub(crate) fn lookup<A: Adapter>(
     a.decode(pp, key, &cells)
 }
 
+/// Independent setups of the statistical branch of `present_decode` (D84 (7)): failures of keys of one build
+/// are not independent, so a `delta_R` above `2^-30` is tested over this many builds with fresh seeds.
+pub const STAT_SETUPS: u32 = 16;
+
 /// ADP-A4: every present key (all if `m <= 2000`, else 2000 sampled) decodes to its value; zero failures when
-/// the claimed `delta_R <= 2^-30`, else the Clopper-Pearson test against `bounds(pp)`.
+/// the claimed `delta_R <= 2^-30`. A larger claim is tested statistically over [`STAT_SETUPS`] small setups
+/// with fresh seeds (`m / 16` keys each, D84 (7)): the failures of the keys of one build are not independent, so
+/// a binomial test on one store would not hold; the claim is the mean of the builds' own `delta_R`
+/// (Clopper-Pearson against it).
 pub fn present_decode<A: Adapter>(a: &A, k: &Knobs) -> Check {
     const PROP: &str = "present_decode";
     let m = k.store_m();
@@ -63,6 +70,10 @@ pub fn present_decode<A: Adapter>(a: &A, k: &Knobs) -> Check {
         build(a, k, m, k.seed_u64(PROP, 0), 1)
     );
     let pp = &b.enc.public;
+    let delta = a.bounds(pp).log2_delta;
+    if delta.log2() > -30.0 {
+        return present_decode_statistical(a, k);
+    }
     let mut rng = k.rng(PROP, 0);
     let idx: Vec<usize> = if m <= 2000 {
         (0..m).collect()
@@ -71,34 +82,52 @@ pub fn present_decode<A: Adapter>(a: &A, k: &Knobs) -> Check {
             .map(|_| usize::try_from(below(&mut rng, m as u64)).unwrap_or(0))
             .collect()
     };
+    let fails = present_failures(a, &b, &idx);
+    kp_ensure!(
+        k,
+        PROP,
+        FailureKind::PresentDecode,
+        0,
+        fails == 0,
+        "{fails} of {} present keys failed to decode (claimed delta 2^{})",
+        idx.len(),
+        delta.log2()
+    );
+    PASS
+}
+
+fn present_failures<A: Adapter>(a: &A, b: &Built<A>, idx: &[usize]) -> u64 {
     let mut fails = 0u64;
-    for &i in &idx {
+    for &i in idx {
         let key = SyntheticKv::key(i);
-        if lookup(a, pp, &b.enc.db, &key).as_deref() != Some(&b.kv.value(i)[..]) {
+        if lookup(a, &b.enc.public, &b.enc.db, &key).as_deref() != Some(&b.kv.value(i)[..]) {
             fails += 1;
         }
     }
-    let delta = a.bounds(pp).log2_delta;
-    if delta.log2() <= -30.0 {
-        kp_ensure!(
+    fails
+}
+
+/// The statistical branch of [`present_decode`]: [`STAT_SETUPS`] builds of `m / 16` keys under seeds of cases
+/// `0..16`, the failures and the keys summed, the claim the keys-weighted mean of the builds' `delta_R`.
+fn present_decode_statistical<A: Adapter>(a: &A, k: &Knobs) -> Check {
+    const PROP: &str = "present_decode";
+    let per = (k.store_m() / STAT_SETUPS as usize).max(k.min_store).max(2);
+    let (mut fails, mut trials, mut claim) = (0u64, 0u64, 0.0f64);
+    for case in 0..STAT_SETUPS {
+        let b = kp_try!(
             k,
             PROP,
             FailureKind::PresentDecode,
-            0,
-            fails == 0,
-            "{fails} of {} present keys failed to decode (claimed delta 2^{})",
-            idx.len(),
-            delta.log2()
+            case,
+            build(a, k, per, k.seed_u64(PROP, case), 1)
         );
-    } else {
-        claim_not_refuted(
-            "present_decode",
-            fails,
-            idx.len() as u64,
-            delta.log2().exp2(),
-        )
-        .map_err(|f| k.stamp(FailureKind::PresentDecode, PROP, 0, f))?;
+        let idx: Vec<usize> = (0..per).collect();
+        fails += present_failures(a, &b, &idx);
+        trials += per as u64;
+        claim += per as f64 * a.bounds(&b.enc.public).log2_delta.log2().exp2();
     }
+    claim_not_refuted("present_decode", fails, trials, claim / trials as f64)
+        .map_err(|f| k.stamp(FailureKind::PresentDecode, PROP, 0, f))?;
     PASS
 }
 

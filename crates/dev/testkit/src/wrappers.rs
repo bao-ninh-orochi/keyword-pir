@@ -354,6 +354,10 @@ pub enum KwFlaw {
     /// `setup` builds the inner reduction with a build seed drawn from the setup rng, so `Public` depends on the
     /// rng (`setup_is_pure`).
     SetupSeedFromRng,
+    /// `client_init` fails although the reduction supports it (`client_from_bytes`).
+    ClientInitBroken,
+    /// `recover` turns an absent key's `None` into a value (`e2e`, the absent half).
+    AbsentAccepted,
 }
 
 /// A keyword PIR with one deliberate bug, generic over the reduction.
@@ -418,6 +422,9 @@ impl<K: KeywordPir> KeywordPir for KwMutant<K> {
         })
     }
     fn client_init(&self, pp: &Self::Public) -> Result<Self::ClientPriv> {
+        if self.flaw == KwFlaw::ClientInitBroken {
+            return Err(Error::invalid("KwMutant flaw: client_init"));
+        }
         self.inner.client_init(pp)
     }
     fn query<R: CryptoRng + ?Sized>(
@@ -453,7 +460,11 @@ impl<K: KeywordPir> KeywordPir for KwMutant<K> {
         st: Self::QueryState,
         a: &Self::Answer,
     ) -> Result<Option<Vec<u8>>> {
-        self.inner.recover(pp, cpriv, st, a)
+        let got = self.inner.recover(pp, cpriv, st, a)?;
+        if self.flaw == KwFlaw::AbsentAccepted && got.is_none() {
+            return Ok(Some(vec![0]));
+        }
+        Ok(got)
     }
     fn bounds(&self, pp: &Self::Public) -> Result<Bounds> {
         let mut b = self.inner.bounds(pp)?;

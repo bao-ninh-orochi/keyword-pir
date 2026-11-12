@@ -12,6 +12,8 @@ pub enum CuckooFlaw {
     BrokenProbePart,
     /// `geometry` reports a wrong size for part 0 (`partite` sizes).
     UnequalPartsLie,
+    /// `part_len` (the O(1) override) disagrees with `geometry` (`partite` sizes).
+    PartLenLies,
     /// `decode` returns the first slot without comparing the fingerprint (`pick_decode` K1).
     FpIgnoringPick,
     /// `candidate_slots` understates the number of candidates (`pick_decode` rate).
@@ -238,6 +240,16 @@ impl Adapter for ToyCuckoo {
 
     fn codec(&self, pp: &CuckooPublic) -> PayloadCodec {
         pp.codec
+    }
+
+    fn part_len(&self, pp: &CuckooPublic, part: u32) -> u64 {
+        let len = self
+            .geometry(pp)
+            .part_lens
+            .get(part as usize)
+            .copied()
+            .unwrap_or(0);
+        len + u64::from(self.has(CuckooFlaw::PartLenLies) && part == 0)
     }
 
     fn geometry(&self, pp: &CuckooPublic) -> Geometry {

@@ -74,10 +74,21 @@ pub(crate) fn read_store(
     codec: &PayloadCodec,
     panic_on_dup: bool,
 ) -> Result<Store> {
+    read_store_lenient(kv, codec, panic_on_dup, false)
+}
+
+/// [`read_store`] with the deliberate bug of `lenient_len`: a value of another length is cut or padded to the
+/// codec's instead of rejected.
+pub(crate) fn read_store_lenient(
+    kv: &dyn KvSource,
+    codec: &PayloadCodec,
+    panic_on_dup: bool,
+    lenient_len: bool,
+) -> Result<Store> {
     if kv.is_empty() {
         return Err(Error::invalid("empty store"));
     }
-    if u32::try_from(kv.value_len()).ok() != Some(codec.value_bytes()) {
+    if !lenient_len && u32::try_from(kv.value_len()).ok() != Some(codec.value_bytes()) {
         return Err(Error::ShapeMismatch {
             what: "value length",
             expected: u64::from(codec.value_bytes()),
@@ -91,6 +102,7 @@ pub(crate) fn read_store(
         kv.key_into(i, &mut k)?;
         let mut v = vec![0u8; kv.value_len()];
         kv.value_into(i, &mut v)?;
+        v.resize(codec.value_bytes() as usize, 0);
         if !seen.insert(k.clone()) {
             if panic_on_dup {
                 panic!("toy adapter flaw: duplicate key");
