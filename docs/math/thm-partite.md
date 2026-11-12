@@ -1,7 +1,7 @@
 ---
 paper_label: thm:partite
 paper_number: Theorem 2
-status: exact
+status: exact + statistical
 ---
 
 # Theorem 2: the partite reduction Sigma_part
@@ -47,4 +47,5 @@ case CF1, and `Interleave::new(bff)` is the fix.
 
 ## Known gaps
 
-The hybrid argument itself is the paper's proof; the tests check the counts and the arithmetic of the statement.
+The hybrid argument itself is the paper's proof; the tests check the counts and the arithmetic of the statement,
+and one rate test (Clopper-Pearson) the failure bound, which is why the status is `exact + statistical`.

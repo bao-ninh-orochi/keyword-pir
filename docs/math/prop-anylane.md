@@ -1,17 +1,21 @@
 ---
 paper_label: prop:anylane
-paper_number: Proposition 4
+paper_number: Proposition 5
 status: statistical
 ---
 
-# Proposition 4: any-lane Ribbon placement
+# Proposition 5: any-lane Ribbon placement
+
+The code still labels this claim `Prop. 4` (`Basis::Proven("Prop. 4")`, a label the emitted bounds carry); the paper
+numbered it 4 before `prop:rect` was added, and the label `prop:anylane` is stable (D71).
 
 ## Statement
 
 With the any-lane placement (`eta >= 1`, `l0 >= 0`) over Ribbon lanes of `rho >= beta` rows:
 
 1. `Encode` never fails: a key is offered to the `eta` newest lanes and, if none accepts, to a fresh lane, which
-   accepts because `c_0 = 1`.
+   accepts because `c_0 = 1`. The number `L` of lanes it opens depends only on the keys in input order, `rho`, `l0`,
+   `eta` and the hash.
 2. Placement sees band vectors only, so which lane holds a key is independent of its fingerprint.
 3. With `f`-bit fingerprints and `L` lanes opened, `delta_R <= (L - 1) 2^-f` (the lane holding `k` is found; a
    wrong earlier lane shows `fp(k)` with probability `2^-f`) and `xi_R <= L 2^-f`.

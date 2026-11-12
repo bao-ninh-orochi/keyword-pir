@@ -1,47 +1,75 @@
 # Benchmark machine
 
-Three blocks: the two **paper VMs** (the machine every contract-conforming
-`answer`, `setup` and baseline number is measured on) and the **development
-machine** (used for tests, pipeline rehearsals and day-to-day iteration; its
-timings are never paper numbers). Each block is the output of
-`scripts/machine-info.sh --markdown`, pasted verbatim. Every CSV row also names
-its own `machine` and `target_features` column, so a number is never separated
-from the hardware that produced it: this page is a convenience summary, not the
-provenance record. See `docs/paper-numbers.md` section 1 for what
-"contract-conforming" checks and `REPRODUCIBILITY.md` for how a block is
-produced.
+Two blocks: the **paper machine** (the two AWS instances every contract-conforming `answer` and `setup` number of
+the paper was measured on) and the **development machine** (used for tests, pipeline rehearsals and day-to-day
+iteration; its timings are never paper numbers). The paper-machine blocks are the `machine.md` files the run
+captured (`scripts/machine-info.sh --markdown`), pasted verbatim from `results/aws-20261011`; the development block
+is the same command on that machine. Every CSV row also names its own `machine` and `target_features` column, so a
+number is never separated from the hardware that produced it: this page is a convenience summary, not the provenance
+record. See `docs/paper-numbers.md` section 1 for what "contract-conforming" checks and `REPRODUCIBILITY.md` for
+how a block is produced.
 
-Each block records: OS and kernel; CPU model; cores; memory; L1d, L2 and L3
-cache sizes; the DMI vendor and product name (on Google Compute Engine, `Google
-Google Compute Engine`); the transparent-huge-pages mode; `rustc -V`, `cargo -V`,
-the effective `RUSTFLAGS` (expected: none) and `target_features`; the capture
-date and the repository's git commit.
+Each block records: OS and kernel; CPU model; cores; memory; L1d, L2 and L3 cache sizes; the DMI vendor and product
+name (on EC2, `Amazon EC2 r7a.xlarge`); the transparent-huge-pages mode; `rustc -V`, `cargo -V`, the effective
+`RUSTFLAGS` (expected: none) and `target_features`; the capture date and the repository's git commit.
 
 ## The paper machine
 
-Project `risepir-poc`, zone `us-central1-c`, **two** `n2d-standard-8` VMs
-(`kwpir-a` runs Table II, the expansion study and Appendix B; `kwpir-b` runs
-Table III, the setup times and the authors' code), AMD EPYC 7B12, 8 vCPU, 31 GiB,
-Ubuntu 24.04, 200 GB pd-ssd, deleted after use. Both run from the same git tag
-(`paper-run-1`) with Rust 1.85.0 and empty `RUSTFLAGS`. The project VM
-`risepir-c3d` is not part of this work and is never touched.
+Two AWS EC2 `r7a.xlarge` instances (AMD EPYC 9R14, 4 vCPU, 31 GiB usable, `us-east-1`), Ubuntu 24.04.5 LTS, both
+run from the signed tag `aws-run-1` (commit `d431734d555b`) with Rust 1.85.0 and empty `RUSTFLAGS`. Instance A ran
+the `answer` set and then the `setup-256` set; instance B ran the `setup-1024` set. All times of `Answer` therefore
+come from one session on instance A, and the setup times at 256 B from a later session of the same instance, as the
+paper says. Two instances of one type are two samples of a shared host, so the same binary can differ between them
+by a few percent on the cache-resident shapes and by more on the memory-bound ones; a comparison never mixes rows of
+two sessions.
 
-**Why the sessions differ.** Two VMs of one type are two samples of a shared
-host: the same binary differs between them by a few percent on the square shape
-(cache-resident) and by up to 20 percent on the tall one (memory-bound), as the
-paper says. `lanepir-*` runs on both VMs (Table II on `kwpir-a`, Table III on
-`kwpir-b`), so its two times differ by that much. A native row and the
-authors'-code row it is compared with always run in one session (`kwpir-b`), so
-the drift table has no such allowance.
+### Instance A (`answer`, `setup-256`)
 
-### `kwpir-a` (Table II)
+The block captured at the start of the `answer` set; the block of `setup-256` differs only in the capture time
+(2026-10-11T09:34:42Z).
 
-Not yet captured. Run `scripts/cloud/provision.sh --verify` on the VM, which
-prints `scripts/machine-info.sh --markdown`, and paste it here.
+- **OS and kernel**: Ubuntu 24.04.5 LTS 7.0.0-1014-aws
+- **CPU model**: AMD EPYC 9R14
+- **Cores (physical / logical)**: 4 physical / 4 logical
+- **Memory**: 31 GiB
+- **L1d cache**: 128 KiB (4 instances)
+- **L2 cache**: 4 MiB (4 instances)
+- **L3 cache**: 16 MiB (1 instance)
+- **DMI product name / instance type**: Amazon EC2 r7a.xlarge
+- **Transparent huge pages**: madvise
+- **rustc**: rustc 1.85.0 (4d91de4e4 2025-02-17)
+- **cargo**: cargo 1.85.0 (d73d2caf9 2024-12-31)
+- **RUSTFLAGS**: none
+- **target_features**: sse2
+- **Captured (UTC)**: 2026-10-11T08:31:55Z
+- **git commit**: d431734d555b
 
-### `kwpir-b` (Table III, setup, baselines)
+Every CSV row names its own `machine` and `target_features` column.
 
-Not yet captured. Same command.
+### Instance B (`setup-1024`)
+
+- **OS and kernel**: Ubuntu 24.04.5 LTS 7.0.0-1014-aws
+- **CPU model**: AMD EPYC 9R14
+- **Cores (physical / logical)**: 4 physical / 4 logical
+- **Memory**: 31 GiB
+- **L1d cache**: 128 KiB (4 instances)
+- **L2 cache**: 4 MiB (4 instances)
+- **L3 cache**: 16 MiB (1 instance)
+- **DMI product name / instance type**: Amazon EC2 r7a.xlarge
+- **Transparent huge pages**: madvise
+- **rustc**: rustc 1.85.0 (4d91de4e4 2025-02-17)
+- **cargo**: cargo 1.85.0 (d73d2caf9 2024-12-31)
+- **RUSTFLAGS**: none
+- **target_features**: sse2
+- **Captured (UTC)**: 2026-10-11T08:32:01Z
+- **git commit**: d431734d555b
+
+Every CSV row names its own `machine` and `target_features` column.
+
+### The earlier GCP plan
+
+The plan before the AWS run used two GCP `n2d-standard-8` VMs (AMD EPYC 7B12). It was dropped for the paper run
+(D115) and no block of it was ever captured; `scripts/cloud/provision.sh` still accepts that CPU without a warning.
 
 ## Development machine
 
@@ -65,4 +93,4 @@ On this machine the kernel's per-width dispatch (`R` of `block_pass::<R>`)
 differs from x86_64, and its 128 KiB L1d changes which shapes stay cache
 resident; the M1 numbers are therefore not comparable with the EPYC ones. They
 are used for the same-session parity A/B against LanePIR at `13b6a5a`
-(`REPRODUCIBILITY.md`, section 7) and for pipeline rehearsals only.
+(`REPRODUCIBILITY.md`, section 7), an optional author step, and for pipeline rehearsals only.

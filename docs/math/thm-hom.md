@@ -55,4 +55,4 @@ A3 (`query`, per key) are in `alignment_rules.rs`; the single golden `Misaligned
 ## Known gaps
 
 The shared-secret variant (`SharedHom`, D17) is deferred. LWE-specific `delta_hom` (the Frodo-fit proposition) is
-tested in the LWE crate once it lands; here `delta_hom` comes from the mock's failure models.
+tested in the LWE crate (`prop_frodo_hom.rs`); here `delta_hom` comes from the mock's failure models.
