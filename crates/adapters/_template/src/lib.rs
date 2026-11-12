@@ -35,7 +35,7 @@ use keyword_pir_core::{
 use keyword_pir_hash::{FingerprintBits, fingerprint_with, hash_below_nonzero};
 use std::num::NonZeroU64;
 
-/// Most encode attempts before [`Error::Build`].
+/// Total encode attempts, one per derived seed, before [`Error::Build`]. Fixed: this adapter has no builder knob.
 pub const MAX_ATTEMPTS: u32 = 8;
 /// Largest accepted bin capacity.
 pub const MAX_CAPACITY: u32 = 4096;

@@ -108,6 +108,9 @@ impl LaneRecords for Recs {
     }
 }
 
+/// Placement attempts by default: the first under the build seed's derived attempt-0 seed, then eight reseeds.
+pub const DEFAULT_MAX_ATTEMPTS: u32 = 9;
+
 /// The compiler `LanePlacement`.
 #[derive(Clone, Debug)]
 pub struct LanePlacement<S> {
@@ -115,7 +118,7 @@ pub struct LanePlacement<S> {
     policy: PlacementPolicy,
     rho: RhoPolicy,
     f: FingerprintBits,
-    max_reseeds: u32,
+    max_attempts: u32,
     keep_lane_map: bool,
 }
 
@@ -172,20 +175,11 @@ impl<S: LaneStructure> LanePlacement<S> {
             }
             _ => {}
         }
+        rho.validate()?;
         match rho {
             RhoPolicy::Explicit(r) if r == 0 || r < structure.min_rows() => {
                 return Err(Error::invalid(
                     "an explicit rho must be at least the structure's minimum number of rows",
-                ));
-            }
-            RhoPolicy::FitSquare { fill } if !(fill > 0.0 && fill <= 1.0) => {
-                return Err(Error::invalid("fit_square needs a fill in (0, 1]"));
-            }
-            RhoPolicy::TargetLoadNoBump { load, step, .. }
-                if !(load > 0.0 && load <= 1.0 && step > 0.0 && step.is_finite()) =>
-            {
-                return Err(Error::invalid(
-                    "target_load needs a load in (0, 1] and a positive finite step",
                 ));
             }
             RhoPolicy::FitSquare { .. }
@@ -210,7 +204,7 @@ impl<S: LaneStructure> LanePlacement<S> {
             policy,
             rho,
             f,
-            max_reseeds: 8,
+            max_attempts: DEFAULT_MAX_ATTEMPTS,
             keep_lane_map: false,
         })
     }
@@ -242,11 +236,18 @@ impl<S: LaneStructure> LanePlacement<S> {
         Ok(self)
     }
 
-    /// Reseeds after a failed placement (default 8).
-    #[must_use]
-    pub fn with_max_reseeds(mut self, n: u32) -> Self {
-        self.max_reseeds = n;
-        self
+    /// Total placement attempts before the build fails with [`Error::Build`], each under a fresh derived seed
+    /// (default [`DEFAULT_MAX_ATTEMPTS`]). This replaces the earlier `with_max_reseeds(n)`, which counted the
+    /// attempts after the first: `with_max_attempts(n + 1)`.
+    ///
+    /// # Errors
+    /// [`Error::InvalidParams`] if `attempts` is zero: at least one attempt is needed for any build to succeed.
+    pub fn with_max_attempts(mut self, attempts: u32) -> Result<Self> {
+        if attempts == 0 {
+            return Err(Error::invalid("max_attempts must be at least 1"));
+        }
+        self.max_attempts = attempts;
+        Ok(self)
     }
 
     /// Keep the key-to-lane map `mu(k)` in `Private` (4 bytes per key; for the tracer).
@@ -444,7 +445,7 @@ impl<S: LaneStructure> LinearAdapter for LanePlacement<S> {
             what: self.fail_what(),
             attempts: 0,
         };
-        for reseed in 0..=self.max_reseeds {
+        for reseed in 0..self.max_attempts {
             let seed = ctx.seed().derive_indexed("lane/attempt", u64::from(reseed));
             let fp_seed = seed.derive("lane/fp");
             let pp_s = self.structure.derive_public(&seed);
@@ -642,7 +643,7 @@ impl<S: LaneStructure> LinearAdapter for LanePlacement<S> {
         match last {
             Error::Build { what, .. } => Err(Error::Build {
                 what,
-                attempts: self.max_reseeds.saturating_add(1),
+                attempts: self.max_attempts,
             }),
             e => Err(e),
         }

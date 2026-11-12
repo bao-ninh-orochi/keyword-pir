@@ -33,7 +33,8 @@ pub const ATTEMPT_LABEL: &str = "bff/attempt";
 /// `derive` label of the fingerprint seed, derived from the winning attempt seed.
 pub const FINGERPRINT_LABEL: &str = "bff/fingerprint";
 
-/// Reseeding attempts before the build fails (LanePIR's default).
+/// Total build attempts, one per derived seed, before the build fails (LanePIR's default); `Bff::with_max_attempts`
+/// changes it.
 pub const DEFAULT_MAX_ATTEMPTS: u32 = 100;
 
 /// `pp_R` of the filter: the codec, the arity, the geometry as two integers (so the client never
@@ -107,11 +108,17 @@ impl Bff {
         })
     }
 
-    /// Reseeding attempts before the build fails (default 100).
-    #[must_use]
-    pub fn with_max_attempts(mut self, attempts: u32) -> Self {
+    /// Total attempts, each under a fresh derived seed, before the build fails with a build error (default
+    /// [`DEFAULT_MAX_ATTEMPTS`]).
+    ///
+    /// # Errors
+    /// [`Error::InvalidParams`] if `attempts` is zero: at least one attempt is needed for any build to succeed.
+    pub fn with_max_attempts(mut self, attempts: u32) -> Result<Self> {
+        if attempts == 0 {
+            return Err(Error::invalid("max_attempts must be at least 1"));
+        }
         self.max_attempts = attempts;
-        self
+        Ok(self)
     }
 
     /// The arity `d`.

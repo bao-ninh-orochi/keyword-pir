@@ -69,7 +69,7 @@ mod validate;
 
 use hasher::DigestBuild;
 
-/// Reseeding attempts before a build fails (digest collisions have probability about `m^2 / 2^65` per attempt).
+/// Total build attempts, one per derived seed, before [`Error::Build`]; fixed, not configurable (digest collisions have probability about `m^2 / 2^65` per attempt).
 pub const MAX_ATTEMPTS: u32 = 16;
 /// Modelled size of a PHast function, bits per key (measured 2.117 at `m = 10^6`, design `05` section 6).
 pub const PHAST_BITS_PER_KEY: f64 = 2.12;

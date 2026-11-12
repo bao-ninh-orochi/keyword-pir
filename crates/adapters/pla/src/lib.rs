@@ -29,7 +29,7 @@ mod map;
 
 use map::{KeyIndexMap, Segment};
 
-/// Reseeding attempts before `Error::Build`.
+/// Total build attempts, one per derived seed, before `Error::Build`; fixed, not configurable.
 pub const MAX_ATTEMPTS: u32 = 16;
 
 /// Largest supported `eps` (the window has `2 eps + 3` probes).

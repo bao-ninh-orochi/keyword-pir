@@ -35,7 +35,8 @@ pub use sizing::{MAX_KICKS, MAX_SEGMENT, SegmentRule};
 use hash::KeyHasher;
 use table::Table;
 
-/// Reseeding attempts before `Error::Build` (design 05 section 3.4).
+/// Total build attempts, one per derived seed, before `Error::Build` (design 05 section 3.4); fixed, not
+/// configurable.
 pub const MAX_ATTEMPTS: u32 = 16;
 
 /// Doublings of the segment that the opt-in `grow_on_fail` ([`Scf::with_grow`]) may add

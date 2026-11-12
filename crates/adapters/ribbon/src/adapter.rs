@@ -47,8 +47,11 @@ pub const DEFAULT_LOAD: f64 = 1.0 / 1.037;
 /// Smallest `beta` with a default load (D80 (3)).
 pub const MIN_DEFAULT_BETA: u32 = 64;
 
+/// Growth step of the sizing fit's row count per retry.
 const DEFAULT_STEP: f64 = 0.0025;
+/// Growth rounds of the sizing fit within one attempt (not the build's attempts).
 const DEFAULT_MAX_RETRIES: u32 = 8;
+/// Total build attempts, one per derived seed; `Ribbon::with_max_attempts` changes it.
 const DEFAULT_MAX_ATTEMPTS: u32 = 8;
 
 /// `pp_R` of the plain Ribbon: the codec, `beta`, `rho` and the two seeds. 88 bytes.
@@ -133,11 +136,16 @@ impl<W: BandWord> Ribbon<W> {
         })
     }
 
-    /// Reseeding attempts before the build fails (default 8).
-    #[must_use]
-    pub fn with_max_attempts(mut self, attempts: u32) -> Self {
+    /// Total attempts, each under a fresh derived seed, before the build fails with a build error (default 8).
+    ///
+    /// # Errors
+    /// [`Error::InvalidParams`] if `attempts` is zero: at least one attempt is needed for any build to succeed.
+    pub fn with_max_attempts(mut self, attempts: u32) -> Result<Self> {
+        if attempts == 0 {
+            return Err(Error::invalid("max_attempts must be at least 1"));
+        }
         self.max_attempts = attempts;
-        self
+        Ok(self)
     }
 
     /// The target load of the sizing fit.

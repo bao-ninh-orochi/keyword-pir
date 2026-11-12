@@ -337,7 +337,8 @@ fn hash_lane_failure_is_a_build_error_after_the_retries() {
     // Two lanes of 8 rows cannot hold 200 keys.
     let a = LanePlacement::hash_lane(ToyRibbonLane::new(), 2, RhoPolicy::Explicit(8))
         .unwrap()
-        .with_max_reseeds(2);
+        .with_max_attempts(3)
+        .unwrap();
     let codec = PayloadCodec::new(64, 16, PlainSpace::pow2(8).unwrap()).unwrap();
     let e = a
         .encode(
