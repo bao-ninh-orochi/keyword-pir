@@ -1,6 +1,6 @@
 # LanePIR on the tall shape: any-lane Ribbon, eta=4, L0=4, rho by target_load(0.99,0.0025,8); L=4 lanes.
 # Paper: Table II (tab:steps) row 'LanePIR-F, Sigma_lane' at 256 B and 1 kB; the numbers are in results/aws-20261011.
-# IDs: T2-F-LANE-*, T3-LANE-F-*, setup F-{256,1K}-*. Table II VM A runs @256 only (09 sec 11).
+# IDs: T2-F-LANE-*, T3-LANE-F-*, setup F-{256,1K}-*. Both sizes run in the AWS run (D115).
 # kappa = 10 (D118): the largest kappa with delta_PIR <= 2^-41 under the Bernstein form on centered cells, -60.6 at 256 B and -58.6 at 1 kB (kappa = 11 fails). delta_target = -40 (D119): the bench refuses any row above the paper's 2^-40.
 schema = "keyword-pir/recipe/v1"
 [recipe]
@@ -31,7 +31,7 @@ present = 16
 absent = 16
 delta_target = -40
 # Pins written at paper scale by `keyword-pir-bench pins` for the AWS run (D74, D115); re-pin only deliberately.
-# Candidate pin keys: rho, lanes, n_cells, expansion.
+# Pin keys the bench writes (zoo::PIN_KEYS): n_cells, rho, lanes, map_bytes, expansion.
 [expect."256"]
 expansion = 1.010104
 lanes = 4

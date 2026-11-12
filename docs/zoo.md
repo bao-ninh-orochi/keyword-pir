@@ -33,6 +33,6 @@ The named recipes of `recipes/` with the adapter expression of their default var
 | id | driver | adapter | paper |
 |---|---|---|---|
 | `appb-servable` | `appb` | `bff{arity=3,f=64}` | App. B (layouts); ID APPB-COUNT |
-| `costs-table1` | `plan` | - | Table I (factors); IDs BFF-E-RANGE, E-KPI |
+| `costs-table1` | `plan` | - | none: informational sweep that no code consumes (the final Table I lists constructions, not per-adapter e) |
 | `expansion-figure` | `expand` | `ribbon{beta=128,f=64}` | Fig. expansion (Evaluation); IDs EXP-*, ONE-RIBBON, ANY-RANGE, HASH-RANGE, HASH-128 |
 | `setup-times` | `setup` | - | Table V (tab:eval-setup), LanePIR phase breakdown; Evaluation, setup |

@@ -1,5 +1,5 @@
 # INSECURE MockPir smoke recipe (feature `mock` of zoo and bench only). Rows carry insecure = true and never reach a paper table.
-# Adapter ids toy-bff / toy-ribbon-lane are PROPOSED names for the testkit toys (ToyBff, ToyRibbonLane); 09 only says tiny-* at m = 8192, 32 B.
+# The adapter ids toy-bff / toy-ribbon-lane name the testkit toys (ToyBff, ToyRibbonLane); 09 only says tiny-* at m = 8192, 32 B. Pins do not apply (m != 10^6): the [expect] table below stays empty.
 schema = "keyword-pir/recipe/v1"
 [recipe]
 id = "tiny-generic"
@@ -27,6 +27,4 @@ name = "reference"
 present = 16
 absent = 16
 delta_target = "none"
-# Pins stay EMPTY until the author's first run (`keyword-pir-bench pins --write`, D74).
-# Candidate pin keys: (none).
 [expect."32"]

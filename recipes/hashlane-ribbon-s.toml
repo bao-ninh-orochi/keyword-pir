@@ -29,6 +29,6 @@ name = "reference"
 present = 16
 absent = 16
 delta_target = "none"
-# Pins stay EMPTY until the author's first run (`keyword-pir-bench pins --write`, D74).
-# Candidate pin keys: rho, lanes, expansion.
+# Not a row of the AWS run (D115): the [expect] tables stay empty until a paper-scale run writes them (`keyword-pir-bench pins --write`, D74).
+# Pin keys the bench writes (zoo::PIN_KEYS): n_cells, rho, lanes, map_bytes, expansion.
 [expect."256"]
