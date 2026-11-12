@@ -91,7 +91,6 @@ missing_docs           = "warn"
 [workspace.lints.clippy]
 todo         = "warn"
 dbg_macro    = "warn"
-print_stdout = "allow"   # bench binaries print CSV rows
 
 [profile.release]
 lto           = "fat"

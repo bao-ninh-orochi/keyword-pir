@@ -42,7 +42,6 @@
 //! # Ok(())
 //! # }
 //! ```
-#![warn(missing_docs)]
 
 /// The user-facing API: `use keyword_pir::prelude::*;`.
 pub mod prelude {
