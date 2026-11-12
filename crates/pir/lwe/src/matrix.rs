@@ -9,7 +9,8 @@
 // `centered_database_stores_negatives_for_frodo` is added; the `Database` doc says both flavors center.
 // Review round 2026-11-12: `lift` checks every cell against `p` in release builds too (the OR of
 // all cells, one pass; `CellOutOfRange`); `compute_hint*` take a `&Limits` and check `n·ω` before
-// allocating; `Database`, `PublicMatrix` and `Hint` have a short hand-written `Debug`.
+// allocating; `Database`, `PublicMatrix` and `Hint` have a short hand-written `Debug`. `Database::zp_cell`
+// and `into_zp` are `#[cfg(test)]` like `from_zp`; `expand_public_matrix_parallel_with_threads` is `pub(crate)`.
 
 // PORTED-FROM: IKPIR crates/ikpir-common/src/backend/frodo/backend.rs @ fcfb2b5 (Apache-2.0)
 // Changed: only `compute_hint`/`compute_hint_parallel` are ported (the FrodoPIR and SimplePIR
@@ -21,12 +22,11 @@
 // sample_public_matrix(+_parallel_with_threads)`, itself ported into `sampler.rs`.
 
 //! `PublicMatrix` (`Aᵀ`), `Database` (the lifted `D`), `Hint` (`H = A·D`),
-//! and hint computation (`04-geometry.tex` Lemma 1; `03-prelim.tex`
-//! "LWE-Based Index PIR").
+//! and hint computation (`prop:lin` and Fig. `fig:lwe` of the CSF paper).
 //!
 //! # Purpose
 //!
-//! The three matrices Lemma 1's construction is built from:
+//! The three matrices the `prop:lin` construction is built from:
 //! `PublicMatrix` (`Aᵀ`, expanded deterministically from a seed),
 //! `Database` (the lifted `D`, canonical or centered per `Centering`),
 //! and `Hint` (`H = A·D`, computed once at Setup and shipped to every
@@ -44,15 +44,16 @@
 //!   same `(r, k, j)` accumulation order within each band: `u32` wrapping
 //!   addition is associative and commutative, so the two are
 //!   bit-identical regardless of how the `k`-dimension is partitioned
-//!   (pinned in `tests/parallel_equivalence.rs`).
+//!   (pinned in `engine_tests/parallel_equivalence.rs`).
 //! - **No reshape.** Unlike IKPIR's `SimplePirBackend`, this crate never
 //!   reshapes `(n_rows, row_width)` into a near-square matrix — `ρ` and
-//!   `ω` are exactly the shape the caller (`lanepir-keyword`, or a test)
+//!   `ω` are exactly the shape the caller (`lwe.rs`, or a test)
 //!   chose, so `compute_hint`'s FrodoPIR- and SimplePIR-shaped IKPIR
 //!   originals collapse into the one function here.
-//! - **`Database` takes ownership with no copy.** `Database::from_zp`
-//!   validates every cell, then lifts in place (`Centered` only): the
-//!   caller's `Vec<u32>` becomes the database's backing storage directly.
+//! - **`Database` is built by one fused pass.** `Database::lift` reads the
+//!   `u16` cells of a `CellMatrix`, validates each (`c < p`) and writes the lifted
+//!   `u32` cell (centered or canonical) into a fresh buffer. `Database::from_zp`
+//!   is the test-only constructor that takes a `Vec<u32>` and lifts it in place.
 //! - **`PublicMatrix` is deliberately not `Clone`.** Every "extra" copy
 //!   of `A` must be an explicit `expand_public_matrix` call, so
 //!   accidental duplication of a multi-gigabyte buffer is impossible
@@ -62,8 +63,8 @@
 //!
 //! `sampler.rs` (the ChaCha20 expansion `expand_public_matrix*` wraps),
 //! `parallel.rs` (the fan-out `compute_hint_parallel*` uses), `params.rs`
-//! (`Shape`, `LweParams`, `Limits`, `Centering`), `pir.rs` (`setup`/
-//! `setup_parallel` call both `expand_public_matrix*` and
+//! (`Shape`, `LweParams`, `Limits`, `Centering`), `engine.rs` (`setup`/
+//! `setup_parallel_with_threads` call both `expand_public_matrix*` and
 //! `compute_hint*`; `answer`/`prepare`/`recover*` read `Database`/`Hint`
 //! through the Answer kernel).
 
@@ -162,8 +163,7 @@ pub fn expand_public_matrix(
 /// Bit-identical parallel twin of [`expand_public_matrix`] with an explicit
 /// worker count, so a test can force the fan-out regardless of the machine's
 /// core count.
-#[doc(hidden)]
-pub fn expand_public_matrix_parallel_with_threads(
+pub(crate) fn expand_public_matrix_parallel_with_threads(
     seed: &Seed,
     rows: u32,
     lwe_dim: u32,
@@ -177,8 +177,8 @@ pub fn expand_public_matrix_parallel_with_threads(
 
 /// The LA-PIR database `D ∈ Z_p^{ρ×ω}`, row-major, stored as `u32`
 /// "lifted" cells: canonical `[0, p)` or centered `[−p/2, p/2)` per
-/// [`Centering`] (both flavors default to centered, D116; Appendix C kept
-/// FrodoPIR's canonical).
+/// [`Centering`] (both flavors default to centered, D116; the LanePIR repository
+/// stored FrodoPIR's canonical).
 pub struct Database {
     shape: Shape,
     lwe: LweParams,
@@ -330,6 +330,7 @@ impl Database {
     /// # Errors
     ///
     /// [`LweError::IndexOutOfRange`] if `row ≥ ρ` or `col ≥ ω`.
+    #[cfg(test)]
     pub fn zp_cell(&self, row: u32, col: u32) -> Result<u32, LweError> {
         if row >= self.shape.rows() {
             return Err(LweError::IndexOutOfRange {
@@ -355,6 +356,7 @@ impl Database {
 
     /// Undo the lift: every cell, back to its canonical `[0, p)`
     /// representative. Test/diagnostic use.
+    #[cfg(test)]
     pub fn into_zp(self) -> Vec<u32> {
         let bits = self.lwe.plaintext_bits();
         let centering = self.lwe.centering();
@@ -371,8 +373,7 @@ impl Database {
 ///
 /// `sᵀH = (sᵀA)D` lets the client cancel `sᵀAD` out of its answer without
 /// ever computing `D` itself; held by both server and (a copy at) every
-/// client. Row-major (not column-major, unlike the sibling
-/// `rewind-replay-incremental-pir` repository) because `sᵀH` and the
+/// client. Row-major because `sᵀH` and the
 /// full-`ω` recover are each exactly one Answer-kernel call this way.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Hint {
@@ -464,7 +465,7 @@ fn check_hint_shapes(
     Ok((shape.rows(), a.lwe_dim(), shape.cols()))
 }
 
-/// Compute the reference (single-threaded) hint `H = Aᵀ · D mod 2³²`.
+/// Compute the reference (single-threaded) hint `H = A·D mod 2³²`.
 ///
 /// # Purpose
 ///
@@ -525,8 +526,8 @@ pub fn compute_hint(a: &PublicMatrix, db: &Database, limits: &Limits) -> Result<
 /// associative and commutative, so *which* rows land in which band never
 /// matters — only that each band's own accumulation order over `r`
 /// matches the reference, which it does by construction). Falls back to
-/// [`compute_hint`] on a single core or below the macro-op threshold
-/// `parallel::PAR_MIN_HINT_MACS`.
+/// [`compute_hint`] when `threads <= 1` or below the multiply-accumulate
+/// threshold `parallel::PAR_MIN_HINT_MACS`.
 ///
 /// # Errors
 ///
@@ -575,7 +576,7 @@ mod tests {
     //! `compute_hint_matches_oracle` checks the hint matvec at several
     //! tile boundaries, `centered_database_stores_negatives_for_simple`
     //! and `centered_database_stores_negatives_for_frodo` pin that both
-    //! flavors center (D116; Appendix C's split kept FrodoPIR canonical);
+    //! flavors center (D116; the LanePIR repository kept FrodoPIR canonical);
     //! the rest cover `PublicMatrix`/`Database`/`Hint`'s own validated
     //! constructors.
 

@@ -5,9 +5,13 @@
 //! so this test is the oracle for the kernel, the ChaCha20 expansion, the samplers and the lift,
 //! not a goal of bit-compatibility with LanePIR (U6).
 //!
-//! Every digest is SHA-256 over the buffer as little-endian `u32` words. The expected values were
-//! produced by LanePIR @ 13b6a5a and independently recomputed in Python (RFC 8439 ChaCha20 plus
-//! numpy), so they do not depend on any Rust crate version.
+//! Every digest is SHA-256 over the buffer as little-endian `u32` words. The lifted `D`, the public
+//! matrix `A` and the hint `H` were produced by LanePIR @ 13b6a5a and independently recomputed in
+//! Python (RFC 8439 ChaCha20 plus numpy; `tests/kat/golden_verify.py`, which also recomputes the
+//! centered FrodoPIR set), so those digests do not depend on any Rust crate version. The query,
+//! answer and sampler known-answer values come from LanePIR's Rust code (the same lineage as the code
+//! under test), and the centered-FrodoPIR answer digest was taken from this crate when it was pinned:
+//! they pin behaviour, they are not independent recomputations.
 //!
 //! The lifted `D`, the hint and the answer depend on the cell representation, so every check passes
 //! the one the values were made with (`LANEPIR_FRODO`, `LANEPIR_SIMPLE`): LanePIR stored FrodoPIR
@@ -214,7 +218,9 @@ fn query_kat_frodo() {
 
 /// FrodoPIR's default representation (centered, D116) on the `query_kat` instance: the query is the
 /// golden one (it does not involve the database), while the lifted `D`, the hint and the answer
-/// differ from the canonical golden values, and `recover` still returns row 5.
+/// differ from the canonical golden values, and `recover` still returns row 5. The centered `D`
+/// equals the SimplePIR primary `D` (same lift) and the centered `A` and `H` are pinned to the values
+/// `tests/kat/golden_verify.py` recomputes (F-LWEB-03).
 #[test]
 fn default_frodo_centering_keeps_the_query_and_the_row() {
     assert_eq!(Frodo::DEFAULT_CENTERING, Centering::Centered);
@@ -222,20 +228,20 @@ fn default_frodo_centering_keeps_the_query_and_the_row() {
     let limits = Limits::DEFAULT;
     let db = Database::lift(matrix_for(256, 8, 8), lwe, &limits).unwrap();
     let setup = engine::setup::<Frodo>(db, raw_seed(), &limits).unwrap();
-    assert_ne!(
+    assert_eq!(
         digest(setup.db.lifted_cells()),
-        "a0cb744d89070fd52184825b53e935c0894d27a8ef2aa69efe47d7ca84d130ff",
-        "centered D differs from the canonical golden D"
+        "c204616225f860c68094684c81c47ee504b23f0c428f6ee19157e073aa3ed9a8",
+        "centered D (equal to the SimplePIR primary D, which is centered too)"
     );
     assert_eq!(
         digest(setup.matrix.as_slice()),
         "503b4e42802d703bf8cf9d3173c9b3426ac8712229f66199c23863d250a9cbf9",
         "A does not depend on the representation"
     );
-    assert_ne!(
+    assert_eq!(
         digest(setup.hint.as_slice()),
-        "c0f9bf93536f62f30c39ef7703dfa8a6cf3b3ba6323b788a693948f8250f5d3d",
-        "the hint follows the representation"
+        "a527c1bf383e9fc70d79620ea814a773d3fb0067bda2cb1de41e7c7a4d052843",
+        "centered H (the hint follows the representation)"
     );
     let mut rng = ChaCha20Rng::from_seed([0x01; 32]);
     let (qu, st) =
@@ -246,9 +252,10 @@ fn default_frodo_centering_keeps_the_query_and_the_row() {
         "the query is the canonical golden query"
     );
     let ans = engine::answer(&setup.db, &qu).unwrap();
-    assert_ne!(
+    assert_eq!(
         digest(ans.as_slice()),
-        "4135eef6cbe39efacb8a747c2cfb1f694505d606de2265e67483adf8e938a80f"
+        "cdec081a1c0f17bd1fef9e141efebba6240ee6ac7cdf5d8a6e888b06b0883e0e",
+        "centered answer (differs from the canonical golden answer 4135eef6...)"
     );
     let rec = engine::recover(&setup.params, &setup.hint, &st, &ans).unwrap();
     let p = 1u32 << KAPPA;

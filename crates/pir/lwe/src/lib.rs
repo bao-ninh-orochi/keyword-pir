@@ -6,21 +6,17 @@
 #[cfg(not(target_pointer_width = "64"))]
 compile_error!("keyword-pir-lwe needs a 64-bit target (usize is used for 2^31-word buffers)");
 
-// The ported modules keep their full, tested API (accessors, test-oracle entry points, error
-// variants of the original crate); items only the tests call are not dead code.
+// `arith.rs` is verbatim (`ported.lock`) and so cannot carry an item-level allow: `to_canonical` is
+// called only by test-only code (`Database::zp_cell`, `into_zp`).
 #[cfg_attr(not(test), allow(dead_code))]
 mod arith;
 mod bounds;
-#[allow(dead_code)]
 mod engine;
-#[cfg_attr(not(test), allow(dead_code))]
 mod error;
 mod kernel;
 mod lwe;
-#[cfg_attr(not(test), allow(dead_code))]
 mod matrix;
 mod parallel;
-#[cfg_attr(not(test), allow(dead_code))]
 mod params;
 mod sampler;
 mod scheme;

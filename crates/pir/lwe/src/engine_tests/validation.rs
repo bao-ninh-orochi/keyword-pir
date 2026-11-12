@@ -2,7 +2,7 @@
 // Changed: moved from an integration test into the crate (`src/engine_tests/`); imports retargeted
 // (`Limits` is core's, `rand_core::SeedableRng`). Test bodies are unchanged.
 
-//! Claim: every untrusted-input boundary `lanepir-lwe` is responsible for
+//! Claim: every untrusted-input boundary `keyword-pir-lwe` is responsible for
 //! is enforced, and every rejection happens before any large allocation
 //! or mutation — never a panic on caller-supplied input.
 //!
