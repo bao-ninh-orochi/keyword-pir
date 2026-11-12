@@ -530,17 +530,11 @@ impl IndexPir for DynPir {
     /// The wrapped PIR's metadata, with `ADDITIVE` and `LINEAR_ANSWER` set exactly as declared on the builder.
     fn info(&self) -> PirInfo {
         let mut info = self.core.info();
-        let mut caps = Caps::NONE;
-        for c in [
-            Caps::SAME_SLOT_MERGE,
-            Caps::HINTLESS,
-            Caps::STATEFUL_CLIENT,
-            Caps::MULTI_SERVER,
-        ] {
-            if info.caps.contains(c) {
-                caps |= c;
-            }
-        }
+        // Every flag of the wrapped PIR survives, those added to `Caps` later included; only the two this
+        // wrapper declares itself are replaced.
+        let mut caps = info
+            .caps
+            .difference(Caps::ADDITIVE.union(Caps::LINEAR_ANSWER));
         if self.has_additive() {
             caps |= Caps::ADDITIVE;
         }

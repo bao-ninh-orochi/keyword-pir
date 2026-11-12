@@ -100,7 +100,13 @@ impl IndexPir for ToyPir {
         PirInfo {
             id: "plain",
             citation: "none",
-            caps: Caps::ADDITIVE | Caps::LINEAR_ANSWER | Caps::SAME_SLOT_MERGE,
+            // Every flag, so that a test can see which ones the erased wrapper keeps.
+            caps: Caps::ADDITIVE
+                | Caps::LINEAR_ANSWER
+                | Caps::SAME_SLOT_MERGE
+                | Caps::HINTLESS
+                | Caps::STATEFUL_CLIENT
+                | Caps::MULTI_SERVER,
             servers: 1,
             profile: Profile::Reference,
             security: None,
