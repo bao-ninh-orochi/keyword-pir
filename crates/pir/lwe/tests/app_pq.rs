@@ -143,6 +143,80 @@ fn lwe_dimension_out_of_range_is_a_configuration_error() {
     }
 }
 
+/// The paper's `app:pq` identity for `p` that does not divide `q = 2^32` (the reason Prop. `prop:lin`
+/// needs `p | q`). With `Delta = floor(q / p)`, `r = q mod p` and `x . DB = z + p o` over the integers,
+/// `z` in the centered range `[-p/2, p/2)` and `DB` centered,
+///
+/// ```text
+/// Delta (x . DB) = Delta z - r o   (mod q),
+/// ```
+///
+/// because `Delta p = q - r`. The extra term `r o` is zero when `r = 0` (`p = 2^kappa`), for a unit
+/// vector `x` (then `o = 0`), small for a sparse 0/1 vector and growing with `x`. Pure arithmetic over
+/// `Z_{2^32}`; it does not call the crate.
+#[test]
+fn p_not_dividing_q_adds_the_r_times_o_term() {
+    const Q: i128 = 1 << 32;
+    // The extra error term `r o` of one random `x` of the given weight (entries in [0, p)), checking
+    // the identity on every column. Returns the largest `|o|` seen and the number of columns where
+    // dropping the `r o` term would break the identity.
+    fn trial(p: i128, rho: usize, omega: usize, weight: usize, state: &mut u64) -> (i128, usize) {
+        let mut next = || {
+            *state ^= *state << 13;
+            *state ^= *state >> 7;
+            *state ^= *state << 17;
+            *state
+        };
+        let delta = Q / p; // floor
+        let r = Q % p;
+        // DB entries centered in [-p/2, p/2).
+        let db: Vec<i128> = (0..rho * omega)
+            .map(|_| i128::from(next() % p as u64) - (p / 2))
+            .collect();
+        let mut x = vec![0i128; rho];
+        for k in 0..weight {
+            x[(next() as usize) % rho] += if weight == 1 { 1 } else { 1 + (k as i128 % 2) };
+        }
+        let (mut max_o, mut dropped) = (0i128, 0usize);
+        for j in 0..omega {
+            let s: i128 = (0..rho).map(|i| x[i] * db[i * omega + j]).sum();
+            let z = (s + p / 2).rem_euclid(p) - p / 2; // centered residue, in [-p/2, p/2)
+            let o = (s - z) / p;
+            assert_eq!((s - z) % p, 0);
+            // The identity: Delta s - (Delta z - r o) is 0 mod q.
+            assert_eq!((delta * s - (delta * z - r * o)).rem_euclid(Q), 0, "p {p}");
+            // Without the r o term the identity fails exactly when r o is not 0 mod q.
+            if (delta * s - delta * z).rem_euclid(Q) != 0 {
+                dropped += 1;
+            }
+            max_o = max_o.max(o.abs());
+        }
+        (max_o, dropped)
+    }
+
+    for p in [3i128, 255, 1000] {
+        assert_ne!(Q % p, 0, "p = {p} does not divide q");
+        let mut state = 0x9E37_79B9_7F4A_7C15u64 ^ p as u64;
+        // A unit vector: o = 0, the extra term is zero, the identity is exact without it.
+        let (max_o_unit, dropped_unit) = trial(p, 40, 64, 1, &mut state);
+        assert_eq!((max_o_unit, dropped_unit), (0, 0), "unit x, p {p}");
+        // A sparse 0/1-like vector has a small o; a dense x a larger one, and then the identity
+        // genuinely needs the r o term.
+        let (max_o_sparse, _) = trial(p, 40, 64, 4, &mut state);
+        let (max_o_dense, dropped_dense) = trial(p, 400, 64, 400, &mut state);
+        assert!(max_o_sparse <= 4, "sparse x, p {p}: |o| = {max_o_sparse}");
+        assert!(max_o_dense > max_o_sparse, "o grows with x, p {p}");
+        assert!(
+            dropped_dense > 0,
+            "dropping r o breaks the identity at dense x, p {p}"
+        );
+    }
+    // For p = 2^kappa the term vanishes identically: r = 0.
+    for kappa in 1..=16 {
+        assert_eq!(Q % (1i128 << kappa), 0);
+    }
+}
+
 /// `kappa -> geometry` for 256 B records at f = 64: w = ceil((64 + 2048) / kappa).
 fn geometry(rows: u32, lanes: u32) -> impl Fn(PlainSpace) -> Option<MatrixShape> {
     move |sp| {
