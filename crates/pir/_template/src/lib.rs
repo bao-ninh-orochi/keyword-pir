@@ -56,11 +56,8 @@ impl TemplatePir {
             return Err(Error::invalid("empty database shape"));
         }
         // Sizes that came from a server-supplied `Public` are bounded before anything allocates (ONR-005).
-        // `Limits` counts `u32` words and the cells are `u16` elements: two elements per word.
-        Limits::DEFAULT.check(
-            "template pir cells",
-            cells.saturating_mul(u64::from(width)).div_ceil(2),
-        )?;
+        // `Limits` counts `u32` words and the cells are `u16` elements: `check_u16` converts, two per word.
+        Limits::DEFAULT.check_u16("template pir cells", cells.saturating_mul(u64::from(width)))?;
         let rows = u32::try_from(cells).map_err(|_| Error::TooLarge {
             what: "template pir rows",
             words: cells,

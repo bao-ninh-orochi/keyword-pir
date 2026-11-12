@@ -21,20 +21,12 @@ use crate::error::BffError;
 use crate::geometry::BffGeometry;
 use crate::positions::{BffPositions, positions};
 
-/// Sorts key indices by byte content and looks for adjacent equal keys.
+/// Rejects the first repeated key, with both positions (the shared core check).
 pub(crate) fn check_duplicates(keys: &[Vec<u8>]) -> Result<(), BffError> {
-    let mut order: Vec<usize> = (0..keys.len()).collect();
-    order.sort_by(|&a, &b| keys[a].cmp(&keys[b]));
-    for pair in order.windows(2) {
-        let (a, b) = (pair[0], pair[1]);
-        if keys[a] == keys[b] {
-            return Err(BffError::DuplicateKey {
-                first: a.min(b),
-                second: a.max(b),
-            });
-        }
+    match keyword_pir_core::first_duplicate(keys) {
+        Some((first, second)) => Err(BffError::DuplicateKey { first, second }),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 /// One construction attempt: computes every key's positions under `attempt_seed`, peels, and on

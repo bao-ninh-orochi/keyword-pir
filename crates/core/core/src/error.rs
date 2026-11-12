@@ -266,6 +266,20 @@ mod tests {
         assert_eq!(source.to_string(), inner);
     }
 
+    /// #124: walking the `source()` chain of an error (as an anyhow- or eyre-style reporter does) yields the inner
+    /// text once, not once in `Display` and again as the next link.
+    #[test]
+    fn an_error_chain_has_no_repeated_text() {
+        let e = Error::plugin("lwe", fmt::Error);
+        let chain: Vec<String> =
+            std::iter::successors(Some(&e as &dyn StdError), |e| (*e).source())
+                .map(ToString::to_string)
+                .collect();
+        let inner = fmt::Error.to_string();
+        assert_eq!(chain.len(), 1, "{chain:?}");
+        assert_eq!(chain.iter().filter(|t| t.contains(&inner)).count(), 1);
+    }
+
     /// One distinct, non-empty `Display` per variant, and units that match the payload.
     #[test]
     fn every_variant_has_its_own_display() {

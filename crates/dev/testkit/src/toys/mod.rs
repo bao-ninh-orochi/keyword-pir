@@ -13,8 +13,8 @@
 //! | [`FakeUnit`] | pass-through that lies about `UnitWindowed` |
 use keyword_pir_core::lane::LaneRecords;
 use keyword_pir_core::*;
-use keyword_pir_hash::{fingerprint, hash_below, hash_u64};
-use std::collections::HashSet;
+use keyword_pir_hash::{FingerprintBits, fingerprint_with, hash_below_nonzero, hash_u64};
+use std::num::NonZeroU64;
 
 mod bff;
 mod cuckoo;
@@ -49,15 +49,15 @@ pub(crate) fn h64(domain: &str, seed: &[u8; 32], index: u64, key: &[u8]) -> u64 
 
 /// Uniform on `0..n`; `0` when `n == 0`.
 pub(crate) fn below(domain: &str, seed: &[u8; 32], index: u64, key: &[u8], n: u64) -> u64 {
-    hash_below(domain, seed, index, key, n).unwrap_or(0)
+    NonZeroU64::new(n).map_or(0, |n| hash_below_nonzero(domain, seed, index, key, n))
 }
 
-pub(crate) fn fp_of(seed: &[u8; 32], key: &[u8], f: u32) -> u64 {
-    fingerprint(seed, key, f.clamp(1, 64)).unwrap_or(0)
+pub(crate) fn fp_of(seed: &[u8; 32], key: &[u8], f: FingerprintBits) -> u64 {
+    fingerprint_with(seed, key, f)
 }
 
 /// A fingerprint that is never zero, so an empty cell never matches (law K1).
-pub(crate) fn fp_nonzero(seed: &[u8; 32], key: &[u8], f: u32) -> u64 {
+pub(crate) fn fp_nonzero(seed: &[u8; 32], key: &[u8], f: FingerprintBits) -> u64 {
     fp_of(seed, key, f).max(1)
 }
 
@@ -95,7 +95,7 @@ pub(crate) fn read_store_lenient(
             got: u64::try_from(kv.value_len()).unwrap_or(u64::MAX),
         });
     }
-    let mut seen = HashSet::with_capacity(kv.len());
+    let mut seen = keyword_pir_core::KeySet::with_capacity(kv.len());
     let (mut keys, mut values) = (Vec::with_capacity(kv.len()), Vec::with_capacity(kv.len()));
     for i in 0..kv.len() {
         let mut k = Vec::new();
@@ -103,11 +103,11 @@ pub(crate) fn read_store_lenient(
         let mut v = vec![0u8; kv.value_len()];
         kv.value_into(i, &mut v)?;
         v.resize(codec.value_bytes() as usize, 0);
-        if !seen.insert(k.clone()) {
+        if let Err(e) = seen.insert(&k) {
             if panic_on_dup {
                 panic!("toy adapter flaw: duplicate key");
             }
-            return Err(Error::invalid("duplicate key"));
+            return Err(e);
         }
         keys.push(k);
         values.push(v);

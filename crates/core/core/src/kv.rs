@@ -4,6 +4,8 @@
 //! `KvSource`: the key-value input of keyword PIR (D7, D56).
 use crate::error::{Error, Result};
 use std::collections::HashMap;
+use std::collections::hash_map::RandomState;
+use std::hash::BuildHasher;
 
 /// Distinct keys; every value is `value_len()` bytes. Fallible and `Sync`.
 pub trait KvSource: Sync {
@@ -62,8 +64,8 @@ impl VecKv {
                     got: u64::try_from(v.len()).unwrap_or(u64::MAX),
                 });
             }
-            if index.insert(k.clone(), i).is_some() {
-                return Err(Error::invalid("duplicate key"));
+            if let Some(first) = index.insert(k.clone(), i) {
+                return Err(duplicate_key(first, i));
             }
             keys.push(k);
             values.extend_from_slice(&v);
@@ -124,6 +126,176 @@ impl KvSource for VecKv {
     }
 }
 
+/// The error for a repeated key (rule A7): `InvalidParams`, naming the positions of both copies.
+///
+/// Every duplicate-key check of the framework ([`KeySet`], [`first_duplicate`], [`check_distinct`], [`VecKv::new`])
+/// reports through this one constructor.
+#[must_use]
+pub fn duplicate_key(first: usize, second: usize) -> Error {
+    Error::invalid(format!("duplicate key at positions {first} and {second}"))
+}
+
+/// An open-addressing table of key positions, at most half full. It stores positions only; the caller supplies
+/// the bytes of an earlier key (`key_at`), so the same table serves borrowed keys and the flat buffer of a
+/// [`KeySet`].
+struct Positions {
+    slots: Vec<usize>,
+    mask: usize,
+    hasher: RandomState,
+}
+
+const EMPTY: usize = usize::MAX;
+
+impl Positions {
+    /// A table that holds `n` keys without growing.
+    fn for_keys(n: usize) -> Self {
+        let size = n
+            .saturating_mul(2)
+            .max(2)
+            .checked_next_power_of_two()
+            .unwrap_or(1 << (usize::BITS - 1));
+        Positions {
+            slots: vec![EMPTY; size],
+            mask: size - 1,
+            hasher: RandomState::new(),
+        }
+    }
+
+    /// Record `key` as position `index`; `Some(first)` if an equal key sits at `first` already (then nothing is
+    /// recorded). The caller keeps the number of recorded keys at most half the table size.
+    fn insert<'k>(
+        &mut self,
+        key: &[u8],
+        index: usize,
+        key_at: impl Fn(usize) -> &'k [u8],
+    ) -> Option<usize> {
+        let mut at = usize::try_from(self.hasher.hash_one(key)).unwrap_or(0) & self.mask;
+        loop {
+            let slot = self.slots.get_mut(at)?;
+            if *slot == EMPTY {
+                *slot = index;
+                return None;
+            }
+            if key_at(*slot) == key {
+                return Some(*slot);
+            }
+            at = (at + 1) & self.mask;
+        }
+    }
+}
+
+/// The first repeated key of `keys` in index order, as `(first, second)` with `first < second`: `second` is the
+/// earliest index whose key equals an earlier one. `None` if all keys are distinct.
+///
+/// The keys are borrowed, never copied: the work is one hash per key and a table of `2m` indices.
+#[must_use]
+pub fn first_duplicate<K: AsRef<[u8]>>(keys: &[K]) -> Option<(usize, usize)> {
+    let mut table = Positions::for_keys(keys.len());
+    for (i, key) in keys.iter().enumerate() {
+        let key = key.as_ref();
+        let seen = table.insert(key, i, |j| keys.get(j).map_or(&[][..], AsRef::as_ref));
+        if let Some(first) = seen {
+            return Some((first, i));
+        }
+    }
+    None
+}
+
+/// A set of keys for the distinctness rule A7, fed in index order `0, 1, ..` while a store is read.
+///
+/// The key bytes go into one flat buffer, so inserting costs no allocation per key; the footprint is the key bytes
+/// plus about four `u32` words per key (the end offset and the table slots), within the eight words per key that the
+/// adapters count against [`crate::Limits`] before building one. Use [`first_duplicate`] when the keys are already
+/// held as slices.
+pub struct KeySet {
+    data: Vec<u8>,
+    ends: Vec<usize>,
+    table: Positions,
+}
+
+impl KeySet {
+    /// An empty set sized for `keys` keys (more are accepted; the table then grows).
+    #[must_use]
+    pub fn with_capacity(keys: usize) -> Self {
+        KeySet {
+            data: Vec::new(),
+            ends: Vec::with_capacity(keys),
+            table: Positions::for_keys(keys),
+        }
+    }
+
+    /// Number of keys inserted so far.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.ends.len()
+    }
+
+    /// True if no key was inserted.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.ends.is_empty()
+    }
+
+    /// Insert `key`, the next in index order (its position is [`KeySet::len`]). A key equal to an earlier one is an
+    /// `InvalidParams` error naming both positions ([`duplicate_key`]) and is not stored.
+    pub fn insert(&mut self, key: &[u8]) -> Result<()> {
+        let index = self.ends.len();
+        if index.saturating_add(1).saturating_mul(2) > self.table.slots.len() {
+            self.grow();
+        }
+        let (data, ends) = (&self.data, &self.ends);
+        if let Some(first) = self
+            .table
+            .insert(key, index, |j| Self::key_in(data, ends, j))
+        {
+            return Err(duplicate_key(first, index));
+        }
+        self.data.extend_from_slice(key);
+        self.ends.push(self.data.len());
+        Ok(())
+    }
+
+    fn key_in<'a>(data: &'a [u8], ends: &[usize], j: usize) -> &'a [u8] {
+        let start = j
+            .checked_sub(1)
+            .and_then(|p| ends.get(p))
+            .copied()
+            .unwrap_or(0);
+        ends.get(j)
+            .and_then(|&end| data.get(start..end))
+            .unwrap_or(&[])
+    }
+
+    /// Double the table and re-enter every stored key (only when more keys arrive than the capacity hint said).
+    fn grow(&mut self) {
+        let mut table = Positions::for_keys(self.table.slots.len());
+        for j in 0..self.ends.len() {
+            let key = Self::key_in(&self.data, &self.ends, j);
+            table.insert(key, j, |p| Self::key_in(&self.data, &self.ends, p));
+        }
+        self.table = table;
+    }
+}
+
+impl std::fmt::Debug for KeySet {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("KeySet").field("keys", &self.len()).finish()
+    }
+}
+
+/// Reject a store with a repeated key (rule A7): reads every key once, in index order, through
+/// [`KvSource::key_into`] and returns [`duplicate_key`] for the first repeat. For a store whose keys the caller
+/// reads anyway, feed a [`KeySet`] from that loop instead of paying a second pass.
+pub fn check_distinct(kv: &dyn KvSource) -> Result<()> {
+    let mut set = KeySet::with_capacity(kv.len());
+    let mut key = Vec::new();
+    for i in 0..kv.len() {
+        kv.key_into(i, &mut key)?;
+        set.insert(&key)?;
+    }
+    Ok(())
+}
+
 fn oob(index: usize, len: usize) -> Error {
     Error::IndexOutOfRange {
         what: "kv index",
@@ -154,6 +326,66 @@ mod tests {
         assert!(VecKv::new(1, vec![(b"a".to_vec(), vec![1]), (b"a".to_vec(), vec![2])]).is_err());
         let by_ref: &dyn KvSource = &&kv;
         assert_eq!(by_ref.len(), 2);
+    }
+
+    fn keys(ks: &[&[u8]]) -> Vec<Vec<u8>> {
+        ks.iter().map(|k| k.to_vec()).collect()
+    }
+
+    #[test]
+    fn first_duplicate_reports_the_earliest_repeat_in_index_order() {
+        assert_eq!(first_duplicate::<Vec<u8>>(&[]), None);
+        assert_eq!(first_duplicate(&keys(&[b"a", b"b", b""])), None);
+        assert_eq!(
+            first_duplicate(&keys(&[b"a", b"b", b"c", b"b"])),
+            Some((1, 3))
+        );
+        assert_eq!(first_duplicate(&keys(&[b"x", b"x", b"x"])), Some((0, 1)));
+        assert_eq!(first_duplicate(&keys(&[b"", b"a", b""])), Some((0, 2)));
+        // a key that is a prefix of another is a different key
+        assert_eq!(first_duplicate(&keys(&[b"ab", b"a", b"abc"])), None);
+    }
+
+    #[test]
+    fn key_set_matches_first_duplicate_and_grows_past_its_capacity_hint() {
+        let mut set = KeySet::with_capacity(1);
+        for i in 0u32..500 {
+            set.insert(&i.to_le_bytes()).unwrap();
+        }
+        assert_eq!(set.len(), 500);
+        let err = set.insert(&7u32.to_le_bytes()).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::InvalidParams);
+        assert_eq!(err.to_string(), duplicate_key(7, 500).to_string());
+        // the rejected key was not stored, and the set still works
+        assert_eq!(set.len(), 500);
+        set.insert(&500u32.to_le_bytes()).unwrap();
+        assert!(set.insert(&b""[..]).is_ok() && set.insert(&b""[..]).is_err());
+    }
+
+    #[test]
+    fn check_distinct_reads_through_the_source() {
+        let ok = VecKv::new(1, vec![(b"a".to_vec(), vec![1]), (b"b".to_vec(), vec![2])]).unwrap();
+        assert!(check_distinct(&ok).is_ok());
+        struct Twice;
+        impl KvSource for Twice {
+            fn len(&self) -> usize {
+                3
+            }
+            fn value_len(&self) -> usize {
+                0
+            }
+            fn key_into(&self, index: usize, out: &mut Vec<u8>) -> Result<()> {
+                out.clear();
+                out.push(u8::from(index == 1 || index == 2));
+                Ok(())
+            }
+            fn value_into(&self, _: usize, _: &mut [u8]) -> Result<()> {
+                Ok(())
+            }
+        }
+        let err = check_distinct(&Twice).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::InvalidParams);
+        assert!(err.to_string().contains("positions 1 and 2"), "{err}");
     }
 
     #[test]

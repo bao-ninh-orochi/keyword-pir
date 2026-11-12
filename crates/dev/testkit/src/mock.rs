@@ -311,7 +311,7 @@ impl MockPir {
             .checked_mul(u64::from(pp.lanes))
             .and_then(|c| c.checked_mul(u64::from(pp.width)))
             .unwrap_or(u64::MAX);
-        Limits::DEFAULT.check("mock pp matrix", words)?;
+        Limits::DEFAULT.check_u16("mock pp matrix", words)?;
         Ok(MatrixShape {
             rows: pp.rows,
             lanes: pp.lanes,
@@ -1012,7 +1012,7 @@ impl LinearAnswerPir for MockPir {
         }
         let hint_words = u64::from(self.lwe_n()).saturating_mul(db.omega());
         ctx.limits().check("mock hint", hint_words)?;
-        ctx.limits().check(
+        ctx.limits().check_u16(
             "mock matrix",
             u64::from(db.rows()).saturating_mul(db.omega()),
         )?;

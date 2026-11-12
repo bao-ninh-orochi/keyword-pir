@@ -134,7 +134,8 @@ fn cases() -> Vec<(&'static str, u64, u32)> {
     for seed in [1, 4] {
         let a = LanePlacement::hash_lane(wide(), 4, target(0.95, 0.01, 2))
             .unwrap()
-            .with_max_reseeds(40);
+            .with_max_attempts(41)
+            .unwrap();
         let (d, n) = digest(&a, &kv_big, &c64, seed);
         assert!(n > 1, "the reseed path is taken");
         out.push(("hashlane4 target_load reseed", d, n));
@@ -143,7 +144,8 @@ fn cases() -> Vec<(&'static str, u64, u32)> {
     // reseeds (found by search).
     let a = LanePlacement::hash_lane(wide(), 4, RhoPolicy::Explicit(240))
         .unwrap()
-        .with_max_reseeds(40);
+        .with_max_attempts(41)
+        .unwrap();
     let (d, n) = digest(&a, &kv_big, &c64, 6);
     assert!(n > 1, "the placement-failure reseed path is taken");
     out.push(("hashlane4 explicit reseed", d, n));

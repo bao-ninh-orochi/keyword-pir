@@ -65,7 +65,7 @@ impl UnitPickPublic {
         let s = *Seed::from_bytes(self.seed)
             .derive("toy-unitpick/fp")
             .as_bytes();
-        fp_nonzero(&s, key, self.codec.fingerprint_bits())
+        fp_nonzero(&s, key, self.codec.fp_bits())
     }
 
     /// First cell of the window of `key`.
@@ -114,7 +114,7 @@ impl Adapter for ToyUnitPick {
         if m < u64::from(self.window_len()) {
             return Err(Error::invalid("ToyUnitPick needs at least 2 eps + 3 keys"));
         }
-        ctx.limits().check(
+        ctx.limits().check_u16(
             "toy unitpick cells",
             m.saturating_mul(u64::from(codec.width())),
         )?;

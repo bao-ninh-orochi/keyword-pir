@@ -257,14 +257,15 @@ fn encode_rejects_bad_inputs() {
             .kind(),
         ErrorKind::InvalidParams
     );
-    // No attempts allowed: a typed Build error, never a wrong decode.
-    let none = Ribbon::<u128>::new(F).unwrap().with_max_attempts(0);
+    // No attempts allowed is a configuration error at construction, not a build failure.
     assert_eq!(
-        none.encode(&kv(10), &c, &mut new_ctx())
+        Ribbon::<u128>::new(F)
+            .unwrap()
+            .with_max_attempts(0)
             .err()
             .unwrap()
             .kind(),
-        ErrorKind::Build
+        ErrorKind::InvalidParams
     );
     // The solve is refused before allocating when it would exceed the limits.
     let mut tight = new_ctx().with_limits(Limits {
@@ -505,7 +506,8 @@ fn ribbon_reseed_is_reached() {
 
     let one = Ribbon::<u32>::with_load(32, 1.0)
         .unwrap()
-        .with_max_attempts(1);
+        .with_max_attempts(1)
+        .unwrap();
     let e = one
         .encode(&store, &c, &mut ctx())
         .err()

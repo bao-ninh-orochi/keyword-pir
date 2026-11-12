@@ -54,9 +54,9 @@ use keyword_pir_core::{
     Adapter, AdapterBounds, AdapterPlan, Basis, BuildCtx, CellArray, EncodeReport, Encoded, Error,
     Geometry, KvSource, Log2Prob, Mergeable, Partite, PayloadCodec, PickDecode, PlanBasis, Probe,
     RelaxedDb, Result, Seed, StoreShape, SumDecode, UnitWindowed, Window, Windowed, Wire,
-    sum_decode,
+    check_distinct, sum_decode,
 };
-use keyword_pir_hash::{fingerprint, hash_u64};
+use keyword_pir_hash::{FingerprintBits, fingerprint_with, hash_u64};
 use ph::fmph::{GOBuildConf, GOConf, GOFunction, TwoToPowerBitsStatic};
 use ph::phast::compressed_array::Compact;
 use ph::phast::{Function, Params, SeedOnly, bits_per_seed_to_100_bucket_size};
@@ -69,7 +69,7 @@ mod validate;
 
 use hasher::DigestBuild;
 
-/// Reseeding attempts before a build fails (digest collisions have probability about `m^2 / 2^65` per attempt).
+/// Total build attempts, one per derived seed, before [`Error::Build`]; fixed, not configurable (digest collisions have probability about `m^2 / 2^65` per attempt).
 pub const MAX_ATTEMPTS: u32 = 16;
 /// Modelled size of a PHast function, bits per key (measured 2.117 at `m = 10^6`, design `05` section 6).
 pub const PHAST_BITS_PER_KEY: f64 = 2.12;
@@ -311,15 +311,14 @@ impl Wire for MphfPublic {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Mphf {
     algo: MphfAlgo,
-    f: u32,
+    f: FingerprintBits,
 }
 
 impl Mphf {
     /// `1 <= f <= 64`; otherwise [`Error::InvalidParams`].
     pub fn new(algo: MphfAlgo, f: u32) -> Result<Self> {
-        if !(1..=64).contains(&f) {
-            return Err(Error::invalid("mphf fingerprint bits must be in 1..=64"));
-        }
+        let f = FingerprintBits::new(f)
+            .map_err(|_| Error::invalid("mphf fingerprint bits must be in 1..=64"))?;
         Ok(Mphf { algo, f })
     }
 
@@ -385,7 +384,7 @@ impl Adapter for Mphf {
     type Private = ();
 
     fn name(&self) -> String {
-        format!("mphf{{algo={},f={}}}", self.algo.label(), self.f)
+        format!("mphf{{algo={},f={}}}", self.algo.label(), self.f.get())
     }
 
     fn probes(&self) -> usize {
@@ -393,7 +392,7 @@ impl Adapter for Mphf {
     }
 
     fn fingerprint_bits(&self) -> u32 {
-        self.f
+        self.f.get()
     }
 
     fn cell_width(&self, codec: &PayloadCodec) -> u32 {
@@ -406,7 +405,7 @@ impl Adapter for Mphf {
         codec: &PayloadCodec,
         ctx: &mut BuildCtx,
     ) -> Result<Encoded<Self>> {
-        if codec.fingerprint_bits() != self.f {
+        if codec.fingerprint_bits() != self.f.get() {
             return Err(Error::invalid(
                 "codec fingerprint bits differ from the adapter's",
             ));
@@ -432,25 +431,18 @@ impl Adapter for Mphf {
                 words: u64::MAX,
                 max: ctx.limits().max_buffer_words,
             })?;
-        ctx.limits().check("mphf cells", total)?;
-        // The duplicate set is counted before it is allocated: about eight `u32` words per key (D106).
+        // `u32` words, checked before anything is allocated (D106): the `m * w` `u16` cells, two per word, and
+        // the duplicate-key set, about eight words per key. The set is freed before the cells are filled, and
+        // the per-attempt digests and positions take about six words per key; counting the set on top of the cells
+        // bounds every phase.
+        let words = u128::from(total).div_ceil(2) + 8 * u128::from(m64);
         ctx.limits().check(
-            "mphf duplicate-key set",
-            u64::try_from(8 * u128::from(m64)).unwrap_or(u64::MAX),
+            "mphf cells and duplicate-key set",
+            u64::try_from(words).unwrap_or(u64::MAX),
         )?;
 
         // Exact duplicate keys are an error, not a reseed.
-        ctx.phase("place", || -> Result<()> {
-            let mut seen = std::collections::HashSet::with_capacity(m);
-            let mut key = Vec::new();
-            for i in 0..m {
-                kv.key_into(i, &mut key)?;
-                if !seen.insert(key.clone()) {
-                    return Err(Error::invalid("duplicate key"));
-                }
-            }
-            Ok(())
-        })?;
+        ctx.phase("place", || check_distinct(kv))?;
 
         for attempt in 0..MAX_ATTEMPTS {
             let seed: Seed = ctx
@@ -503,8 +495,7 @@ impl Adapter for Mphf {
                 for (i, &p) in positions.iter().enumerate() {
                     kv.key_into(i, &mut key)?;
                     kv.value_into(i, &mut value)?;
-                    let fp = fingerprint(fp_seed.as_bytes(), &key, self.f)
-                        .map_err(|_| Error::invariant("fingerprint bits"))?;
+                    let fp = fingerprint_with(fp_seed.as_bytes(), &key, self.f);
                     let dst = data
                         .get_mut(p * w..(p + 1) * w)
                         .ok_or(Error::invariant("position out of range"))?;
@@ -581,7 +572,7 @@ impl Adapter for Mphf {
             parts: vec![shape.m],
             cell_width: codec.width(),
             expansion: 1.0,
-            bounds: mphf_bounds(self.f),
+            bounds: mphf_bounds(self.f.get()),
             seed_bytes: FIXED_BYTES as u64,
             map_bytes,
             aux_bytes: 0,
@@ -621,11 +612,12 @@ impl SumDecode for Mphf {
     }
 
     fn check(&self, pp: &MphfPublic, key: &[u8], merged: &[u16]) -> Option<Vec<u8>> {
-        if pp.codec.fingerprint_bits() != self.f || merged.len() != pp.codec.width() as usize {
+        if pp.codec.fingerprint_bits() != self.f.get() || merged.len() != pp.codec.width() as usize
+        {
             return None;
         }
         let fp_seed = Seed::from_bytes(pp.seed).derive(FINGERPRINT);
-        let fp = fingerprint(fp_seed.as_bytes(), key, self.f).ok()?;
+        let fp = fingerprint_with(fp_seed.as_bytes(), key, self.f);
         let hit = ct_eq_u64_mask(pp.codec.fingerprint(merged), fp);
         let mut out = vec![0u8; pp.codec.value_bytes() as usize];
         pp.codec.value_into(merged, &mut out);

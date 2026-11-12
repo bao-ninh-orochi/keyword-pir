@@ -61,7 +61,7 @@ pub use cost::{CostOrigin, CostReport, Drift, DriftClass, RelativeCost, Table2Ro
 pub use ctx::{BuildCtx, PhaseRecord, Stopwatch};
 pub use error::{Error, ErrorKind, MISALIGNED_TEXT, Result};
 pub use keyword::{KeywordPir, KeywordPlan, KeywordSetup, Note, NoteLevel};
-pub use kv::{KvSource, VecKv};
+pub use kv::{KeySet, KvSource, VecKv, check_distinct, duplicate_key, first_duplicate};
 pub use pir::{AdditivePir, Alignment, IndexPir, LinearAnswerPir, PirSetup};
 pub use plan::{
     AdapterBounds, AdapterPlan, AlignmentHint, Basis, BoundForm, Caps, ConstructionKind,

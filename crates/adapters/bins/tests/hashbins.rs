@@ -484,3 +484,35 @@ fn value_length_mismatch_is_a_shape_mismatch() {
         .unwrap();
     assert_eq!(err.kind(), ErrorKind::ShapeMismatch, "{err}");
 }
+
+/// #122: phase 2 counts the `u16` cells (two per word), `bins` and `fps` (four words per key) and the fill counters
+/// (one word per bin); phase 1 counts twelve words per key plus one per bin. A ceiling of exactly the larger builds,
+/// one word less is refused.
+#[test]
+fn the_ceiling_is_exact_in_words() {
+    let a = HashBins::new(4.0, 16).unwrap();
+    let c = codec(16, 4, 9);
+    let kv = store(100, 4);
+    let e = a
+        .encode(&kv, &c, &mut BuildCtx::new(Seed::from_u64(1)))
+        .unwrap();
+    let n_bins = e.public.n_bins();
+    let cells = n_bins * u64::from(e.public.b_max()) * u64::from(c.width());
+    let phase1 = 12 * 100 + n_bins;
+    let phase2 = cells.div_ceil(2) + 4 * 100 + n_bins;
+    let need = phase1.max(phase2);
+    let build = |max: u64| {
+        a.encode(
+            &kv,
+            &c,
+            &mut BuildCtx::new(Seed::from_u64(1)).with_limits(keyword_pir_core::Limits {
+                max_buffer_words: max,
+            }),
+        )
+    };
+    assert!(build(need).is_ok());
+    assert_eq!(
+        build(need - 1).err().map(|e| e.kind()),
+        Some(ErrorKind::TooLarge)
+    );
+}

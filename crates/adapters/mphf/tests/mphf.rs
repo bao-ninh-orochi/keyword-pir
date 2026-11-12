@@ -501,3 +501,26 @@ fn limits_are_checked_before_the_duplicate_set() {
         assert_eq!(err.kind(), ErrorKind::InvalidParams);
     }
 }
+
+/// #122: the ceiling counts the `m * w` `u16` cells (two per word) plus the duplicate set (eight words per key), in
+/// `u32` words. A ceiling of exactly that builds; one word less is refused before any phase runs.
+#[test]
+fn the_ceiling_is_exact_in_words() {
+    for algo in ALGOS {
+        let a = Mphf::new(algo, 8).unwrap();
+        let c = codec(8, 4, 9);
+        let kv = store(100, 4);
+        let need = (100 * u64::from(c.width())).div_ceil(2) + 8 * 100;
+        let build = |max: u64| {
+            let mut ctx = BuildCtx::new(Seed::from_u64(1)).with_limits(keyword_pir_core::Limits {
+                max_buffer_words: max,
+            });
+            let r = a.encode(&kv, &c, &mut ctx);
+            (r.map(|_| ()), ctx.phases().len())
+        };
+        assert!(build(need).0.is_ok(), "{algo:?}");
+        let (err, phases) = build(need - 1);
+        assert_eq!(err.err().map(|e| e.kind()), Some(ErrorKind::TooLarge));
+        assert_eq!(phases, 0, "refused before any phase");
+    }
+}

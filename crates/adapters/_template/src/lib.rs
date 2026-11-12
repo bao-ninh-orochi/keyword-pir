@@ -30,12 +30,12 @@ use keyword_pir_core::ct::ct_eq_u64_mask;
 use keyword_pir_core::{
     Adapter, AdapterBounds, AdapterPlan, Basis, BuildCtx, CellArray, EncodeReport, Encoded, Error,
     Geometry, KvSource, Log2Prob, PayloadCodec, PickDecode, PlanBasis, Probe, RelaxedDb, Result,
-    Seed, StoreShape, Wire,
+    Seed, StoreShape, Wire, check_distinct,
 };
-use keyword_pir_hash::{fingerprint, hash_below};
-use std::collections::HashSet;
+use keyword_pir_hash::{FingerprintBits, fingerprint_with, hash_below_nonzero};
+use std::num::NonZeroU64;
 
-/// Most encode attempts before [`Error::Build`].
+/// Total encode attempts, one per derived seed, before [`Error::Build`]. Fixed: this adapter has no builder knob.
 pub const MAX_ATTEMPTS: u32 = 8;
 /// Largest accepted bin capacity.
 pub const MAX_CAPACITY: u32 = 4096;
@@ -53,7 +53,7 @@ const ATTEMPT: &str = "template-adapter/attempt";
 #[derive(Clone, Debug, PartialEq)]
 pub struct TemplateAdapter {
     capacity: u32,
-    f: u32,
+    f: FingerprintBits,
 }
 
 impl TemplateAdapter {
@@ -64,11 +64,8 @@ impl TemplateAdapter {
                 "template adapter capacity must be in 1..=4096",
             ));
         }
-        if !(1..=64).contains(&f) {
-            return Err(Error::invalid(
-                "template adapter fingerprint bits must be in 1..=64",
-            ));
-        }
+        let f = FingerprintBits::new(f)
+            .map_err(|_| Error::invalid("template adapter fingerprint bits must be in 1..=64"))?;
         Ok(TemplateAdapter { capacity, f })
     }
 
@@ -161,7 +158,7 @@ impl Adapter for TemplateAdapter {
     type Private = ();
 
     fn name(&self) -> String {
-        format!("template{{capacity={},f={}}}", self.capacity, self.f)
+        format!("template{{capacity={},f={}}}", self.capacity, self.f.get())
     }
 
     fn probes(&self) -> usize {
@@ -169,7 +166,7 @@ impl Adapter for TemplateAdapter {
     }
 
     fn fingerprint_bits(&self) -> u32 {
-        self.f
+        self.f.get()
     }
 
     /// A cell is a whole bin: `capacity` payload slots.
@@ -183,7 +180,7 @@ impl Adapter for TemplateAdapter {
         codec: &PayloadCodec,
         ctx: &mut BuildCtx,
     ) -> Result<Encoded<Self>> {
-        if codec.fingerprint_bits() != self.f {
+        if codec.fingerprint_bits() != self.f.get() {
             return Err(Error::invalid(
                 "codec fingerprint bits differ from the adapter's",
             ));
@@ -199,29 +196,24 @@ impl Adapter for TemplateAdapter {
         let m = kv.len();
         let m64 = u64::try_from(m).unwrap_or(u64::MAX);
         let n_bins = self.n_bins(m64);
+        // `n_bins >= 1` by its definition; validated once here so the per-key hash has no error case.
+        let bin_range = NonZeroU64::new(n_bins).ok_or(Error::invariant("bin count"))?;
         let cell_w = self.cell_width(codec);
         let total = n_bins.saturating_mul(u64::from(cell_w));
-        // `Limits` counts `u32` words and the cells are `u16` elements: two elements per word. Check
-        // every allocation before making it, the duplicate set included (about eight words per key).
-        ctx.limits()
-            .check("template adapter cells", total.div_ceil(2))?;
+        // `Limits` counts `u32` words and the cells are `u16` elements: two elements per word. Sum every
+        // buffer that is live together, the duplicate set included (about eight words per key), and check the
+        // sum once, before allocating any of them.
+        let words = u128::from(total).div_ceil(2) + 8 * u128::from(m64);
         ctx.limits().check(
-            "template adapter duplicate-key set",
-            u64::try_from(8 * u128::from(m64)).unwrap_or(u64::MAX),
+            "template adapter cells and duplicate-key set",
+            u64::try_from(words).unwrap_or(u64::MAX),
         )?;
         let w = codec.width() as usize;
         let cell_len = to_usize(u64::from(cell_w), "bin width")?;
 
         // Keys must be distinct; a duplicate is invalid input, not a reason to retry. The pass runs outside any
         // phase, as in Scf and Pla, so that `place_s` of the setup report keeps meaning the placement itself.
-        let mut seen: HashSet<Vec<u8>> = HashSet::with_capacity(m);
-        let mut key = Vec::new();
-        for i in 0..m {
-            kv.key_into(i, &mut key)?;
-            if !seen.insert(key.clone()) {
-                return Err(Error::invalid("duplicate key"));
-            }
-        }
+        check_distinct(kv)?;
 
         for attempt in 0..MAX_ATTEMPTS {
             // Derive every seed before the phase closure.
@@ -235,8 +227,7 @@ impl Adapter for TemplateAdapter {
                 for i in 0..m {
                     kv.key_into(i, &mut key)?;
                     kv.value_into(i, &mut value)?;
-                    let bin = hash_below(POSITION, seed.as_bytes(), 0, &key, n_bins)
-                        .map_err(|_| Error::invariant("bin hash range"))?;
+                    let bin = hash_below_nonzero(POSITION, seed.as_bytes(), 0, &key, bin_range);
                     let b = to_usize(bin, "bin")?;
                     let slot = fill
                         .get_mut(b)
@@ -247,8 +238,7 @@ impl Adapter for TemplateAdapter {
                     }
                     let start = b * cell_len + (*slot as usize) * w;
                     *slot += 1;
-                    let fp = fingerprint(fp_seed.as_bytes(), &key, self.f)
-                        .map_err(|_| Error::invariant("fingerprint bits"))?;
+                    let fp = fingerprint_with(fp_seed.as_bytes(), &key, self.f);
                     let dst = data
                         .get_mut(start..start + w)
                         .ok_or(Error::invariant("slot out of range"))?;
@@ -296,13 +286,14 @@ impl Adapter for TemplateAdapter {
     fn locate(&self, pp: &TemplatePublic, key: &[u8], out: &mut Vec<Probe>) {
         out.clear();
         // A hand-built `pp` with `n_bins = 0` maps to cell 0, which the PIR rejects.
-        let pos = hash_below(POSITION, &pp.seed, 0, key, pp.n_bins).unwrap_or(0);
+        let pos = NonZeroU64::new(pp.n_bins)
+            .map_or(0, |n| hash_below_nonzero(POSITION, &pp.seed, 0, key, n));
         out.push(Probe { part: 0, pos });
     }
 
     fn decode(&self, pp: &TemplatePublic, key: &[u8], cells: &[&[u16]]) -> Option<Vec<u8>> {
         // R1: everything that changes decoding is in `pp` and re-checked here.
-        if pp.capacity != self.capacity || pp.codec.fingerprint_bits() != self.f {
+        if pp.capacity != self.capacity || pp.codec.fingerprint_bits() != self.f.get() {
             return None;
         }
         let [cell] = cells else {
@@ -313,7 +304,7 @@ impl Adapter for TemplateAdapter {
             return None;
         }
         let fp_seed = Seed::from_bytes(pp.seed).derive(FINGERPRINT);
-        let fp = fingerprint(fp_seed.as_bytes(), key, self.f).ok()?;
+        let fp = fingerprint_with(fp_seed.as_bytes(), key, self.f);
         let value_bytes = pp.codec.value_bytes() as usize;
         let mut found = 0u64;
         let mut out = vec![0u8; value_bytes];
@@ -347,7 +338,7 @@ impl Adapter for TemplateAdapter {
             } else {
                 slots / shape.m as f64
             },
-            bounds: bounds_for(self.capacity, self.f),
+            bounds: bounds_for(self.capacity, self.f.get()),
             seed_bytes: PUBLIC_BYTES,
             map_bytes: 0,
             aux_bytes: 0,

@@ -12,8 +12,7 @@ use keyword_pir_core::lane::{
     square_target_lanes, target_load_no_bump,
 };
 use keyword_pir_core::*;
-use keyword_pir_hash::fingerprint;
-use std::collections::HashSet;
+use keyword_pir_hash::{FingerprintBits, fingerprint_with};
 
 /// Which decoder the client runs; a wire tag checked in `decode` (pitfall P8).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -109,14 +108,17 @@ impl LaneRecords for Recs {
     }
 }
 
+/// Placement attempts by default: the first under the build seed's derived attempt-0 seed, then eight reseeds.
+pub const DEFAULT_MAX_ATTEMPTS: u32 = 9;
+
 /// The compiler `LanePlacement`.
 #[derive(Clone, Debug)]
 pub struct LanePlacement<S> {
     structure: S,
     policy: PlacementPolicy,
     rho: RhoPolicy,
-    f: u32,
-    max_reseeds: u32,
+    f: FingerprintBits,
+    max_attempts: u32,
     keep_lane_map: bool,
 }
 
@@ -162,9 +164,8 @@ impl<S: LaneStructure> LanePlacement<S> {
     /// Validate and build. `FitSquare` needs an open-ended policy (`AnyLane`, `FirstFit { cap: None }`);
     /// `TargetLoadNoBump` needs a lane target (`l0 >= 1`, `lanes`, `cap`, or `Single`).
     pub fn new(structure: S, policy: PlacementPolicy, rho: RhoPolicy, f: u32) -> Result<Self> {
-        if !(1..=64).contains(&f) {
-            return Err(Error::invalid("fingerprint bits must be in 1..=64"));
-        }
+        let f = FingerprintBits::new(f)
+            .map_err(|_| Error::invalid("fingerprint bits must be in 1..=64"))?;
         match policy {
             PlacementPolicy::AnyLane { eta: 0, .. } => {
                 return Err(Error::invalid("AnyLane needs eta >= 1"));
@@ -174,20 +175,11 @@ impl<S: LaneStructure> LanePlacement<S> {
             }
             _ => {}
         }
+        rho.validate()?;
         match rho {
             RhoPolicy::Explicit(r) if r == 0 || r < structure.min_rows() => {
                 return Err(Error::invalid(
                     "an explicit rho must be at least the structure's minimum number of rows",
-                ));
-            }
-            RhoPolicy::FitSquare { fill } if !(fill > 0.0 && fill <= 1.0) => {
-                return Err(Error::invalid("fit_square needs a fill in (0, 1]"));
-            }
-            RhoPolicy::TargetLoadNoBump { load, step, .. }
-                if !(load > 0.0 && load <= 1.0 && step > 0.0 && step.is_finite()) =>
-            {
-                return Err(Error::invalid(
-                    "target_load needs a load in (0, 1] and a positive finite step",
                 ));
             }
             RhoPolicy::FitSquare { .. }
@@ -212,7 +204,7 @@ impl<S: LaneStructure> LanePlacement<S> {
             policy,
             rho,
             f,
-            max_reseeds: 8,
+            max_attempts: DEFAULT_MAX_ATTEMPTS,
             keep_lane_map: false,
         })
     }
@@ -239,18 +231,23 @@ impl<S: LaneStructure> LanePlacement<S> {
 
     /// Another fingerprint width.
     pub fn with_fingerprint_bits(mut self, f: u32) -> Result<Self> {
-        if !(1..=64).contains(&f) {
-            return Err(Error::invalid("fingerprint bits must be in 1..=64"));
-        }
-        self.f = f;
+        self.f = FingerprintBits::new(f)
+            .map_err(|_| Error::invalid("fingerprint bits must be in 1..=64"))?;
         Ok(self)
     }
 
-    /// Reseeds after a failed placement (default 8).
-    #[must_use]
-    pub fn with_max_reseeds(mut self, n: u32) -> Self {
-        self.max_reseeds = n;
-        self
+    /// Total placement attempts before the build fails with [`Error::Build`], each under a fresh derived seed
+    /// (default [`DEFAULT_MAX_ATTEMPTS`]). This replaces the earlier `with_max_reseeds(n)`, which counted the
+    /// attempts after the first: `with_max_attempts(n + 1)`.
+    ///
+    /// # Errors
+    /// [`Error::InvalidParams`] if `attempts` is zero: at least one attempt is needed for any build to succeed.
+    pub fn with_max_attempts(mut self, attempts: u32) -> Result<Self> {
+        if attempts == 0 {
+            return Err(Error::invalid("max_attempts must be at least 1"));
+        }
+        self.max_attempts = attempts;
+        Ok(self)
     }
 
     /// Keep the key-to-lane map `mu(k)` in `Private` (4 bytes per key; for the tracer).
@@ -396,7 +393,7 @@ impl<S: LaneStructure> LinearAdapter for LanePlacement<S> {
     }
 
     fn fingerprint_bits(&self) -> u32 {
-        self.f
+        self.f.get()
     }
 
     fn cell_width(&self, codec: &PayloadCodec) -> u32 {
@@ -409,7 +406,7 @@ impl<S: LaneStructure> LinearAdapter for LanePlacement<S> {
         codec: &PayloadCodec,
         ctx: &mut BuildCtx,
     ) -> Result<LinearEncoded<Self>> {
-        if codec.fingerprint_bits() != self.f {
+        if codec.fingerprint_bits() != self.f.get() {
             return Err(Error::invalid("the codec's fingerprint bits differ from f"));
         }
         if kv.is_empty() {
@@ -431,12 +428,9 @@ impl<S: LaneStructure> LinearAdapter for LanePlacement<S> {
             kv.key_into(i, &mut k)?;
             keys.push(k);
         }
-        {
-            // Borrowed keys: no second copy of them for the duplicate check.
-            let mut seen = HashSet::with_capacity(m);
-            if !keys.iter().all(|k| seen.insert(k.as_slice())) {
-                return Err(Error::invalid("duplicate key"));
-            }
+        // Borrowed keys: no second copy of them for the duplicate check.
+        if let Some((first, second)) = first_duplicate(&keys) {
+            return Err(duplicate_key(first, second));
         }
         let initial = match self.policy {
             PlacementPolicy::AnyLane { l0, .. } => l0,
@@ -451,7 +445,7 @@ impl<S: LaneStructure> LinearAdapter for LanePlacement<S> {
             what: self.fail_what(),
             attempts: 0,
         };
-        for reseed in 0..=self.max_reseeds {
+        for reseed in 0..self.max_attempts {
             let seed = ctx.seed().derive_indexed("lane/attempt", u64::from(reseed));
             let fp_seed = seed.derive("lane/fp");
             let pp_s = self.structure.derive_public(&seed);
@@ -552,11 +546,12 @@ impl<S: LaneStructure> LinearAdapter for LanePlacement<S> {
             }
             let lanes = u32::try_from(placement.lanes.len())
                 .map_err(|_| Error::invariant("lane count exceeds u32"))?;
-            let matrix_words = u64::from(rho)
-                .checked_mul(u64::from(lanes))
-                .and_then(|x| x.checked_mul(u64::from(w)))
-                .unwrap_or(u64::MAX);
-            limits.check("lane matrix", matrix_words)?;
+            // `u32` words live at once from here on, two `u16` elements per word: the payloads (`m * w`), the
+            // per-lane solutions (`rho * lanes * w` in all) and the matrix they are copied into (`rho * lanes * w`).
+            let matrix_elems = u128::from(rho) * u128::from(lanes) * u128::from(w);
+            let payload_elems = u128::from(m32) * u128::from(w);
+            let words = (payload_elems + 2 * matrix_elems).div_ceil(2);
+            limits.check("lane matrix", u64::try_from(words).unwrap_or(u64::MAX))?;
             let payload_len = m
                 .checked_mul(w as usize)
                 .ok_or(Error::invalid("too many payload cells"))?;
@@ -565,8 +560,7 @@ impl<S: LaneStructure> LinearAdapter for LanePlacement<S> {
             let mut value = vec![0u8; kv.value_len()];
             for (i, chunk) in payloads.chunks_mut(w as usize).enumerate() {
                 kv.value_into(i, &mut value)?;
-                let fp = fingerprint(fp_seed.as_bytes(), &keys[i], self.f)
-                    .map_err(|_| Error::invalid("fingerprint bits"))?;
+                let fp = fingerprint_with(fp_seed.as_bytes(), &keys[i], self.f);
                 codec.encode(fp, &value, chunk)?;
             }
             let free_root = ctx.seed().derive("lane/free");
@@ -649,7 +643,7 @@ impl<S: LaneStructure> LinearAdapter for LanePlacement<S> {
         match last {
             Error::Build { what, .. } => Err(Error::Build {
                 what,
-                attempts: self.max_reseeds.saturating_add(1),
+                attempts: self.max_attempts,
             }),
             e => Err(e),
         }
@@ -679,7 +673,7 @@ impl<S: LaneStructure> LinearAdapter for LanePlacement<S> {
     fn decode(&self, pp: &Self::Public, key: &[u8], y: &[u16]) -> Option<Vec<u8>> {
         // R1/P8: the rule and the fingerprint width in pp must be the ones this configuration produces.
         if pp.rule != rule_of(&self.policy)
-            || pp.codec.fingerprint_bits() != self.f
+            || pp.codec.fingerprint_bits() != self.f.get()
             || !self.structure.check_public(&pp.inner)
         {
             return None;
@@ -689,7 +683,7 @@ impl<S: LaneStructure> LinearAdapter for LanePlacement<S> {
         if lanes == 0 || y.len() != lanes.checked_mul(w)? {
             return None;
         }
-        let fp = fingerprint(pp.fp_seed.as_bytes(), key, self.f).ok()?;
+        let fp = fingerprint_with(pp.fp_seed.as_bytes(), key, self.f);
         let cell = |mu: usize| &y[mu * w..(mu + 1) * w];
         let chosen = match pp.rule {
             LaneRule::Hash => {
@@ -721,7 +715,7 @@ impl<S: LaneStructure> LinearAdapter for LanePlacement<S> {
     fn plan(&self, shape: StoreShape, codec: &PayloadCodec) -> LinearPlan {
         let (rho, lanes) = self.model(shape.m, codec.width());
         let pp = self.structure.derive_public(&Seed::from_u64(0));
-        let bounds = self.walk_bounds(rule_of(&self.policy), lanes, self.f);
+        let bounds = self.walk_bounds(rule_of(&self.policy), lanes, self.f.get());
         LinearPlan {
             rows: rho,
             lanes,

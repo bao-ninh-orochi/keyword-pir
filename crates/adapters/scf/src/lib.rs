@@ -20,10 +20,10 @@ use keyword_pir_core::ct::ct_eq_u64_mask;
 use keyword_pir_core::{
     Adapter, AdapterBounds, AdapterPlan, Basis, BuildCtx, CellArray, EncodeReport, Encoded, Error,
     Geometry, KvSource, Limits, Log2Prob, Partite, PayloadCodec, PickDecode, PlanBasis, Probe,
-    RelaxedDb, Result, StoreShape, Wire,
+    RelaxedDb, Result, StoreShape, Wire, check_distinct,
 };
+use keyword_pir_hash::FingerprintBits;
 use rand_chacha::ChaCha20Rng;
-use std::collections::HashSet;
 
 mod hash;
 mod sizing;
@@ -35,7 +35,8 @@ pub use sizing::{MAX_KICKS, MAX_SEGMENT, SegmentRule};
 use hash::KeyHasher;
 use table::Table;
 
-/// Reseeding attempts before `Error::Build` (design 05 section 3.4).
+/// Total build attempts, one per derived seed, before `Error::Build` (design 05 section 3.4); fixed, not
+/// configurable.
 pub const MAX_ATTEMPTS: u32 = 16;
 
 /// Doublings of the segment that the opt-in `grow_on_fail` ([`Scf::with_grow`]) may add
@@ -55,7 +56,7 @@ const LABEL_KICK: &str = "scf/kick";
 pub struct Scf {
     arity: u32,
     bucket: u32,
-    f: u32,
+    f: FingerprintBits,
     rule: SegmentRule,
     grow: bool,
 }
@@ -73,18 +74,20 @@ impl Scf {
         if !(1..=MAX_BUCKET).contains(&bucket) {
             return Err(Error::invalid("scf bucket must be in 1..=4"));
         }
-        if !(1..=64).contains(&fingerprint_bits)
-            || log2_slot_hit(u64::from(arity * bucket), fingerprint_bits) >= 0.0
-        {
-            return Err(Error::invalid(
+        let too_few = || {
+            Error::invalid(
                 "scf fingerprint bits must be in 1..=64 and keep arity * bucket * (2^f + 2) / 4^f below one",
-            ));
+            )
+        };
+        let f = FingerprintBits::new(fingerprint_bits).map_err(|_| too_few())?;
+        if log2_slot_hit(u64::from(arity * bucket), f.get()) >= 0.0 {
+            return Err(too_few());
         }
         rule.validate()?;
         Ok(Scf {
             arity,
             bucket,
-            f: fingerprint_bits,
+            f,
             rule,
             grow: false,
         })
@@ -130,7 +133,7 @@ impl Scf {
     fn accepts(&self, pp: &ScfPublic) -> bool {
         pp.arity == self.arity
             && pp.bucket == self.bucket
-            && pp.codec.fingerprint_bits() == self.f
+            && pp.codec.fingerprint_bits() == self.f.get()
             && segment_ok(pp.segment)
     }
 
@@ -241,7 +244,9 @@ impl Adapter for Scf {
         let grow = if self.grow { ",grow=true" } else { "" };
         format!(
             "scf{{arity={},bucket={},sizing={sizing},f={}{grow}}}",
-            self.arity, self.bucket, self.f
+            self.arity,
+            self.bucket,
+            self.f.get()
         )
     }
 
@@ -250,7 +255,7 @@ impl Adapter for Scf {
     }
 
     fn fingerprint_bits(&self) -> u32 {
-        self.f
+        self.f.get()
     }
 
     fn cell_width(&self, codec: &PayloadCodec) -> u32 {
@@ -263,7 +268,7 @@ impl Adapter for Scf {
         codec: &PayloadCodec,
         ctx: &mut BuildCtx,
     ) -> Result<Encoded<Self>> {
-        if codec.fingerprint_bits() != self.f {
+        if codec.fingerprint_bits() != self.f.get() {
             return Err(Error::invalid(
                 "codec fingerprint bits differ from the adapter's",
             ));
@@ -289,7 +294,7 @@ impl Adapter for Scf {
             w,
         )?;
         check_dup_set(ctx.limits(), m)?;
-        reject_duplicates(kv)?;
+        check_distinct(kv)?;
         let w_us = w as usize;
         let arity = self.arity as usize;
         let mut rng: ChaCha20Rng = ctx.seed().derive(LABEL_KICK).expand();
@@ -446,8 +451,8 @@ impl Adapter for Scf {
             cell_width: self.cell_width(codec),
             expansion,
             bounds: AdapterBounds {
-                log2_delta: prob(log2_slot_hit(slot_count - 1, self.f)),
-                log2_xi: prob(log2_slot_hit(slot_count, self.f)),
+                log2_delta: prob(log2_slot_hit(slot_count - 1, self.f.get())),
+                log2_xi: prob(log2_slot_hit(slot_count, self.f.get())),
                 basis: Basis::Derived,
             },
             seed_bytes: 64,
@@ -477,19 +482,6 @@ fn build_exhausted(attempts: u32, grow: bool) -> Error {
         },
         attempts,
     }
-}
-
-/// Distinct keys (A7): the source never checked.
-fn reject_duplicates(kv: &dyn KvSource) -> Result<()> {
-    let mut seen: HashSet<Vec<u8>> = HashSet::with_capacity(kv.len());
-    let mut key = Vec::new();
-    for i in 0..kv.len() {
-        kv.key_into(i, &mut key)?;
-        if !seen.insert(key.clone()) {
-            return Err(Error::invalid("duplicate key"));
-        }
-    }
-    Ok(())
 }
 
 /// Check the duplicate-key set against the allocation ceiling before allocating it: about

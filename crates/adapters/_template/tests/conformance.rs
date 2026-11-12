@@ -65,8 +65,9 @@ fn limits_count_words_and_come_before_the_duplicate_set() {
             }),
         )
     };
-    // the ceiling is in words: the cells take half as many words as elements, the duplicate set about 8 per key
-    let need = elems.div_ceil(2).max(800);
+    // the ceiling is in words, summed over what is live: the cells take half as many words as elements, and the
+    // duplicate set about 8 per key
+    let need = elems.div_ceil(2) + 800;
     assert!(build(need).is_ok());
     assert_eq!(
         build(need - 1).err().map(|e| e.kind()),

@@ -6,7 +6,7 @@ source commit and the body hash.
 
 | File | Source | Commit | Changes |
 |---|---|---|---|
-| `src/codec.rs` | LanePIR `crates/lanepir-keyword/src/codec.rs` | 13b6a5a4cc3f17970893baf998638be9bd0509ad | `RecordCodec` becomes `PayloadCodec`: `u16` cells, kappa from `PlainSpace`, core `Error`, 16-byte `Wire` form |
+| `src/codec.rs` | LanePIR `crates/lanepir-keyword/src/codec.rs` | 13b6a5a4cc3f17970893baf998638be9bd0509ad | `RecordCodec` becomes `PayloadCodec`: `u16` cells, kappa from `PlainSpace`, core `Error`, 16-byte `Wire` form, the fingerprint width stored as the hash crate's `FingerprintBits` |
 | `src/kv.rs` | LanePIR `crates/lanepir-keyword/src/kv.rs` | 13b6a5a4cc3f17970893baf998638be9bd0509ad | fallible `KvSource`, `VecKv` with a key index; `SyntheticKv` not ported |
 | `src/ct.rs` | LanePIR `crates/lanepir-keyword/src/ct.rs` (itself from IKPIR `crates/ikpir-client/src/ct.rs` @ fcfb2b5) | 13b6a5a4cc3f17970893baf998638be9bd0509ad | `pub(crate)` becomes `pub` (D78); docs retargeted |
 | `src/lane/placer.rs` | LanePIR `crates/lanepir-ribbon/src/placement.rs` | 13b6a5a4cc3f17970893baf998638be9bd0509ad | generic over `LaneStructure`; `AnyLane` window per D80 (1); placer keeps ids, lanes hold no key list; `RibbonError` variants map to core `Error` |

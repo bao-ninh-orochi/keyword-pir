@@ -1,5 +1,5 @@
 // PORTED-FROM: LanePIR crates/lanepir-ribbon/src/fit.rs @ 13b6a5a4cc3f17970893baf998638be9bd0509ad (Apache-2.0)
-// Changed: `beta` is renamed `min_rows`; the module docs are shortened; `From<FitError<E>> for Error` is added (04 section 8); the `f64` to `u64` conversions go through one documented saturating helper; `square_target_lanes` is `L*` factored out of `fit_square` (same arithmetic, so compose can name the fit's lane budget); the algorithms, the oracle contract and the unit tests are unchanged.
+// Changed: `beta` is renamed `min_rows`; the module docs are shortened; `From<FitError<E>> for Error` is added (04 section 8); the `f64` to `u64` conversions go through one documented saturating helper; `square_target_lanes` is `L*` factored out of `fit_square` (same arithmetic, so compose can name the fit's lane budget); the algorithms, the oracle contract and the unit tests are unchanged; `FitError` is `#[non_exhaustive]`.
 
 //! rho fitting: the square fit (LanePIR-S) and the no-bump fit (LanePIR-F), generic over a
 //! lanes-used oracle, so this module knows nothing about keys, hashing or key-value stores.
@@ -44,6 +44,7 @@ pub struct FitResult {
 
 /// Why a fit failed.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum FitError<E> {
     /// The oracle failed.
     Oracle(E),

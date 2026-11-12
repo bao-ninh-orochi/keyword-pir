@@ -12,7 +12,7 @@
 //! The item hash is seeded SHAKE128 (domain-separated by `keyword-pir-hash`), so
 //! hash-flooding is answered by reseeding. The XOR offsets stay the multiply-shift
 //! mixers of the source: they act on the fingerprint, which is already pseudorandom.
-use keyword_pir_hash::{Seed32, derive_seed, fingerprint, hash_u64};
+use keyword_pir_hash::{FingerprintBits, Seed32, derive_seed, fingerprint_with, hash_u64};
 
 /// Largest supported arity `d`.
 pub const MAX_ARITY: usize = 8;
@@ -93,13 +93,13 @@ pub(crate) fn locals_from(
 pub(crate) struct KeyHasher {
     pos_seed: Seed32,
     fp_seed: Seed32,
-    f: u32,
+    f: FingerprintBits,
     segment: u32,
 }
 
 impl KeyHasher {
     /// `seed` is the public per-attempt seed; the fingerprint seed is derived from it.
-    pub(crate) fn new(seed: &Seed32, fingerprint_bits: u32, segment: u32) -> Self {
+    pub(crate) fn new(seed: &Seed32, fingerprint_bits: FingerprintBits, segment: u32) -> Self {
         KeyHasher {
             pos_seed: *seed,
             fp_seed: derive_seed(seed, LABEL_FINGERPRINT),
@@ -111,8 +111,8 @@ impl KeyHasher {
     /// `(fp, i1)`: `fp` in `[1, 2^f - 1]`, `i1` in `[0, segment)`. The two use disjoint XOF
     /// domains, so they are independent.
     pub(crate) fn digest(&self, key: &[u8]) -> (u64, u32) {
-        let raw = fingerprint(&self.fp_seed, key, self.f).unwrap_or(0);
-        let fp = extract_fingerprint(raw, self.f);
+        let raw = fingerprint_with(&self.fp_seed, key, self.f);
+        let fp = extract_fingerprint(raw, self.f.get());
         let i1 = u32::try_from(
             hash_u64(LABEL_POSITIONS, &self.pos_seed, 0, key)
                 & u64::from(self.segment.saturating_sub(1)),
@@ -132,13 +132,17 @@ impl KeyHasher {
 mod tests {
     use super::*;
 
+    fn fb(bits: u32) -> keyword_pir_hash::FingerprintBits {
+        keyword_pir_hash::FingerprintBits::new(bits).unwrap()
+    }
+
     const SEED: Seed32 = [7u8; 32];
 
     #[test]
     fn index_ranges_every_arity() {
         for arity in 2..=MAX_ARITY {
             let seg = 64u32;
-            let h = KeyHasher::new(&SEED, 12, seg);
+            let h = KeyHasher::new(&SEED, fb(12), seg);
             for i in 0u32..1000 {
                 let (fp, idx) = h.candidates(&i.to_le_bytes(), arity);
                 assert_ne!(fp, 0);
@@ -152,7 +156,7 @@ mod tests {
     fn all_indices_round_trip_every_arity() {
         for arity in 2..=MAX_ARITY {
             let seg = 128u32;
-            let h = KeyHasher::new(&SEED, 16, seg);
+            let h = KeyHasher::new(&SEED, fb(16), seg);
             for i in 0u32..1000 {
                 let (fp, idx) = h.candidates(&i.to_le_bytes(), arity);
                 for (pos, &cur) in idx.iter().take(arity).enumerate() {
@@ -168,7 +172,7 @@ mod tests {
 
     #[test]
     fn segment_of_one_is_degenerate_but_valid() {
-        let h = KeyHasher::new(&SEED, 8, 1);
+        let h = KeyHasher::new(&SEED, fb(8), 1);
         let (fp, idx) = h.candidates(b"k", 4);
         assert!(fp >= 1);
         assert_eq!(idx, [0; MAX_ARITY]);
@@ -230,8 +234,8 @@ mod tests {
 
     #[test]
     fn digest_is_seeded_and_fingerprints_stay_in_range() {
-        let a = KeyHasher::new(&[1u8; 32], 10, 1024);
-        let b = KeyHasher::new(&[2u8; 32], 10, 1024);
+        let a = KeyHasher::new(&[1u8; 32], fb(10), 1024);
+        let b = KeyHasher::new(&[2u8; 32], fb(10), 1024);
         let mut differ = 0;
         for i in 0u32..500 {
             let k = i.to_le_bytes();

@@ -42,7 +42,8 @@ fn hash(lanes: u32) -> LanePlacement<RibbonLanes<u128>> {
         .unwrap()
         .with_fingerprint_bits(8)
         .unwrap()
-        .with_max_reseeds(20)
+        .with_max_attempts(21)
+        .unwrap()
 }
 
 fn any_never_above_hash(m: usize, lane_counts: &[u32]) {
