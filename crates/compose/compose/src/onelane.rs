@@ -38,6 +38,7 @@ pub struct OneLane<A> {
 
 impl<A: SumDecode> OneLane<A> {
     /// Wrap a sum-decoding adapter. `OneLane::new(pick_adapter)` does not compile.
+    #[must_use]
     pub fn new(inner: A) -> Self {
         OneLane { inner }
     }

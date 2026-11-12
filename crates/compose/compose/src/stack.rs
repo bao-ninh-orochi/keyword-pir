@@ -40,6 +40,7 @@ pub struct Stack<A> {
 
 impl<A: Adapter> Stack<A> {
     /// Wrap an adapter. `Stack::new(OneLane::new(..))` does not compile: a linear adapter is not an `Adapter`.
+    #[must_use]
     pub fn new(inner: A) -> Self {
         Stack { inner }
     }

@@ -18,6 +18,7 @@ pub struct PartiteReduction<P, A> {
 impl<P: IndexPir, A: Adapter + Partite> PartiteReduction<P, A> {
     /// Combine a PIR and a partite adapter. `PartiteReduction::new(pir, bff)` does not compile: wrap the BFF in
     /// `Interleave`.
+    #[must_use]
     pub fn new(pir: P, adapter: A) -> Self {
         PartiteReduction { pir, adapter }
     }

@@ -17,6 +17,7 @@ pub struct GenericReduction<P, A> {
 
 impl<P: IndexPir, A: Adapter> GenericReduction<P, A> {
     /// Combine a PIR and any adapter.
+    #[must_use]
     pub fn new(pir: P, adapter: A) -> Self {
         GenericReduction { pir, adapter }
     }

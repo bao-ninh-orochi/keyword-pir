@@ -246,12 +246,14 @@ impl<S: LaneStructure> LanePlacement<S> {
     }
 
     /// Reseeds after a failed placement (default 8).
+    #[must_use]
     pub fn with_max_reseeds(mut self, n: u32) -> Self {
         self.max_reseeds = n;
         self
     }
 
     /// Keep the key-to-lane map `mu(k)` in `Private` (4 bytes per key; for the tracer).
+    #[must_use]
     pub fn keep_lane_map(mut self, on: bool) -> Self {
         self.keep_lane_map = on;
         self
