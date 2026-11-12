@@ -2,10 +2,16 @@
 # scripts/check-attribution.sh -- reject AI attribution (decisions D44, D72).
 #
 # Fails if any commit message in a range, or the pull request title or body,
-# contains
-#   * a `Co-Authored-By:` line naming Claude or Anthropic, or
-#   * the phrase "Generated with" (the Claude Code footer).
-# The match is case-insensitive.
+# contains (case-insensitive)
+#   * a `Co-Authored-By:` or `Assisted-by:` line naming Claude or Anthropic
+#     (a trailer naming a human is outside this check: the rule bans AI
+#     attribution, CLAUDE.md section 6);
+#   * "generated with/by", "created with/by" followed on the same line by
+#     Claude or Anthropic (the Claude Code footer is "Generated with [Claude
+#     Code](https://claude.com/claude-code)");
+#   * a claude.com/ or claude.ai/ link, or
+#   * a line that starts with "Generated with" (the footer without the product
+#     name). "tables generated with report" in running text passes.
 #
 # Usage:
 #   scripts/check-attribution.sh [<commit-range>]
@@ -21,14 +27,18 @@ source "$(dirname "$0")/lib.sh"
 
 range="${1:-${KWPIR_COMMIT_RANGE:-}}"
 
-# Case-insensitive extended regex; one alternative per line of policy.
-coauthor='^[[:space:]]*co-authored-by:.*(claude|anthropic)'
-footer='generated with'
+# Case-insensitive extended regexes, one per line of policy (see the header).
+# Matched byte-wise (LC_ALL=C) so an emoji before a footer is just non-alnum.
+export LC_ALL=C
+trailer='^[[:space:]]*(co-authored|assisted)-by:.*(claude|anthropic)'
+tool='(generated|created)[[:space:]]+(with|by).*(claude|anthropic)'
+link='claude\.(com|ai)/'
+footer='^[^[:alnum:]]*generated[[:space:]]+with([^[:alnum:]]|$)'
 fail=0
 
 scan_text() { # label, text
   local label="$1" text="$2" hits
-  hits="$(printf '%s\n' "$text" | grep -niE -e "$coauthor" -e "$footer" || true)"
+  hits="$(printf '%s\n' "$text" | grep -niE -e "$trailer" -e "$tool" -e "$link" -e "$footer" || true)"
   if [ -n "$hits" ]; then
     warn "AI attribution found in $label:"
     printf '%s\n' "$hits" | sed 's/^/    /' >&2
@@ -61,6 +71,6 @@ elif [ -n "${GITHUB_EVENT_PATH:-}" ] && [ -f "${GITHUB_EVENT_PATH}" ]; then
 fi
 
 if [ "$fail" -ne 0 ]; then
-  die "AI attribution is forbidden on GitHub (no Co-Authored-By naming Claude/Anthropic, no 'Generated with' footer)"
+  die "AI attribution is forbidden on GitHub (no Co-Authored-By/Assisted-by naming Claude/Anthropic, no 'Generated with' footer, no claude.com link)"
 fi
 ok "no AI attribution"

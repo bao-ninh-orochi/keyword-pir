@@ -8,6 +8,14 @@
 //! Sizing uses core's lane machinery: `target_load_no_bump(m, l0 = 1, load, step, max_retries)`
 //! with the `Single` policy as the oracle (a `Single` placer never opens a second lane, so the
 //! oracle reports 2 lanes when a key is unplaced), then one solve of the single lane.
+//!
+//! **Setup phases** (`BuildCtx::phase`, D13/D55; the bench maps these names to the `setup.csv`
+//! columns, so they are fixed): `fit` is every `rho` candidate of the fit, *including* the placement
+//! at each candidate (the placement at the chosen `rho` is cached); `place` only reorders the cached
+//! bands into acceptance order (the plain Ribbon's placement is in `fit`, unlike `LanePlacement`,
+//! whose `place` reruns the placer); `solve` is the fingerprint hashing, the record encoding
+//! (including the `KvSource` reads) and the `kappa`-pass solve. The value buffer of the records is
+//! allocated once per attempt, not per record.
 use std::cell::RefCell;
 use std::marker::PhantomData;
 
@@ -22,8 +30,9 @@ use keyword_pir_core::{
 use keyword_pir_core::{Basis, ct::ct_eq_u64_mask};
 
 use crate::band::Band;
+use crate::error::RibbonError;
 use crate::lanes::{BAND_LABEL, RibbonLanes, RibbonLanesPublic};
-use crate::word::BandWord;
+use crate::word::{BandWord, supported_beta};
 
 /// `derive` label of a build attempt: `ctx.seed().derive_indexed(ATTEMPT_LABEL, a)`.
 pub const ATTEMPT_LABEL: &str = "ribbon/attempt";
@@ -102,8 +111,12 @@ impl<W: BandWord> Ribbon<W> {
     /// A Ribbon with fingerprint width `f` and an explicit target load in `(0, 1]`.
     ///
     /// # Errors
-    /// [`Error::InvalidParams`] if `f` is outside `1..=64` or the load is outside `(0, 1]`.
+    /// [`Error::InvalidParams`] if `W::BITS` is not a supported band width (`32`, `64`, `128` or
+    /// `256`), if `f` is outside `1..=64`, or if the load is outside `(0, 1]`.
     pub fn with_load(fingerprint_bits: u32, load: f64) -> Result<Self> {
+        if !supported_beta(W::BITS) {
+            return Err(RibbonError::UnsupportedBeta { beta: W::BITS }.into());
+        }
         if !(1..=64).contains(&fingerprint_bits) {
             return Err(Error::invalid("fingerprint bits must be in 1..=64"));
         }
@@ -128,6 +141,7 @@ impl<W: BandWord> Ribbon<W> {
     }
 
     /// The target load of the sizing fit.
+    #[must_use]
     pub fn load(&self) -> f64 {
         self.load
     }
@@ -164,6 +178,9 @@ struct PayloadRecords<'a> {
     fp_seed: &'a [u8; 32],
     keys: &'a [Vec<u8>],
     order: &'a [u32],
+    /// One value buffer for every record (`write_record` takes `&self`), so the solve phase does
+    /// not allocate per record.
+    value: RefCell<Vec<u8>>,
     error: RefCell<Option<Error>>,
 }
 
@@ -181,7 +198,7 @@ impl LaneRecords for PayloadRecords<'_> {
         let result = (|| -> Result<()> {
             let idx = usize::try_from(self.order[pos])
                 .map_err(|_| Error::invariant("record index exceeds usize"))?;
-            let mut value = vec![0u8; self.kv.value_len()];
+            let mut value = self.value.borrow_mut();
             self.kv.value_into(idx, &mut value)?;
             let fp = keyword_pir_hash::fingerprint(
                 self.fp_seed,
@@ -211,6 +228,32 @@ fn solve_words(m: u64, rho: u64, w: u64, beta: u64) -> u64 {
     (u16_cells / 2)
         .saturating_add(u64_words.saturating_mul(2))
         .saturating_add(rho.saturating_mul(beta) / 32)
+}
+
+/// The largest `rho` the fit can reach: `target_load_no_bump`'s first row count
+/// `max(ceil(m / load), beta)` grown `max_retries` times by `ceil(rho (1 + step))` (at least
+/// `rho + 1`), saturating at `u32::MAX`. The fit allocates a `rho`-word pivot table per oracle call,
+/// so the limit is checked at this `rho` before the first call.
+fn max_fit_rho(m: u64, load: f64, step: f64, max_retries: u32, beta: u32) -> u32 {
+    let first = (to_f64(m) / load).ceil();
+    let mut rho = u32::try_from(f64_to_u64(first))
+        .unwrap_or(u32::MAX)
+        .max(beta);
+    for _ in 0..max_retries {
+        if rho == u32::MAX {
+            break;
+        }
+        let grown =
+            u32::try_from(f64_to_u64((f64::from(rho) * (1.0 + step)).ceil())).unwrap_or(u32::MAX);
+        rho = grown.max(rho.saturating_add(1));
+    }
+    rho
+}
+
+/// A count as `f64`; sizes far below 2^53.
+#[allow(clippy::cast_precision_loss)]
+fn to_f64(x: u64) -> f64 {
+    x as f64
 }
 
 impl<W: BandWord> Adapter for Ribbon<W> {
@@ -274,6 +317,13 @@ impl<W: BandWord> Adapter for Ribbon<W> {
         let lanes = Self::lanes();
         let beta = W::BITS;
         let w = codec.width();
+        // Every fit oracle call allocates the `m` bands and a `rho`-word pivot table, so the limit
+        // is checked at the largest `rho` the fit can reach before the first call.
+        let rho_max = max_fit_rho(m64, self.load, self.step, self.max_retries, beta);
+        ctx.limits().check(
+            "ribbon solve",
+            solve_words(m64, u64::from(rho_max), u64::from(w), u64::from(beta)),
+        )?;
         for attempt in 0..self.max_attempts {
             let aseed = ctx.seed().derive_indexed(ATTEMPT_LABEL, u64::from(attempt));
             let band_seed = *aseed.derive(BAND_LABEL).as_bytes();
@@ -333,6 +383,7 @@ impl<W: BandWord> Adapter for Ribbon<W> {
                 fp_seed: &fp_seed,
                 keys: &keys,
                 order: &ids,
+                value: RefCell::new(vec![0u8; kv.value_len()]),
                 error: RefCell::new(None),
             };
             let data = ctx.phase("solve", || {
@@ -458,10 +509,16 @@ fn f64_to_u64(x: f64) -> u64 {
 
 impl<W: BandWord> Windowed for Ribbon<W> {
     fn window(&self, pp: &RibbonPublic) -> Window {
+        // The window width is this type's `beta`, never the untrusted `pp.beta`; a `pp` of another
+        // band width gets the empty window (as `Bff::window` does for another arity).
         Window {
-            segments: u64::from(pp.rho),
+            segments: if pp.beta == W::BITS {
+                u64::from(pp.rho)
+            } else {
+                0
+            },
             tau: 1,
-            d: pp.beta,
+            d: W::BITS,
         }
     }
 }
@@ -495,5 +552,31 @@ impl<W: BandWord> SumDecode for Ribbon<W> {
         let mut value = vec![0u8; pp.codec.value_bytes() as usize];
         pp.codec.value_into(merged, &mut value);
         Some(value)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn max_fit_rho_bounds_every_row_count_the_fit_tries() {
+        // Replays core's growth for a few loads: the last row count the fit can try is `max_fit_rho`.
+        for (m, load) in [(10u64, 0.5f64), (1_000, 1.0 / 1.037), (100_000, 0.9)] {
+            let mut rho = u32::try_from((m as f64 / load).ceil() as u64)
+                .unwrap()
+                .max(128);
+            let mut tried = vec![rho];
+            for _ in 0..DEFAULT_MAX_RETRIES {
+                rho = ((f64::from(rho) * (1.0 + DEFAULT_STEP)).ceil() as u32).max(rho + 1);
+                tried.push(rho);
+            }
+            assert_eq!(
+                max_fit_rho(m, load, DEFAULT_STEP, DEFAULT_MAX_RETRIES, 128),
+                *tried.last().unwrap()
+            );
+            assert_eq!(max_fit_rho(m, load, DEFAULT_STEP, 0, 128), tried[0]);
+        }
+        assert_eq!(max_fit_rho(10, 1e-9, 0.0025, 8, 128), u32::MAX);
     }
 }

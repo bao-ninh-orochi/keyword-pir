@@ -81,8 +81,8 @@ DRY_RUN=0
 FETCH_ONLY=0
 while [ $# -gt 0 ]; do
   case "$1" in
-    --only) ONLY="${2:-}"; shift 2 ;;
-    --dir) DIR_ARG="${2:-}"; shift 2 ;;
+    --only) ONLY="${2:?--only needs a NAME (ikpir, kpir-index or chalamet)}"; shift 2 ;;
+    --dir) DIR_ARG="${2:?--dir needs a DIR}"; shift 2 ;;
     --dev) DEV=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     --force) FORCE=1; shift ;;
@@ -101,6 +101,7 @@ esac
 # ---------------------------------------------------------------------------
 
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+ORIG_CWD="$(pwd)"
 cd "$ROOT"
 
 [ "$FETCH_ONLY" -eq 1 ] || check_toolchain
@@ -111,6 +112,12 @@ cd "$ROOT"
 # would mean editing a baseline's manifest, which this script never does, so
 # the checkout lives in a user cache directory outside any working tree.
 CHECKOUT_BASE="${KWPIR_BASELINES_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/keyword-pir/baselines}"
+# Resolved first: a relative path would slip past the guard below and land
+# inside this checkout. A relative value is taken against the invoking directory.
+case "$CHECKOUT_BASE" in
+  /*) : ;;
+  *) CHECKOUT_BASE="$ORIG_CWD/$CHECKOUT_BASE" ;;
+esac
 case "$CHECKOUT_BASE" in
   "$ROOT"/*) die "KWPIR_BASELINES_DIR ($CHECKOUT_BASE) is inside this checkout; cargo would find $ROOT/Cargo.toml. Use a directory outside it." ;;
 esac
@@ -182,7 +189,9 @@ _plan() { log "dry-run: $*"; }
 
 # _baseline_checkout <name> <url> <commit>: clone (or reuse and update) <url>
 # under $CHECKOUT_BASE/<name>, check out <commit> exactly, verify
-# `git rev-parse HEAD`, and print the path.
+# `git rev-parse HEAD` and that no tracked file differs from it (a local edit
+# would be built and measured under a row that claims the pinned commit), and
+# print the path. Untracked files (the copied ChalametPIR Cargo.lock) are fine.
 _baseline_checkout() {
   local name="$1" url="$2" commit="$3"
   local dir="$CHECKOUT_BASE/$name"
@@ -194,13 +203,21 @@ _baseline_checkout() {
     ( cd "$dir" && git fetch --quiet origin ) || die "$name: git fetch failed in $dir (a private repo needs ssh -A or gh auth login)"
   else
     log "$name: cloning $url"
-    rm -rf "$dir"
+    # Never delete what this script did not create: only an empty directory
+    # may be replaced.
+    if [ -e "$dir" ]; then
+      rmdir "$dir" 2>/dev/null || die "$name: $dir exists, is not a git checkout and is not empty; remove it or set KWPIR_BASELINES_DIR"
+    fi
     git clone --quiet "$url" "$dir" || die "$name: git clone failed (a private repo needs ssh -A or gh auth login)"
   fi
+  git -C "$dir" diff --quiet HEAD -- \
+    || die "$name: $dir has local modifications to tracked files; discard them (git -C $dir status) or remove the checkout"
   ( cd "$dir" && git checkout --quiet "$commit" ) || die "$name: git checkout $commit failed in $dir"
   local head
   head=$(cd "$dir" && git rev-parse HEAD)
   [ "$head" = "$commit" ] || die "$name: checked out $head, expected $commit"
+  git -C "$dir" diff --quiet HEAD -- \
+    || die "$name: $dir differs from $commit after checkout; remove the checkout"
   printf '%s\n' "$dir"
 }
 
@@ -213,6 +230,19 @@ _resolved_crate_version() {
     /^name = / { name = $0; gsub(/^name = "|"$/, "", name); in_pkg = (name == pkg) }
     in_pkg && /^version = / { v = $0; gsub(/^version = "|"$/, "", v); print v; exit }
   ' "$lockfile"
+}
+
+# _manifest_profile <dir>: the effective release/bench profile a baseline's own
+# Cargo.toml sets, as a comma-free string for the provenance CSV's
+# release_profile column ("bench lto=fat cgu=1"; "default" for a key it leaves
+# unset). Only the lto and codegen-units keys are read.
+_manifest_profile() {
+  awk '
+    /^\[/ { sec = ($0 ~ /^\[profile\.(release|bench)\]/) }
+    sec && /^[[:space:]]*lto[[:space:]]*=/ { v = $0; sub(/^[^=]*=[[:space:]]*/, "", v); gsub(/["[:space:]]/, "", v); lto = v }
+    sec && /^[[:space:]]*codegen-units[[:space:]]*=/ { v = $0; sub(/^[^=]*=[[:space:]]*/, "", v); gsub(/["[:space:]]/, "", v); cgu = v }
+    END { printf "bench lto=%s cgu=%s\n", (lto == "" ? "default" : lto), (cgu == "" ? "default" : cgu) }
+  ' "$1/Cargo.toml"
 }
 
 # _physical_ram_gb: physical RAM in whole GiB; 0 if unknown, which trips the
@@ -263,8 +293,24 @@ _ikpir_paper_num_buckets() {
   ( cd "$dir" && source scripts/lib.sh && paper_num_buckets "$arity" "$bs" )
 }
 
-# _copy_chalamet_results <dir>: Chalamet writes <dir>/results/chalamet_*.csv
-# (relative to its own CWD, not overridable); copy that run's rows.
+# _park_chalamet_results <dir>: Chalamet appends to <dir>/results/chalamet_*.csv
+# (relative to its own CWD, not overridable) and the checkout is a persistent
+# cache, so rows of earlier sessions and --dev rehearsals accumulate. Move them
+# into results/previous-<UTC>/ before this invocation: the copy below then holds
+# this invocation's rows only.
+_park_chalamet_results() {
+  local dir="$1" f stamp parked=0
+  stamp=$(date -u +%Y%m%dT%H%M%SZ)
+  for f in "$dir"/results/chalamet_*.csv; do
+    [ -e "$f" ] || continue
+    mkdir -p "$dir/results/previous-$stamp"
+    mv "$f" "$dir/results/previous-$stamp/"
+    parked=1
+  done
+  [ "$parked" -eq 0 ] || log "chalamet: moved earlier results/chalamet_*.csv to $dir/results/previous-$stamp/"
+}
+
+# _copy_chalamet_results <dir>: copy the rows this invocation wrote.
 _copy_chalamet_results() {
   local dir="$1" f found=0
   mkdir -p "$DIR/chalamet"
@@ -321,7 +367,7 @@ run_ikpir() {
       finished=$(_utc_now)
       script_desc="scripts/bench.sh headtohead_answer --arity $arity --bucket-size $bs${nb:+ --num-buckets $nb} --num-keys $num_keys --value-bits $vb --backend $be"
       _append_provenance_row ikpir "$KWPIR_IKPIR_REPO_URL" "$KWPIR_IKPIR_COMMIT" "$TOOLCHAIN" "$crit_ver" \
-        bench Cargo.lock "$script_desc" \
+        "$(_manifest_profile "$dir")" Cargo.lock "$script_desc" \
         "ikpir/ikpir-server/ikpir_headtohead_server_answer.csv" "$started" "$finished" "$rc"
       [ "$rc" -eq 0 ] \
         || die "ikpir headtohead_answer failed (arity=$arity bucket_size=$bs value_bits=$vb backend=$be); see $log_file"
@@ -360,7 +406,7 @@ run_kpir_index() {
   finished=$(_utc_now)
   script_desc="scripts/headtohead.sh $m"
   _append_provenance_row kpir-index "$KWPIR_KPIR_INDEX_REPO_URL" "$KWPIR_KPIR_INDEX_COMMIT" "$TOOLCHAIN" "$crit_ver" \
-    bench Cargo.lock "$script_desc" "kpir/kpir-index/kpir_headtohead.csv" "$started" "$finished" "$rc"
+    "$(_manifest_profile "$dir")" Cargo.lock "$script_desc" "kpir/kpir-index/kpir_headtohead.csv" "$started" "$finished" "$rc"
   [ "$rc" -eq 0 ] || die "kpir-index headtohead.sh failed (m=$m); see $log_file"
   ok "kpir-index -> $DIR/kpir/kpir-index/kpir_headtohead.csv"
 }
@@ -396,6 +442,12 @@ run_chalamet() {
   [ -n "$crit_ver" ] || crit_ver=unknown
   ram_gb=$(_physical_ram_gb)
 
+  # The ChalametPIR fork has no [profile] of its own (cargo's default: thin
+  # local LTO, 16 codegen units). The environment below gives it the profile of
+  # the native rows and of the other two baselines, without editing its manifest.
+  local chalamet_profile="bench lto=fat cgu=1 debug=true (env)"
+  _park_chalamet_results "$dir"
+
   local log_file started finished rc script_desc
   for vb in 2048 8192; do
     if [ "$DEV" -ne 1 ] && [ "$vb" -eq 8192 ] && [ "$ram_gb" -lt 24 ] && [ "$FORCE" -ne 1 ]; then
@@ -409,12 +461,13 @@ run_chalamet() {
       env "CHALAMET_NUM_KEYS=$num_keys" "CHALAMET_VALUE_BITS=$vb" "CHALAMET_LWE_DIM=1566" \
       "CHALAMET_BATCH=64" "CHALAMET_SAMPLE_SIZE=100" "CHALAMET_WARMUP_SECS=3" \
       "CHALAMET_MEASUREMENT_SECS=5" "CHALAMET_MAX_MEM_GB=64" \
+      "CARGO_PROFILE_BENCH_LTO=fat" "CARGO_PROFILE_BENCH_CODEGEN_UNITS=1" "CARGO_PROFILE_BENCH_DEBUG=true" \
       cargo "+$PINNED_RUSTC" bench --locked --bench server_answer || rc=$?
     finished=$(_utc_now)
     script_desc="cargo +$PINNED_RUSTC bench --locked --bench server_answer (CHALAMET_NUM_KEYS=$num_keys CHALAMET_VALUE_BITS=$vb)"
     _copy_chalamet_results "$dir"
     _append_provenance_row chalamet "$KWPIR_CHALAMET_REPO_URL" "$KWPIR_CHALAMET_COMMIT" "$TOOLCHAIN" "$crit_ver" \
-      bench chalamet-7a709e6.Cargo.lock "$script_desc" \
+      "$chalamet_profile" chalamet-7a709e6.Cargo.lock "$script_desc" \
       "chalamet/chalamet_server_answer.csv" "$started" "$finished" "$rc"
     [ "$rc" -eq 0 ] || die "chalamet server_answer failed (num_keys=$num_keys value_bits=$vb); see $log_file"
   done

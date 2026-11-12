@@ -78,12 +78,18 @@ for lock in crates/*/*/ported.lock; do
   nlocks=$((nlocks + 1))
   head -n 1 "$lock" | grep -qx 'path,source_repo,commit,sha256,verbatim' \
     || bad "$lock: header line must be 'path,source_repo,commit,sha256,verbatim'"
-  tail -n +2 "$lock" | while IFS=, read -r path repo commit sha verbatim; do
+  # `|| [ -n "$path" ]` keeps a last row that has no trailing newline: `read`
+  # returns non-zero on it, and the row would otherwise skip every check below.
+  tail -n +2 "$lock" | while IFS=, read -r path repo commit sha verbatim || [ -n "$path" ]; do
     [ -n "$path$repo$commit$sha$verbatim" ] || continue
     printf '%s\n' "$path|$repo|$commit|$sha|$verbatim"
   done > "$tmp_rows"
   while IFS='|' read -r path repo commit sha verbatim; do
     nrows=$((nrows + 1))
+    case "$path" in
+      "$(dirname "$lock")"/*) ;;
+      *) bad "$lock: row path is not under the lock's own crate: $path"; continue ;;
+    esac
     if [ ! -f "$path" ]; then
       bad "$lock: row names a missing file: $path"
       continue

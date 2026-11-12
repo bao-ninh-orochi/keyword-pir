@@ -2,8 +2,11 @@
 /target
 
 # Benchmark and reproduction output (regenerate with scripts/reproduce-paper.sh
-# or the bench binary); never tracked.
-/results/
+# or the bench binary); never tracked, except the archived AWS paper run
+# (results/aws-20261011, tag aws-run-1), without Criterion's cache.
+/results/*
+!/results/aws-20261011/
+/results/aws-20261011/**/criterion/
 
 # rustfmt backup files
 **/*.rs.bk

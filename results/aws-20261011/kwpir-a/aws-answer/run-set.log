@@ -1,0 +1,1015 @@
+[machine] swap before: used=0MiB total=0MiB
+	Command being timed: "bash -c "$1" --markdown >"$2" bash /home/ubuntu/keyword-pir/scripts/cloud/../machine-info.sh /home/ubuntu/keyword-pir/results/aws-answer/machine.md"
+	User time (seconds): 0.06
+	System time (seconds): 0.09
+	Percent of CPU this job got: 114%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:00.13
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 84744
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 31303
+	Voluntary context switches: 234
+	Involuntary context switches: 11
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 8
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[machine] peak RSS: 82 MiB
+[machine] major page faults: 0
+[machine] swap after: used=0MiB total=0MiB
+[machine] vm_stat decompressions: +unknown (before=unknown after=unknown)
+[machine] wall clock: 0m00s
+[toolchain] swap before: used=0MiB total=0MiB
+    Finished `release` profile [optimized] target(s) in 0.06s
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.06s
+  Executable benches/answer.rs (target/release/deps/answer-424ca75e123ec220)
+  Executable benches/kernel_parity.rs (target/release/deps/kernel_parity-75538e080bf4d168)
+  Executable benches/setup.rs (target/release/deps/setup-b10e70e9c2c7521d)
+	Command being timed: "bash -c out="$1"
+{
+  rustc -vV
+  cargo -V
+  printf "Cargo.lock sha256: "
+  (shasum -a 256 Cargo.lock 2>/dev/null || sha256sum Cargo.lock) | cut -d" " -f1
+  printf "git describe: "
+  git describe --tags --always --dirty 2>/dev/null || echo unknown
+} >"$out"
+cargo build --release --locked -p keyword-pir-bench
+cargo bench --no-run --locked -p keyword-pir-bench bash /home/ubuntu/keyword-pir/results/aws-answer/toolchain.txt"
+	User time (seconds): 0.17
+	System time (seconds): 0.10
+	Percent of CPU this job got: 99%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:00.27
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 79524
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 1
+	Minor (reclaiming a frame) page faults: 40913
+	Voluntary context switches: 76
+	Involuntary context switches: 5
+	Swaps: 0
+	File system inputs: 192
+	File system outputs: 64
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[toolchain] peak RSS: 77 MiB
+[toolchain] major page faults: 1
+[toolchain] swap after: used=0MiB total=0MiB
+[toolchain] vm_stat decompressions: +unknown (before=unknown after=unknown)
+[toolchain] wall clock: 0m00s
+[answer] swap before: used=0MiB total=0MiB
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.06s
+     Running benches/answer.rs (target/release/deps/answer-424ca75e123ec220)
+Benchmarking answer/ibff-s@256,d3/answer/ibff-s@256,d3
+Benchmarking answer/ibff-s@256,d3/answer/ibff-s@256,d3: Warming up for 3.0000 s
+Benchmarking answer/ibff-s@256,d3/answer/ibff-s@256,d3: Collecting 100 samples in estimated 8.9991 s (200 iterations)
+Benchmarking answer/ibff-s@256,d3/answer/ibff-s@256,d3: Analyzing
+	Command being timed: "cargo bench --locked -p keyword-pir-bench --bench answer -- --recipe ibff-s@256,d3"
+	User time (seconds): 125.70
+	System time (seconds): 1.52
+	Percent of CPU this job got: 257%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:49.46
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 1420592
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 808263
+	Voluntary context switches: 36
+	Involuntary context switches: 741
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 96
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[answer] peak RSS: 1387 MiB
+[answer] major page faults: 0
+[answer] swap after: used=0MiB total=0MiB
+[answer] vm_stat decompressions: +unknown (before=unknown after=unknown)
+[answer] wall clock: 0m50s
+[answer] swap before: used=0MiB total=0MiB
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.06s
+     Running benches/answer.rs (target/release/deps/answer-424ca75e123ec220)
+Benchmarking answer/ibff-s@1024,d3/answer/ibff-s@1024,d3
+Benchmarking answer/ibff-s@1024,d3/answer/ibff-s@1024,d3: Warming up for 3.0000 s
+
+Warning: Unable to complete 100 samples in 5.0s. You may wish to increase target time to 16.9s, or reduce sample count to 20.
+Benchmarking answer/ibff-s@1024,d3/answer/ibff-s@1024,d3: Collecting 100 samples in estimated 16.889 s (100 iterations)
+Benchmarking answer/ibff-s@1024,d3/answer/ibff-s@1024,d3: Analyzing
+	Command being timed: "cargo bench --locked -p keyword-pir-bench --bench answer -- --recipe ibff-s@1024,d3"
+	User time (seconds): 610.46
+	System time (seconds): 4.87
+	Percent of CPU this job got: 329%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 3:06.90
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 5151580
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 2799713
+	Voluntary context switches: 37
+	Involuntary context switches: 4175
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 96
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[answer] peak RSS: 5030 MiB
+[answer] major page faults: 0
+[answer] swap after: used=0MiB total=0MiB
+[answer] vm_stat decompressions: +unknown (before=unknown after=unknown)
+[answer] wall clock: 3m07s
+[answer] swap before: used=0MiB total=0MiB
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.07s
+     Running benches/answer.rs (target/release/deps/answer-424ca75e123ec220)
+Benchmarking answer/ibff-f@256,d3/answer/ibff-f@256,d3
+Benchmarking answer/ibff-f@256,d3/answer/ibff-f@256,d3: Warming up for 3.0000 s
+Benchmarking answer/ibff-f@256,d3/answer/ibff-f@256,d3: Collecting 100 samples in estimated 8.1856 s (200 iterations)
+Benchmarking answer/ibff-f@256,d3/answer/ibff-f@256,d3: Analyzing
+	Command being timed: "cargo bench --locked -p keyword-pir-bench --bench answer -- --recipe ibff-f@256,d3"
+	User time (seconds): 116.80
+	System time (seconds): 3.85
+	Percent of CPU this job got: 179%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 1:07.39
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 8246204
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 2465393
+	Voluntary context switches: 48
+	Involuntary context switches: 647
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 208
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[answer] peak RSS: 8052 MiB
+[answer] major page faults: 0
+[answer] swap after: used=0MiB total=0MiB
+[answer] vm_stat decompressions: +unknown (before=unknown after=unknown)
+[answer] wall clock: 1m07s
+[answer] swap before: used=0MiB total=0MiB
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.06s
+     Running benches/answer.rs (target/release/deps/answer-424ca75e123ec220)
+Benchmarking answer/ibff-f@1024,d3/answer/ibff-f@1024,d3
+Benchmarking answer/ibff-f@1024,d3/answer/ibff-f@1024,d3: Warming up for 3.0000 s
+
+Warning: Unable to complete 100 samples in 5.0s. You may wish to increase target time to 15.6s, or reduce sample count to 30.
+Benchmarking answer/ibff-f@1024,d3/answer/ibff-f@1024,d3: Collecting 100 samples in estimated 15.561 s (100 iterations)
+Benchmarking answer/ibff-f@1024,d3/answer/ibff-f@1024,d3: Analyzing
+	Command being timed: "cargo bench --locked -p keyword-pir-bench --bench answer -- --recipe ibff-f@1024,d3"
+	User time (seconds): 311.28
+	System time (seconds): 6.83
+	Percent of CPU this job got: 242%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 2:11.32
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 11276788
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 4321046
+	Voluntary context switches: 30
+	Involuntary context switches: 1546
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 96
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[answer] peak RSS: 11012 MiB
+[answer] major page faults: 0
+[answer] swap after: used=0MiB total=0MiB
+[answer] vm_stat decompressions: +unknown (before=unknown after=unknown)
+[answer] wall clock: 2m12s
+[answer] swap before: used=0MiB total=0MiB
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.06s
+     Running benches/answer.rs (target/release/deps/answer-424ca75e123ec220)
+Benchmarking answer/ibff-hom-f@256,d3/answer/ibff-hom-f@256,d3
+Benchmarking answer/ibff-hom-f@256,d3/answer/ibff-hom-f@256,d3: Warming up for 3.0000 s
+Benchmarking answer/ibff-hom-f@256,d3/answer/ibff-hom-f@256,d3: Collecting 100 samples in estimated 9.1777 s (200 iterations)
+Benchmarking answer/ibff-hom-f@256,d3/answer/ibff-hom-f@256,d3: Analyzing
+	Command being timed: "cargo bench --locked -p keyword-pir-bench --bench answer -- --recipe ibff-hom-f@256,d3"
+	User time (seconds): 192.78
+	System time (seconds): 3.92
+	Percent of CPU this job got: 137%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 2:23.57
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 8246116
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 2466336
+	Voluntary context switches: 36
+	Involuntary context switches: 1240
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 104
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[answer] peak RSS: 8052 MiB
+[answer] major page faults: 0
+[answer] swap after: used=0MiB total=0MiB
+[answer] vm_stat decompressions: +unknown (before=unknown after=unknown)
+[answer] wall clock: 2m23s
+[answer] swap before: used=0MiB total=0MiB
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.08s
+     Running benches/answer.rs (target/release/deps/answer-424ca75e123ec220)
+Benchmarking answer/ibff-hom-f@1024,d3/answer/ibff-hom-f@1024,d3
+Benchmarking answer/ibff-hom-f@1024,d3/answer/ibff-hom-f@1024,d3: Warming up for 3.0000 s
+
+Warning: Unable to complete 100 samples in 5.0s. You may wish to increase target time to 15.4s, or reduce sample count to 30.
+Benchmarking answer/ibff-hom-f@1024,d3/answer/ibff-hom-f@1024,d3: Collecting 100 samples in estimated 15.440 s (100 iterations)
+Benchmarking answer/ibff-hom-f@1024,d3/answer/ibff-hom-f@1024,d3: Analyzing
+	Command being timed: "cargo bench --locked -p keyword-pir-bench --bench answer -- --recipe ibff-hom-f@1024,d3"
+	User time (seconds): 438.24
+	System time (seconds): 6.97
+	Percent of CPU this job got: 172%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 4:18.53
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 11277016
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 4321218
+	Voluntary context switches: 54
+	Involuntary context switches: 2204
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 208
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[answer] peak RSS: 11012 MiB
+[answer] major page faults: 0
+[answer] swap after: used=0MiB total=0MiB
+[answer] vm_stat decompressions: +unknown (before=unknown after=unknown)
+[answer] wall clock: 4m19s
+[answer] swap before: used=0MiB total=0MiB
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.06s
+     Running benches/answer.rs (target/release/deps/answer-424ca75e123ec220)
+Benchmarking answer/kpir-kvs-s@256,d3/answer/kpir-kvs-s@256,d3
+Benchmarking answer/kpir-kvs-s@256,d3/answer/kpir-kvs-s@256,d3: Warming up for 3.0000 s
+
+Warning: Unable to complete 100 samples in 5.0s. You may wish to increase target time to 13.4s, or reduce sample count to 30.
+Benchmarking answer/kpir-kvs-s@256,d3/answer/kpir-kvs-s@256,d3: Collecting 100 samples in estimated 13.415 s (100 iterations)
+Benchmarking answer/kpir-kvs-s@256,d3/answer/kpir-kvs-s@256,d3: Analyzing
+	Command being timed: "cargo bench --locked -p keyword-pir-bench --bench answer -- --recipe kpir-kvs-s@256,d3"
+	User time (seconds): 169.04
+	System time (seconds): 1.11
+	Percent of CPU this job got: 266%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 1:03.94
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 1610328
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 626906
+	Voluntary context switches: 27
+	Involuntary context switches: 832
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 104
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[answer] peak RSS: 1572 MiB
+[answer] major page faults: 0
+[answer] swap after: used=0MiB total=0MiB
+[answer] vm_stat decompressions: +unknown (before=unknown after=unknown)
+[answer] wall clock: 1m04s
+[answer] swap before: used=0MiB total=0MiB
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.08s
+     Running benches/answer.rs (target/release/deps/answer-424ca75e123ec220)
+Benchmarking answer/kpir-kvs-s@1024,d3/answer/kpir-kvs-s@1024,d3
+Benchmarking answer/kpir-kvs-s@1024,d3/answer/kpir-kvs-s@1024,d3: Warming up for 3.0000 s
+
+Warning: Unable to complete 100 samples in 5.0s. You may wish to increase target time to 51.5s, or reduce sample count to 10.
+Benchmarking answer/kpir-kvs-s@1024,d3/answer/kpir-kvs-s@1024,d3: Collecting 100 samples in estimated 51.463 s (100 iterations)
+Benchmarking answer/kpir-kvs-s@1024,d3/answer/kpir-kvs-s@1024,d3: Analyzing
+	Command being timed: "cargo bench --locked -p keyword-pir-bench --bench answer -- --recipe kpir-kvs-s@1024,d3"
+	User time (seconds): 747.45
+	System time (seconds): 3.67
+	Percent of CPU this job got: 296%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 4:13.73
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 6105988
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 2173318
+	Voluntary context switches: 41
+	Involuntary context switches: 3193
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 224
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[answer] peak RSS: 5962 MiB
+[answer] major page faults: 0
+[answer] swap after: used=0MiB total=0MiB
+[answer] vm_stat decompressions: +unknown (before=unknown after=unknown)
+[answer] wall clock: 4m14s
+[answer] swap before: used=0MiB total=0MiB
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.06s
+     Running benches/answer.rs (target/release/deps/answer-424ca75e123ec220)
+Benchmarking answer/kpir-kvs-f@256,d3/answer/kpir-kvs-f@256,d3
+Benchmarking answer/kpir-kvs-f@256,d3/answer/kpir-kvs-f@256,d3: Warming up for 3.0000 s
+
+Warning: Unable to complete 100 samples in 5.0s. You may wish to increase target time to 14.1s, or reduce sample count to 30.
+Benchmarking answer/kpir-kvs-f@256,d3/answer/kpir-kvs-f@256,d3: Collecting 100 samples in estimated 14.070 s (100 iterations)
+Benchmarking answer/kpir-kvs-f@256,d3/answer/kpir-kvs-f@256,d3: Analyzing
+	Command being timed: "cargo bench --locked -p keyword-pir-bench --bench answer -- --recipe kpir-kvs-f@256,d3"
+	User time (seconds): 183.23
+	System time (seconds): 3.89
+	Percent of CPU this job got: 139%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 2:13.95
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 8810788
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 2476409
+	Voluntary context switches: 39
+	Involuntary context switches: 1032
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 104
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[answer] peak RSS: 8604 MiB
+[answer] major page faults: 0
+[answer] swap after: used=0MiB total=0MiB
+[answer] vm_stat decompressions: +unknown (before=unknown after=unknown)
+[answer] wall clock: 2m14s
+[answer] swap before: used=0MiB total=0MiB
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.08s
+     Running benches/answer.rs (target/release/deps/answer-424ca75e123ec220)
+Benchmarking answer/kpir-kvs-f@1024,d3/answer/kpir-kvs-f@1024,d3
+Benchmarking answer/kpir-kvs-f@1024,d3/answer/kpir-kvs-f@1024,d3: Warming up for 3.0000 s
+
+Warning: Unable to complete 100 samples in 5.0s. You may wish to increase target time to 47.1s, or reduce sample count to 10.
+Benchmarking answer/kpir-kvs-f@1024,d3/answer/kpir-kvs-f@1024,d3: Collecting 100 samples in estimated 47.055 s (100 iterations)
+Benchmarking answer/kpir-kvs-f@1024,d3/answer/kpir-kvs-f@1024,d3: Analyzing
+	Command being timed: "cargo bench --locked -p keyword-pir-bench --bench answer -- --recipe kpir-kvs-f@1024,d3"
+	User time (seconds): 409.10
+	System time (seconds): 6.16
+	Percent of CPU this job got: 181%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 3:48.61
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 11836136
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 3951155
+	Voluntary context switches: 36
+	Involuntary context switches: 2015
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 224
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[answer] peak RSS: 11558 MiB
+[answer] major page faults: 0
+[answer] swap after: used=0MiB total=0MiB
+[answer] vm_stat decompressions: +unknown (before=unknown after=unknown)
+[answer] wall clock: 3m48s
+[answer] swap before: used=0MiB total=0MiB
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.06s
+     Running benches/answer.rs (target/release/deps/answer-424ca75e123ec220)
+Benchmarking answer/kpir-hash-s@256/answer/kpir-hash-s@256
+Benchmarking answer/kpir-hash-s@256/answer/kpir-hash-s@256: Warming up for 3.0000 s
+
+Warning: Unable to complete 100 samples in 5.0s. You may wish to increase target time to 6.1s, or reduce sample count to 80.
+Benchmarking answer/kpir-hash-s@256/answer/kpir-hash-s@256: Collecting 100 samples in estimated 6.0867 s (100 iterations)
+Benchmarking answer/kpir-hash-s@256/answer/kpir-hash-s@256: Analyzing
+	Command being timed: "cargo bench --locked -p keyword-pir-bench --bench answer -- --recipe kpir-hash-s@256"
+	User time (seconds): 229.61
+	System time (seconds): 1.20
+	Percent of CPU this job got: 327%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 1:10.46
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 1993448
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 689082
+	Voluntary context switches: 28
+	Involuntary context switches: 1094
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 104
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[answer] peak RSS: 1946 MiB
+[answer] major page faults: 0
+[answer] swap after: used=0MiB total=0MiB
+[answer] vm_stat decompressions: +unknown (before=unknown after=unknown)
+[answer] wall clock: 1m11s
+[answer] swap before: used=0MiB total=0MiB
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.06s
+     Running benches/answer.rs (target/release/deps/answer-424ca75e123ec220)
+Benchmarking answer/kpir-hash-s@1024/answer/kpir-hash-s@1024
+Benchmarking answer/kpir-hash-s@1024/answer/kpir-hash-s@1024: Warming up for 3.0000 s
+
+Warning: Unable to complete 100 samples in 5.0s. You may wish to increase target time to 26.4s, or reduce sample count to 10.
+Benchmarking answer/kpir-hash-s@1024/answer/kpir-hash-s@1024: Collecting 100 samples in estimated 26.384 s (100 iterations)
+Benchmarking answer/kpir-hash-s@1024/answer/kpir-hash-s@1024: Analyzing
+	Command being timed: "cargo bench --locked -p keyword-pir-bench --bench answer -- --recipe kpir-hash-s@1024"
+	User time (seconds): 1169.32
+	System time (seconds): 4.20
+	Percent of CPU this job got: 352%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 5:33.21
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 8361868
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 2685338
+	Voluntary context switches: 24
+	Involuntary context switches: 5742
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 112
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[answer] peak RSS: 8165 MiB
+[answer] major page faults: 0
+[answer] swap after: used=0MiB total=0MiB
+[answer] vm_stat decompressions: +unknown (before=unknown after=unknown)
+[answer] wall clock: 5m33s
+[answer] swap before: used=0MiB total=0MiB
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.08s
+     Running benches/answer.rs (target/release/deps/answer-424ca75e123ec220)
+Benchmarking answer/kpir-hash-f@256/answer/kpir-hash-f@256
+Benchmarking answer/kpir-hash-f@256/answer/kpir-hash-f@256: Warming up for 3.0000 s
+Benchmarking answer/kpir-hash-f@256/answer/kpir-hash-f@256: Collecting 100 samples in estimated 9.9252 s (200 iterations)
+Benchmarking answer/kpir-hash-f@256/answer/kpir-hash-f@256: Analyzing
+	Command being timed: "cargo bench --locked -p keyword-pir-bench --bench answer -- --recipe kpir-hash-f@256"
+	User time (seconds): 222.62
+	System time (seconds): 1.08
+	Percent of CPU this job got: 317%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 1:10.42
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 1588932
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 568745
+	Voluntary context switches: 34
+	Involuntary context switches: 1050
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 224
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[answer] peak RSS: 1551 MiB
+[answer] major page faults: 0
+[answer] swap after: used=0MiB total=0MiB
+[answer] vm_stat decompressions: +unknown (before=unknown after=unknown)
+[answer] wall clock: 1m11s
+[answer] swap before: used=0MiB total=0MiB
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.06s
+     Running benches/answer.rs (target/release/deps/answer-424ca75e123ec220)
+Benchmarking answer/kpir-hash-f@1024/answer/kpir-hash-f@1024
+Benchmarking answer/kpir-hash-f@1024/answer/kpir-hash-f@1024: Warming up for 3.0000 s
+
+Warning: Unable to complete 100 samples in 5.0s. You may wish to increase target time to 22.6s, or reduce sample count to 20.
+Benchmarking answer/kpir-hash-f@1024/answer/kpir-hash-f@1024: Collecting 100 samples in estimated 22.584 s (100 iterations)
+Benchmarking answer/kpir-hash-f@1024/answer/kpir-hash-f@1024: Analyzing
+	Command being timed: "cargo bench --locked -p keyword-pir-bench --bench answer -- --recipe kpir-hash-f@1024"
+	User time (seconds): 1254.36
+	System time (seconds): 3.88
+	Percent of CPU this job got: 358%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 5:50.61
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 7441288
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 2430803
+	Voluntary context switches: 28
+	Involuntary context switches: 6153
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 112
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[answer] peak RSS: 7266 MiB
+[answer] major page faults: 0
+[answer] swap after: used=0MiB total=0MiB
+[answer] vm_stat decompressions: +unknown (before=unknown after=unknown)
+[answer] wall clock: 5m50s
+[answer] swap before: used=0MiB total=0MiB
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.08s
+     Running benches/answer.rs (target/release/deps/answer-424ca75e123ec220)
+Benchmarking answer/risepir-s@256/answer/risepir-s@256
+Benchmarking answer/risepir-s@256/answer/risepir-s@256: Warming up for 3.0000 s
+Benchmarking answer/risepir-s@256/answer/risepir-s@256: Collecting 100 samples in estimated 8.9809 s (200 iterations)
+Benchmarking answer/risepir-s@256/answer/risepir-s@256: Analyzing
+	Command being timed: "cargo bench --locked -p keyword-pir-bench --bench answer -- --recipe risepir-s@256"
+	User time (seconds): 133.99
+	System time (seconds): 1.24
+	Percent of CPU this job got: 270%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:50.08
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 1330568
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 628009
+	Voluntary context switches: 43
+	Involuntary context switches: 685
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 224
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[answer] peak RSS: 1299 MiB
+[answer] major page faults: 0
+[answer] swap after: used=0MiB total=0MiB
+[answer] vm_stat decompressions: +unknown (before=unknown after=unknown)
+[answer] wall clock: 0m50s
+[answer] swap before: used=0MiB total=0MiB
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.06s
+     Running benches/answer.rs (target/release/deps/answer-424ca75e123ec220)
+Benchmarking answer/risepir-s@1024/answer/risepir-s@1024
+Benchmarking answer/risepir-s@1024/answer/risepir-s@1024: Warming up for 3.0000 s
+
+Warning: Unable to complete 100 samples in 5.0s. You may wish to increase target time to 15.9s, or reduce sample count to 30.
+Benchmarking answer/risepir-s@1024/answer/risepir-s@1024: Collecting 100 samples in estimated 15.864 s (100 iterations)
+Benchmarking answer/risepir-s@1024/answer/risepir-s@1024: Analyzing
+	Command being timed: "cargo bench --locked -p keyword-pir-bench --bench answer -- --recipe risepir-s@1024"
+	User time (seconds): 597.43
+	System time (seconds): 3.77
+	Percent of CPU this job got: 334%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 2:59.87
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 4948148
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 2140099
+	Voluntary context switches: 30
+	Involuntary context switches: 2676
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 112
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[answer] peak RSS: 4832 MiB
+[answer] major page faults: 0
+[answer] swap after: used=0MiB total=0MiB
+[answer] vm_stat decompressions: +unknown (before=unknown after=unknown)
+[answer] wall clock: 3m00s
+[answer] swap before: used=0MiB total=0MiB
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.06s
+     Running benches/answer.rs (target/release/deps/answer-424ca75e123ec220)
+Benchmarking answer/risepir-f@256/answer/risepir-f@256
+Benchmarking answer/risepir-f@256/answer/risepir-f@256: Warming up for 3.0000 s
+Benchmarking answer/risepir-f@256/answer/risepir-f@256: Collecting 100 samples in estimated 6.5831 s (200 iterations)
+Benchmarking answer/risepir-f@256/answer/risepir-f@256: Analyzing
+	Command being timed: "cargo bench --locked -p keyword-pir-bench --bench answer -- --recipe risepir-f@256"
+	User time (seconds): 73.16
+	System time (seconds): 1.44
+	Percent of CPU this job got: 207%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:35.95
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 2555356
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 885772
+	Voluntary context switches: 26
+	Involuntary context switches: 398
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 112
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[answer] peak RSS: 2495 MiB
+[answer] major page faults: 0
+[answer] swap after: used=0MiB total=0MiB
+[answer] vm_stat decompressions: +unknown (before=unknown after=unknown)
+[answer] wall clock: 0m36s
+[answer] swap before: used=0MiB total=0MiB
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.06s
+     Running benches/answer.rs (target/release/deps/answer-424ca75e123ec220)
+Benchmarking answer/risepir-f@1024/answer/risepir-f@1024
+Benchmarking answer/risepir-f@1024/answer/risepir-f@1024: Warming up for 3.0000 s
+
+Warning: Unable to complete 100 samples in 5.0s. You may wish to increase target time to 13.8s, or reduce sample count to 30.
+Benchmarking answer/risepir-f@1024/answer/risepir-f@1024: Collecting 100 samples in estimated 13.793 s (100 iterations)
+Benchmarking answer/risepir-f@1024/answer/risepir-f@1024: Analyzing
+	Command being timed: "cargo bench --locked -p keyword-pir-bench --bench answer -- --recipe risepir-f@1024"
+	User time (seconds): 234.28
+	System time (seconds): 3.57
+	Percent of CPU this job got: 263%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 1:30.29
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 5099484
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 2161880
+	Voluntary context switches: 31
+	Involuntary context switches: 1695
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 120
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[answer] peak RSS: 4979 MiB
+[answer] major page faults: 0
+[answer] swap after: used=0MiB total=0MiB
+[answer] vm_stat decompressions: +unknown (before=unknown after=unknown)
+[answer] wall clock: 1m31s
+[answer] swap before: used=0MiB total=0MiB
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.08s
+     Running benches/answer.rs (target/release/deps/answer-424ca75e123ec220)
+Benchmarking answer/chalamet-layout-f@256/answer/chalamet-layout-f@256
+Benchmarking answer/chalamet-layout-f@256/answer/chalamet-layout-f@256: Warming up for 3.0000 s
+Benchmarking answer/chalamet-layout-f@256/answer/chalamet-layout-f@256: Collecting 100 samples in estimated 9.0845 s (200 iterations)
+Benchmarking answer/chalamet-layout-f@256/answer/chalamet-layout-f@256: Analyzing
+	Command being timed: "cargo bench --locked -p keyword-pir-bench --bench answer -- --recipe chalamet-layout-f@256"
+	User time (seconds): 118.01
+	System time (seconds): 3.64
+	Percent of CPU this job got: 177%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 1:08.52
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 8246340
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 2339140
+	Voluntary context switches: 45
+	Involuntary context switches: 654
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 224
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[answer] peak RSS: 8053 MiB
+[answer] major page faults: 0
+[answer] swap after: used=0MiB total=0MiB
+[answer] vm_stat decompressions: +unknown (before=unknown after=unknown)
+[answer] wall clock: 1m08s
+[answer] swap before: used=0MiB total=0MiB
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.06s
+     Running benches/answer.rs (target/release/deps/answer-424ca75e123ec220)
+Benchmarking answer/chalamet-layout-f@1024/answer/chalamet-layout-f@1024
+Benchmarking answer/chalamet-layout-f@1024/answer/chalamet-layout-f@1024: Warming up for 3.0000 s
+
+Warning: Unable to complete 100 samples in 5.0s. You may wish to increase target time to 15.6s, or reduce sample count to 30.
+Benchmarking answer/chalamet-layout-f@1024/answer/chalamet-layout-f@1024: Collecting 100 samples in estimated 15.586 s (100 iterations)
+Benchmarking answer/chalamet-layout-f@1024/answer/chalamet-layout-f@1024: Analyzing
+	Command being timed: "cargo bench --locked -p keyword-pir-bench --bench answer -- --recipe chalamet-layout-f@1024"
+	User time (seconds): 310.32
+	System time (seconds): 6.01
+	Percent of CPU this job got: 244%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 2:09.51
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 11270868
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 3816314
+	Voluntary context switches: 25
+	Involuntary context switches: 1442
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 120
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[answer] peak RSS: 11006 MiB
+[answer] major page faults: 0
+[answer] swap after: used=0MiB total=0MiB
+[answer] vm_stat decompressions: +unknown (before=unknown after=unknown)
+[answer] wall clock: 2m10s
+[answer] swap before: used=0MiB total=0MiB
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.06s
+     Running benches/answer.rs (target/release/deps/answer-424ca75e123ec220)
+Benchmarking answer/kpir-index-s@256/answer/kpir-index-s@256
+Benchmarking answer/kpir-index-s@256/answer/kpir-index-s@256: Warming up for 3.0000 s
+Benchmarking answer/kpir-index-s@256/answer/kpir-index-s@256: Collecting 100 samples in estimated 9.4725 s (200 iterations)
+Benchmarking answer/kpir-index-s@256/answer/kpir-index-s@256: Analyzing
+	Command being timed: "cargo bench --locked -p keyword-pir-bench --bench answer -- --recipe kpir-index-s@256"
+	User time (seconds): 174.50
+	System time (seconds): 1.19
+	Percent of CPU this job got: 290%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 1:00.44
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 1653220
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 647743
+	Voluntary context switches: 28
+	Involuntary context switches: 1255
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 120
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[answer] peak RSS: 1614 MiB
+[answer] major page faults: 0
+[answer] swap after: used=0MiB total=0MiB
+[answer] vm_stat decompressions: +unknown (before=unknown after=unknown)
+[answer] wall clock: 1m00s
+[answer] swap before: used=0MiB total=0MiB
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.06s
+     Running benches/answer.rs (target/release/deps/answer-424ca75e123ec220)
+Benchmarking answer/kpir-index-s@1024/answer/kpir-index-s@1024
+Benchmarking answer/kpir-index-s@1024/answer/kpir-index-s@1024: Warming up for 3.0000 s
+
+Warning: Unable to complete 100 samples in 5.0s. You may wish to increase target time to 20.7s, or reduce sample count to 20.
+Benchmarking answer/kpir-index-s@1024/answer/kpir-index-s@1024: Collecting 100 samples in estimated 20.695 s (100 iterations)
+Benchmarking answer/kpir-index-s@1024/answer/kpir-index-s@1024: Analyzing
+	Command being timed: "cargo bench --locked -p keyword-pir-bench --bench answer -- --recipe kpir-index-s@1024"
+	User time (seconds): 873.81
+	System time (seconds): 4.13
+	Percent of CPU this job got: 347%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 4:12.35
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 7297816
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 2513736
+	Voluntary context switches: 26
+	Involuntary context switches: 3632
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 120
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[answer] peak RSS: 7126 MiB
+[answer] major page faults: 0
+[answer] swap after: used=0MiB total=0MiB
+[answer] vm_stat decompressions: +unknown (before=unknown after=unknown)
+[answer] wall clock: 4m13s
+[answer] swap before: used=0MiB total=0MiB
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.08s
+     Running benches/answer.rs (target/release/deps/answer-424ca75e123ec220)
+Benchmarking answer/lanepir-s@256/answer/lanepir-s@256
+Benchmarking answer/lanepir-s@256/answer/lanepir-s@256: Warming up for 3.0000 s
+Benchmarking answer/lanepir-s@256/answer/lanepir-s@256: Collecting 100 samples in estimated 8.1516 s (200 iterations)
+Benchmarking answer/lanepir-s@256/answer/lanepir-s@256: Analyzing
+	Command being timed: "cargo bench --locked -p keyword-pir-bench --bench answer -- --recipe lanepir-s@256"
+	User time (seconds): 165.10
+	System time (seconds): 1.36
+	Percent of CPU this job got: 268%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 1:02.08
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 1935520
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 747271
+	Voluntary context switches: 39
+	Involuntary context switches: 3221
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 240
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[answer] peak RSS: 1890 MiB
+[answer] major page faults: 0
+[answer] swap after: used=0MiB total=0MiB
+[answer] vm_stat decompressions: +unknown (before=unknown after=unknown)
+[answer] wall clock: 1m02s
+[answer] swap before: used=0MiB total=0MiB
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.06s
+     Running benches/answer.rs (target/release/deps/answer-424ca75e123ec220)
+Benchmarking answer/lanepir-s@1024/answer/lanepir-s@1024
+Benchmarking answer/lanepir-s@1024/answer/lanepir-s@1024: Warming up for 3.0000 s
+
+Warning: Unable to complete 100 samples in 5.0s. You may wish to increase target time to 14.9s, or reduce sample count to 30.
+Benchmarking answer/lanepir-s@1024/answer/lanepir-s@1024: Collecting 100 samples in estimated 14.882 s (100 iterations)
+Benchmarking answer/lanepir-s@1024/answer/lanepir-s@1024: Analyzing
+	Command being timed: "cargo bench --locked -p keyword-pir-bench --bench answer -- --recipe lanepir-s@1024"
+	User time (seconds): 675.68
+	System time (seconds): 5.82
+	Percent of CPU this job got: 331%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 3:25.34
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 6623680
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 3509983
+	Voluntary context switches: 154
+	Involuntary context switches: 3171
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 120
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[answer] peak RSS: 6468 MiB
+[answer] major page faults: 0
+[answer] swap after: used=0MiB total=0MiB
+[answer] vm_stat decompressions: +unknown (before=unknown after=unknown)
+[answer] wall clock: 3m25s
+[answer] swap before: used=0MiB total=0MiB
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.06s
+     Running benches/answer.rs (target/release/deps/answer-424ca75e123ec220)
+Benchmarking answer/lanepir-f@256/answer/lanepir-f@256
+Benchmarking answer/lanepir-f@256/answer/lanepir-f@256: Warming up for 3.0000 s
+Benchmarking answer/lanepir-f@256/answer/lanepir-f@256: Collecting 100 samples in estimated 6.3635 s (200 iterations)
+Benchmarking answer/lanepir-f@256/answer/lanepir-f@256: Analyzing
+	Command being timed: "cargo bench --locked -p keyword-pir-bench --bench answer -- --recipe lanepir-f@256"
+	User time (seconds): 162.75
+	System time (seconds): 2.21
+	Percent of CPU this job got: 144%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 1:53.90
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 2915284
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 1309484
+	Voluntary context switches: 61
+	Involuntary context switches: 1015
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 120
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[answer] peak RSS: 2846 MiB
+[answer] major page faults: 0
+[answer] swap after: used=0MiB total=0MiB
+[answer] vm_stat decompressions: +unknown (before=unknown after=unknown)
+[answer] wall clock: 1m54s
+[answer] swap before: used=0MiB total=0MiB
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.07s
+     Running benches/answer.rs (target/release/deps/answer-424ca75e123ec220)
+Benchmarking answer/lanepir-f@1024/answer/lanepir-f@1024
+Benchmarking answer/lanepir-f@1024/answer/lanepir-f@1024: Warming up for 3.0000 s
+
+Warning: Unable to complete 100 samples in 5.0s. You may wish to increase target time to 13.2s, or reduce sample count to 30.
+Benchmarking answer/lanepir-f@1024/answer/lanepir-f@1024: Collecting 100 samples in estimated 13.171 s (100 iterations)
+Benchmarking answer/lanepir-f@1024/answer/lanepir-f@1024: Analyzing
+	Command being timed: "cargo bench --locked -p keyword-pir-bench --bench answer -- --recipe lanepir-f@1024"
+	User time (seconds): 353.20
+	System time (seconds): 5.89
+	Percent of CPU this job got: 205%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 2:55.06
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 8063572
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 3660863
+	Voluntary context switches: 78
+	Involuntary context switches: 1911
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 240
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[answer] peak RSS: 7874 MiB
+[answer] major page faults: 0
+[answer] swap after: used=0MiB total=0MiB
+[answer] vm_stat decompressions: +unknown (before=unknown after=unknown)
+[answer] wall clock: 2m55s

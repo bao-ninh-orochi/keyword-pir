@@ -66,7 +66,10 @@
 # may be gone, so it is fetched while the agent is there. It never prompts
 # (GIT_TERMINAL_PROMPT=0, ssh BatchMode); on failure the script stops with the
 # fix. Keep the `ssh -A` session open until the log says the baselines were
-# fetched; a new VM must accept GitHub's host key first (`ssh -T git@github.com`).
+# fetched. A new VM needs GitHub's host key first: scripts/cloud/provision.sh
+# installs it, checked against GitHub's published fingerprints. Without the
+# baselines step no agent is needed: deliver the repository as a git bundle
+# (scripts/cloud/provision.sh --repo FILE).
 #
 # VM A: --verify-pins --only machine,toolchain,pins,params,table2,expansion,appb,report
 # VM B: --verify-pins --only machine,toolchain,pins,params,table3,setup,baselines,report,drift
@@ -182,14 +185,15 @@ export_provenance
 LOG_FILE="$RESULTS_DIR/reproduce.log"
 
 # The exact command that continues this run, printed by run_step on failure.
-RESUME_PREFIX="scripts/reproduce-paper.sh --results-dir $RESULTS_DIR"
+# The values are shell-quoted (printf %q) so a path with spaces pastes back.
+RESUME_PREFIX="scripts/reproduce-paper.sh --results-dir $(printf '%q' "$RESULTS_DIR")"
 [ "$DEV" -eq 1 ] && RESUME_PREFIX="$RESUME_PREFIX --dev"
-[ -z "$ONLY" ] || RESUME_PREFIX="$RESUME_PREFIX --only $ONLY"
-[ -z "$TABLES" ] || RESUME_PREFIX="$RESUME_PREFIX --tables $TABLES"
+[ -z "$ONLY" ] || RESUME_PREFIX="$RESUME_PREFIX --only $(printf '%q' "$ONLY")"
+[ -z "$TABLES" ] || RESUME_PREFIX="$RESUME_PREFIX --tables $(printf '%q' "$TABLES")"
 [ "$WITH_BASELINES" -eq 0 ] || RESUME_PREFIX="$RESUME_PREFIX --with-baselines"
 [ "$SKIP_SETUP" -eq 0 ] || RESUME_PREFIX="$RESUME_PREFIX --skip-setup"
 [ "$VERIFY_PINS" -eq 0 ] || RESUME_PREFIX="$RESUME_PREFIX --verify-pins"
-[ -z "$MAX_MEM_GB" ] || RESUME_PREFIX="$RESUME_PREFIX --max-mem-gb $MAX_MEM_GB"
+[ -z "$MAX_MEM_GB" ] || RESUME_PREFIX="$RESUME_PREFIX --max-mem-gb $(printf '%q' "$MAX_MEM_GB")"
 export KWPIR_RESUME_PREFIX="$RESUME_PREFIX"
 
 # ---------------------------------------------------------------------------
@@ -241,6 +245,12 @@ _at_or_after_resume() {
   if [ "$1" = "$RESUME_FROM" ]; then _reached_resume_point=1; return 0; fi
   return 1
 }
+
+# --resume-from a step the selection skips would run nothing and still report
+# success (every later selected step looks "before the resume point"): refuse.
+if [ -n "$RESUME_FROM" ] && ! _selected "$RESUME_FROM"; then
+  die "reproduce-paper: --resume-from $RESUME_FROM names a step this selection skips (--only, --tables, --skip-setup or a missing --with-baselines); resume from a selected step"
+fi
 
 # ETA text only, printed by run_step before each step.
 _step_eta() {
@@ -305,6 +315,9 @@ _TOOLCHAIN_RECORD='out="$1"
   (shasum -a 256 Cargo.lock 2>/dev/null || sha256sum Cargo.lock) | cut -d" " -f1
   printf "git describe: "
   git describe --tags --always --dirty 2>/dev/null || echo unknown
+  printf "codegen environment (empty on a contract run): "
+  env | grep -E "$KWPIR_CONTRACT_ENV_RE" | tr "\n" " " || true
+  echo
 } >"$out"
 cargo build --release --locked -p keyword-pir-bench
 cargo bench --no-run --locked -p keyword-pir-bench'
@@ -489,7 +502,7 @@ if _will_run baselines; then
     log "[preflight] fetching the baselines at their pinned commits (baselines.sh --fetch-only)"
     if ! GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -o BatchMode=yes" \
       "$SCRIPT_DIR/baselines.sh" --fetch-only 2>&1 | tee -a "$LOG_FILE" >&2; then
-      die "reproduce-paper: the baselines could not be fetched; the baselines step would fail hours from now. Connect with 'ssh -A' (a forwarded agent) or run 'gh auth login' and set KWPIR_CHALAMET_REPO_URL to an https URL; on a new VM accept GitHub's host key first ('ssh -T git@github.com')."
+      die "reproduce-paper: the baselines could not be fetched; the baselines step would fail hours from now. Connect with 'ssh -A' (a forwarded agent) or run 'gh auth login' and set KWPIR_CHALAMET_REPO_URL to an https URL; on a new VM run scripts/cloud/provision.sh first, which installs GitHub's host key."
     fi
   fi
 fi
@@ -512,15 +525,22 @@ if [ "$DRY_RUN" -eq 1 ]; then
   exit 0
 fi
 
+# results/latest is a relative link, and only to a directory under results/
+# (an absolute link into a scratch directory dangles once that is deleted).
 LATEST_LINK="$ROOT/results/latest"
-mkdir -p "$ROOT/results"
-if [ -L "$LATEST_LINK" ] || [ ! -e "$LATEST_LINK" ]; then
-  # -n keeps the replacement from being fooled by a symlink that points at a
-  # directory; the guard keeps it away from a real file or directory.
-  ln -sfn "$RESULTS_DIR" "$LATEST_LINK"
-else
-  warn "reproduce-paper: $LATEST_LINK exists and is not a symlink -- left untouched"
-fi
+case "$RESULTS_DIR" in
+  "$ROOT"/results/*)
+    mkdir -p "$ROOT/results"
+    if [ -L "$LATEST_LINK" ] || [ ! -e "$LATEST_LINK" ]; then
+      # -n keeps the replacement from being fooled by a symlink that points at a
+      # directory; the guard keeps it away from a real file or directory.
+      ln -sfn "${RESULTS_DIR#"$ROOT"/results/}" "$LATEST_LINK"
+    else
+      warn "reproduce-paper: $LATEST_LINK exists and is not a symlink -- left untouched"
+    fi
+    ;;
+  *) log "reproduce-paper: $RESULTS_DIR is not under $ROOT/results; results/latest left as it is" ;;
+esac
 
 ok "reproduce-paper: complete -- steps:${RAN:- none}"
 ok "reproduce-paper: report -> $RESULTS_DIR/report/summary.md (also est-map.md, tables.tex)"
