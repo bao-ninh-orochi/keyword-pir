@@ -128,15 +128,26 @@ fn check_bounds(b: &Bounds, lanes: u32) {
     assert_eq!(b.delta.terms[0].basis, Basis::Proven("Prop. 4"));
 }
 
+/// The plan tolerance of the lane suites, per tier (#204). The model matches the built shape at the
+/// tiny tier (`m` = 50 and 200: measured drift 0) and within 11 percent at `m` = 2000 and 20 000
+/// (measured 0.1095 for the any-lane `rows * lanes`, from the small and heavy tiers); the margins
+/// are 0.05 and 0.12, so a planner that is off by half in `rho` fails every tier.
+fn plan_tolerance() -> f64 {
+    match Tier::from_env() {
+        Tier::Tiny => 0.05,
+        Tier::Small | Tier::Heavy => 0.12,
+    }
+}
+
 keyword_pir_conformance!(
     lanepir_s_conformance,
     LinearReduction::new(Counting::new(SimplePir::tiny()), lane_s()).unwrap(),
     counters = |r| r.pir().counters(),
-    plan_tolerance = 0.9
+    plan_tolerance = plan_tolerance()
 );
 keyword_pir_conformance!(
     lanepir_f_conformance,
     LinearReduction::new(Counting::new(FrodoPir::tiny()), lane_f()).unwrap(),
     counters = |r| r.pir().counters(),
-    plan_tolerance = 0.9
+    plan_tolerance = plan_tolerance()
 );

@@ -67,6 +67,17 @@ lane_structure_conformance!(
     digest = |l: &Lane<u32>| format!("{l:?}").into_bytes()
 );
 
+/// The plan tolerance of the lane suites, per tier (#204). The model matches the built shape at the
+/// tiny tier (`m` = 50 and 200: measured drift 0) and within 11 percent at `m` = 2000 and 20 000
+/// (measured 0.1095 for the any-lane `rows * lanes`, from the small and heavy tiers); the margins
+/// are 0.05 and 0.12, so a planner that is off by half in `rho` fails every tier.
+fn plan_tolerance() -> f64 {
+    match Tier::from_env() {
+        Tier::Tiny => 0.05,
+        Tier::Small | Tier::Heavy => 0.12,
+    }
+}
+
 type Lp = LanePlacement<RibbonLanes<u128>>;
 
 fn any(f: u32) -> Lp {
@@ -100,12 +111,12 @@ linear_adapter_conformance!(
     any(64),
     small_f = any(8),
     mismatch = hash(64),
-    plan_tolerance = 0.9
+    plan_tolerance = plan_tolerance()
 );
 linear_adapter_conformance!(
     lane_hash,
     hash(64),
     small_f = hash(8),
     mismatch = any(64),
-    plan_tolerance = 0.9
+    plan_tolerance = plan_tolerance()
 );
