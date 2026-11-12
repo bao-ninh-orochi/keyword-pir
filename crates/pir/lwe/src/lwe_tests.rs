@@ -97,6 +97,39 @@ fn round_trip_every_policy_simple() {
     round_trip(SimplePir::tiny());
 }
 
+/// F-LWEA-01: a `Fixed` shape with slack rows is built as planned (`plan == plan_for`), and every
+/// index below `rows·lanes` reads back (the cells, then zeros).
+#[test]
+fn fixed_shape_with_slack_rows_is_built_as_planned() {
+    fn check<S: LweScheme>(base: LwePir<S>) {
+        let pir = base.with_shape(ShapePolicy::Fixed { rows: 10, lanes: 2 });
+        let db = cells(8, 5, 1, 4);
+        let reference = db.clone();
+        let shape = DbShape {
+            cells: 5,
+            width: 1,
+            space: space(8),
+        };
+        let planned = pir.plan(&shape).unwrap();
+        let setup = pir.setup(db, &mut ctx(5), &mut rng(5)).unwrap();
+        assert_eq!(setup.public.rows(), 10);
+        assert_eq!(setup.public.lanes(), 2);
+        assert_eq!(planned, pir.plan_for(&setup.public).unwrap());
+        let (pp, mut cp, sdb) = (setup.public, setup.client, setup.server);
+        for i in 0..20u64 {
+            let (q, st) = pir.query(&pp, &mut cp, i, &mut rng(i as u8)).unwrap();
+            let ans = pir.answer(&pp, &sdb, &q).unwrap();
+            let got = pir.recover(&pp, &mut cp, st, &ans).unwrap();
+            let want = reference
+                .cell(i)
+                .map_or_else(|| vec![0u16], <[u16]>::to_vec);
+            assert_eq!(got, want, "{} index {i}", S::NAME);
+        }
+    }
+    check(FrodoPir::tiny());
+    check(SimplePir::tiny());
+}
+
 #[test]
 fn round_trip_through_a_deserialized_public() {
     // client_init rebuilds A from pp alone (lazily, on the first query).

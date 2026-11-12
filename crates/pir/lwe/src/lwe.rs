@@ -37,7 +37,9 @@ pub enum ShapePolicy {
     Square,
     /// `L` lanes, `rho = ceil(N/L)`. `Lanes(0)` is rejected.
     Lanes(u32),
-    /// The given arrangement; requires `N <= rows·lanes`.
+    /// The given arrangement; requires `N <= rows·lanes`. `setup` builds exactly `rows` rows: the
+    /// cells fill the matrix row by row and the slack (`rows·lanes - N` cells, and any whole rows
+    /// past `ceil(N/lanes)`) is zero, readable like the tail padding of every other policy (D82 (3)).
     Fixed {
         /// Rows `rho`.
         rows: u32,
@@ -587,6 +589,25 @@ impl LwePir<Simple> {
     }
 }
 
+/// Append zero rows until `matrix` has `rows` rows (a `Fixed` shape with slack). The caller has
+/// already checked `rows·omega` against the limits; a matrix of `rows` or more rows is returned
+/// unchanged.
+fn pad_rows(matrix: CellMatrix, rows: u32) -> Result<CellMatrix> {
+    if matrix.rows() >= rows {
+        return Ok(matrix);
+    }
+    let (space, lanes, width) = (matrix.space(), matrix.lanes(), matrix.width());
+    let total = u64::from(rows) * u64::from(lanes) * u64::from(width);
+    let total = usize::try_from(total).map_err(|_| Error::TooLarge {
+        what: "matrix elements",
+        words: total,
+        max: u64::try_from(usize::MAX).unwrap_or(u64::MAX),
+    })?;
+    let mut data = matrix.into_data();
+    data.resize(total, 0);
+    CellMatrix::new(space, rows, lanes, width, data)
+}
+
 fn to_u16(v: &[u32]) -> Result<Vec<u16>> {
     v.iter()
         .map(|&x| u16::try_from(x).map_err(|_| Error::invariant("recovered element exceeds u16")))
@@ -808,7 +829,7 @@ impl<S: LweScheme> IndexPir for LwePir<S> {
         let (rows, lanes) = self.cfg.shape.resolve(db.len(), db.width())?;
         // Limits first: `into_matrix` pads the tail, so check the arranged size before it runs.
         self.check_buffers(ctx.limits(), rows, lanes, db.width())?;
-        let matrix = db.into_matrix(lanes)?;
+        let matrix = pad_rows(db.into_matrix(lanes)?, rows)?;
         self.build(matrix, ctx)
     }
 
