@@ -16,7 +16,7 @@ use keyword_pir_compose::{
 };
 use keyword_pir_core::{
     Adapter, AdditivePir, BuildCtx, Error, IndexPir, KeywordPir, KvSource, LinearAdapter,
-    LinearAnswerPir, Partite, PayloadCodec, PlainSpace, Result, StoreShape,
+    LinearAnswerPir, Partite, PayloadCodec, PirInfo, PlainSpace, Result, StoreShape,
 };
 use keyword_pir_lwe::{Frodo, LwePir, LweScheme, Simple};
 use keyword_pir_mphf::{Mphf, MphfAlgo};
@@ -166,6 +166,11 @@ fn probe_linear<L: LinearAdapter>(
 
 /// A keyword PIR the bench and the end-to-end tests can drive: implemented by the four reductions.
 pub trait BenchKeyword: KeywordPir {
+    /// The catalogue metadata of the index PIR under the reduction, so that a bench can tell whether the
+    /// parameters carry a security claim (`PirInfo::security`; an LWE dimension or centering other than the
+    /// default has none).
+    fn pir_info(&self) -> PirInfo;
+
     /// Run the adapter alone (fit, place, solve, peel; no PIR setup) and report the shape it fixes. The adapter's
     /// phases are appended to `ctx`.
     ///
@@ -214,18 +219,30 @@ pub struct AggProbe<'a> {
 }
 
 impl<P: IndexPir, A: Adapter> BenchKeyword for GenericReduction<P, A> {
+    fn pir_info(&self) -> PirInfo {
+        self.pir().info()
+    }
+
     fn probe_shape(&self, kv: &dyn KvSource, ctx: &mut BuildCtx) -> Result<ShapeProbe> {
         probe_adapter(self.adapter(), self.pir().plain_space(), kv, ctx)
     }
 }
 
 impl<P: IndexPir, A: Adapter + Partite> BenchKeyword for PartiteReduction<P, A> {
+    fn pir_info(&self) -> PirInfo {
+        self.pir().info()
+    }
+
     fn probe_shape(&self, kv: &dyn KvSource, ctx: &mut BuildCtx) -> Result<ShapeProbe> {
         probe_adapter(self.adapter(), self.pir().plain_space(), kv, ctx)
     }
 }
 
 impl<P: LinearAnswerPir, A: LinearAdapter> BenchKeyword for LinearReduction<P, A> {
+    fn pir_info(&self) -> PirInfo {
+        self.pir().info()
+    }
+
     fn pir_answer<'a>(
         &'a self,
         pp: &'a Self::Public,
@@ -252,6 +269,10 @@ where
     P: AdditivePir,
     A: Adapter + Partite + keyword_pir_core::Mergeable,
 {
+    fn pir_info(&self) -> PirInfo {
+        self.pir().info()
+    }
+
     fn probe_shape(&self, kv: &dyn KvSource, ctx: &mut BuildCtx) -> Result<ShapeProbe> {
         probe_adapter(self.adapter(), self.pir().plain_space(), kv, ctx)
     }

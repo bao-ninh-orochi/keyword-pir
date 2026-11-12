@@ -74,7 +74,7 @@ use std::time::{Duration, Instant};
 use criterion::{Criterion, Throughput};
 
 use crate::error::BenchError;
-use crate::guard::CpuWatch;
+use crate::guard::{CpuWatch, ThreadVerdict};
 
 // ---------------------------------------------------------------------
 // The Criterion contract
@@ -412,6 +412,7 @@ where
         knobs: *knobs,
         contract: non_contract.is_empty(),
         non_contract,
+        thread_check: watch.verdict(),
         token: ContractToken(()),
     })
 }
@@ -471,6 +472,7 @@ pub struct Measured {
     knobs: ContractKnobs,
     contract: bool,
     non_contract: Vec<&'static str>,
+    thread_check: ThreadVerdict,
     token: ContractToken,
 }
 
@@ -489,6 +491,7 @@ impl Measured {
             } else {
                 vec!["samples"]
             },
+            thread_check: ThreadVerdict::Unchecked,
             token: ContractToken(()),
         }
     }
@@ -521,6 +524,12 @@ impl Measured {
     #[must_use]
     pub fn non_contract(&self) -> &[&'static str] {
         &self.non_contract
+    }
+
+    /// What the CPU-time watch of the timed regions found (`run.json` `threads_check`).
+    #[must_use]
+    pub fn thread_check(&self) -> ThreadVerdict {
+        self.thread_check
     }
 
     /// The knob and timing columns of an `answer` row that this run produced, as the exact text the row carries

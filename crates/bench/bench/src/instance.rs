@@ -19,9 +19,9 @@ use sha2::{Digest, Sha256};
 
 use crate::analytic::memory_estimate;
 use crate::csv::{Kind, RowBuilder};
-use crate::env::{RunMeta, SetupMode};
+use crate::env::{BuildInfo, RunMeta, SetupMode};
 use crate::error::BenchError;
-use crate::guard;
+use crate::guard::{self, ThreadVerdict};
 use crate::measure::{self, ContractKnobs, Measured};
 use crate::phases;
 use crate::pins::PinFacts;
@@ -178,12 +178,39 @@ pub struct ScaleFacts {
     pub pins_in_recipe: bool,
     /// The built instance was checked against existing pins.
     pub pinned: bool,
+    /// This binary was built as the contract says (no codegen `RUSTFLAGS`, no `CARGO_PROFILE_*`, opt-level 3).
+    pub build_ok: bool,
+    /// The index PIR's parameters carry a security claim (`PirInfo::security`).
+    pub security_claim: bool,
+}
+
+impl ScaleFacts {
+    /// The build and security facts of a run of `k`: this binary's [`BuildInfo`] and the PIR's metadata.
+    #[must_use]
+    pub fn of_build<K: BenchKeyword>(k: &K, dev: bool, pins_in_recipe: bool, pinned: bool) -> Self {
+        let deviations = BuildInfo::current().deviations();
+        if !deviations.is_empty() {
+            eprintln!(
+                "bench: this binary was not built as the contract says ({}); its rows are not contract rows \
+                 (reason `build`)",
+                deviations.join("; ")
+            );
+        }
+        Self {
+            dev,
+            pins_in_recipe,
+            pinned,
+            build_ok: deviations.is_empty(),
+            security_claim: k.pir_info().security.is_some(),
+        }
+    }
 }
 
 /// The reasons a run is not a contract run (the `non_contract` column), besides the Criterion knobs: the
-/// caller's overrides, then `insecure` (a MockPir arm), `dev` (a scale flag, or a recipe that is not at the paper
-/// scale), `fast` (the `fast` kernel profile) and `unpinned` (a recipe pinned in the recipe file that has no
-/// pins yet). `docs/design.md` and `REPRODUCIBILITY.md` say rows of a dev or fast run are not contract rows
+/// caller's overrides, then `insecure` (a MockPir arm), `no-security-claim` (an LWE dimension or centering the
+/// PIR makes no security claim for), `dev` (a scale flag, or a recipe that is not at the paper scale), `fast`
+/// (the `fast` kernel profile), `build` (a binary not built as the contract says, F-BENA-27) and `unpinned` (a
+/// recipe pinned in the recipe file that has no pins yet). `docs/design.md` and `REPRODUCIBILITY.md` say rows of a dev or fast run are not contract rows
 /// (F-BENA-10); the paper's configurations (no scale flag, `m = 10^6`, the reference profile) get none of them.
 #[must_use]
 pub fn run_reasons(
@@ -196,11 +223,17 @@ pub fn run_reasons(
     if insecure {
         reasons.push("insecure");
     }
+    if !insecure && !scale.security_claim {
+        reasons.push("no-security-claim");
+    }
     if scale.dev || !r.is_paper_scale() {
         reasons.push("dev");
     }
     if r.profile == Profile::Fast {
         reasons.push("fast");
+    }
+    if !scale.build_ok {
+        reasons.push("build");
     }
     if scale.pins_in_recipe && !scale.pinned {
         reasons.push("unpinned");
@@ -252,6 +285,25 @@ pub struct AnswerOutcome {
     pub facts: PinFacts,
     /// A one-line summary for the console.
     pub summary: String,
+    /// What the CPU-time watch of the timed region found (`unchecked` for a dry run).
+    pub threads_check: ThreadVerdict,
+    /// The Answer kernel's dispatch arm for an LWE PIR: `(rows per pass, answer width omega)`; `None` for
+    /// another PIR. The CSV has no column for it (schema v1 is frozen), so it goes to `run.json`.
+    pub kernel: Option<(u32, u64)>,
+}
+
+/// The register-blocking factor of the Answer kernel for the answer width `omega = answer_bytes / (4 *
+/// answers)` of an LWE PIR (`keyword_pir_lwe::answer_rows_per_pass`, F-LWEB-08). The kernel is taken per
+/// instance, and every instance of a reduction has the same width.
+fn kernel_arm(arm: &ArmInfo, built: &keyword_pir_core::CostReport) -> Option<(u32, u64)> {
+    use keyword_pir_recipe::PirKind;
+    if !matches!(arm.pir, PirKind::Frodo | PirKind::Simple) {
+        return None;
+    }
+    let omega = built.answer_bytes / (4 * u64::from(built.answers.max(1)));
+    let width = usize::try_from(omega).ok()?;
+    let rows = u32::try_from(keyword_pir_lwe::answer_rows_per_pass(width)).ok()?;
+    Some((rows, omega))
 }
 
 /// The visitor of the `answer` bench.
@@ -312,11 +364,7 @@ impl KeywordVisitor for AnswerVisitor {
         let reasons = run_reasons(
             &spec.overrides,
             arm.insecure,
-            &ScaleFacts {
-                dev: spec.dev,
-                pins_in_recipe: spec.pins_in_recipe,
-                pinned,
-            },
+            &ScaleFacts::of_build(&k, spec.dev, spec.pins_in_recipe, pinned),
             r,
         );
 
@@ -489,11 +537,16 @@ impl KeywordVisitor for AnswerVisitor {
             "{}: {} (rho={:?} lanes={:?} cells={} e={:.4}), contract={}",
             r.variant, mean, built.rho, built.lanes, built.n_cells, built.expansion, contract
         );
+        let threads_check = measured
+            .as_ref()
+            .map_or(ThreadVerdict::Unchecked, Measured::thread_check);
         Ok(AnswerOutcome {
             row,
             measured,
             facts,
             summary,
+            threads_check,
+            kernel: kernel_arm(arm, &built),
         })
     }
 }
@@ -528,6 +581,30 @@ pub struct SetupSpec {
     pub check_threads: bool,
 }
 
+/// The result of one setup run: the rows, the pinned facts, and what the sidecar records about it.
+pub struct SetupOutcome {
+    /// One row per trial.
+    pub rows: Vec<RowBuilder>,
+    /// The pinned facts of the built instance.
+    pub facts: PinFacts,
+    /// Per trial, the seconds of the phases that `setup.csv` has no column for (`PhaseSeconds::other`).
+    pub other_s: Vec<f64>,
+    /// The CPU-time verdict over the trials: `violated` if any trial was, `single` if every trial was compared,
+    /// else `unchecked`.
+    pub threads_check: ThreadVerdict,
+}
+
+/// `violated` if any verdict is, `single` if all are, else `unchecked`.
+fn combine_verdicts(v: &[ThreadVerdict]) -> ThreadVerdict {
+    if v.contains(&ThreadVerdict::Violated) {
+        ThreadVerdict::Violated
+    } else if !v.is_empty() && v.iter().all(|x| *x == ThreadVerdict::Single) {
+        ThreadVerdict::Single
+    } else {
+        ThreadVerdict::Unchecked
+    }
+}
+
 /// The visitor of the `setup` bench.
 pub struct SetupVisitor {
     /// The run's specification.
@@ -535,7 +612,7 @@ pub struct SetupVisitor {
 }
 
 impl KeywordVisitor for SetupVisitor {
-    type Out = Result<(Vec<RowBuilder>, PinFacts), BenchError>;
+    type Out = Result<SetupOutcome, BenchError>;
 
     fn visit<K: BenchKeyword>(self, k: K, arm: &ArmInfo, r: &ResolvedRecipe) -> Self::Out {
         let spec = self.spec;
@@ -578,6 +655,9 @@ impl KeywordVisitor for SetupVisitor {
             overrides.push("trials");
         }
         let mut pinned = false;
+        let base_facts = ScaleFacts::of_build(&k, spec.dev, spec.pins_in_recipe, false);
+        let mut other_s = Vec::new();
+        let mut verdicts = Vec::new();
         for trial in 1..=spec.trials {
             // Reference setup: one thread, no parallel twin (09 section 6).
             let mut ctx = BuildCtx::new(r.seed.clone()).with_threads(1);
@@ -589,6 +669,7 @@ impl KeywordVisitor for SetupVisitor {
             let wall = t0.elapsed();
             let total = wall.as_secs_f64();
             watch.after(cpu0, wall);
+            verdicts.push(watch.verdict());
             // Untimed from here on.
             let built = k.cost(&s.public)?;
             let bounds = k.bounds(&s.public)?;
@@ -606,6 +687,7 @@ impl KeywordVisitor for SetupVisitor {
                 }
             }
             let ph = phases::summarize(&s.report);
+            other_s.push(ph.other);
             let hint_digest = sha256_hex(&s.public.to_bytes());
             if trial == 1 {
                 // D119 for setup rows too: no row of an instance that misses its target is written.
@@ -633,9 +715,8 @@ impl KeywordVisitor for SetupVisitor {
                 &trial_overrides,
                 arm.insecure,
                 &ScaleFacts {
-                    dev: spec.dev,
-                    pins_in_recipe: spec.pins_in_recipe,
                     pinned,
+                    ..base_facts
                 },
                 r,
             );
@@ -682,7 +763,12 @@ impl KeywordVisitor for SetupVisitor {
         let facts = facts_out.ok_or_else(|| BenchError::Invariant {
             what: "setup ran no trial".into(),
         })?;
-        Ok((rows_out, facts))
+        Ok(SetupOutcome {
+            rows: rows_out,
+            facts,
+            other_s,
+            threads_check: combine_verdicts(&verdicts),
+        })
     }
 }
 
@@ -829,6 +915,8 @@ mod tests {
             dev: false,
             pins_in_recipe: true,
             pinned: true,
+            build_ok: true,
+            security_claim: true,
         };
         assert!(run_reasons(&[], false, &pinned, &paper).is_empty());
         // `--allow-unpinned` on a recipe without pins is the `unpinned` reason, after the caller's overrides.
@@ -845,6 +933,8 @@ mod tests {
             dev: true,
             pins_in_recipe: false,
             pinned: false,
+            build_ok: true,
+            security_claim: true,
         };
         assert_eq!(run_reasons(&[], false, &dev, &paper), ["dev"]);
         let dev_recipe = c.find("dev-s@32").unwrap().resolved;
@@ -853,6 +943,8 @@ mod tests {
             dev: false,
             pins_in_recipe: false,
             pinned: true,
+            build_ok: true,
+            security_claim: true,
         };
         assert_eq!(run_reasons(&[], false, &cache, &dev_recipe), ["dev"]);
         let mut fast = paper.clone();
@@ -862,6 +954,22 @@ mod tests {
             run_reasons(&["seed"], true, &dev, &paper),
             ["seed", "insecure", "dev"]
         );
+        // A build that is not the contract's, and an LWE dimension without a security claim (F-BENA-27,
+        // F-PAPER-07): each is its own reason, and neither is added for a MockPir row (`insecure` says it).
+        let off_build = ScaleFacts {
+            build_ok: false,
+            ..pinned
+        };
+        assert_eq!(run_reasons(&[], false, &off_build, &paper), ["build"]);
+        let no_claim = ScaleFacts {
+            security_claim: false,
+            ..pinned
+        };
+        assert_eq!(
+            run_reasons(&[], false, &no_claim, &paper),
+            ["no-security-claim"]
+        );
+        assert_eq!(run_reasons(&[], true, &no_claim, &paper), ["insecure"]);
     }
 
     #[test]

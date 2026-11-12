@@ -92,6 +92,57 @@ fn answer_writes_one_well_formed_row_the_pin_cache_and_the_sidecar() {
             .unwrap()
             .starts_with("sha256:")
     );
+    // The run record (the same run twice is one record) carries what the CSV has no column for.
+    let runs = doc["runs"].as_array().unwrap();
+    assert_eq!(runs.len(), 1, "{runs:?}");
+    let run = &runs[0];
+    assert_eq!(run["bench"], "answer");
+    assert_eq!(
+        (run["variant"].as_str(), run["m"].as_u64()),
+        (Some("dev-s@32"), Some(1_500))
+    );
+    assert_eq!(
+        (run["dev"].as_bool(), run["contract"].as_bool()),
+        (Some(true), Some(false))
+    );
+    assert!(
+        run["non_contract"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|x| x == "dev"),
+        "{run}"
+    );
+    // F-LWEB-08: the Answer kernel's arm, from the answer width of the built cost report.
+    let omega = run["kernel_omega"].as_u64().unwrap();
+    assert_eq!(
+        run["kernel_rows_per_pass"].as_u64().unwrap(),
+        keyword_pir_lwe::answer_rows_per_pass(omega as usize) as u64
+    );
+    // F-BENA-12: the tests run with the CPU watch off, and the record says nothing was compared.
+    assert_eq!(run["threads_check"], "unchecked");
+    assert!(run["cpu_affinity"].is_string() && run["governor"].is_string());
+    // F-BENA-27: the build of the binary.
+    assert!(run["build"]["rustc_vv"].as_str().unwrap().contains("rustc"));
+    assert!(run["build"]["target_features"].is_string());
+}
+
+/// F-BENA-25: a dev run and a run of another size of one variant, in one results directory, both keep a record.
+#[test]
+fn two_runs_of_one_variant_in_one_directory_keep_two_records() {
+    let dir = tempfile::tempdir().unwrap();
+    answer_tiny(dir.path(), "dev-s", 1_500).unwrap();
+    answer_tiny(dir.path(), "dev-s", 1_600).unwrap();
+    let doc: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.path().join("run.json")).unwrap())
+            .unwrap();
+    let ms: Vec<u64> = doc["runs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["m"].as_u64().unwrap())
+        .collect();
+    assert_eq!(ms, [1_500, 1_600]);
 }
 
 /// F-BENA-02: a seeded run neither fails on nor poisons the pins of the default seed, in either order.
@@ -159,6 +210,8 @@ fn the_archived_paper_rows_are_still_classified_as_contract_rows() {
                 dev: false,
                 pins_in_recipe: PinStore::in_recipe(&v, &resolved),
                 pinned: true,
+                build_ok: true,
+                security_claim: true,
             };
             assert!(facts.pins_in_recipe, "{f}: {}", v.id);
             assert!(
@@ -457,6 +510,18 @@ fn setup_writes_one_row_per_trial_with_equal_digests() {
         col(&h, &rows[1], "hint_digest")
     );
     assert!(col(&h, &rows[0], "db_digest").starts_with("sha256:"));
+    // F-BENA-19: the seconds of the phases outside the five columns (none for this adapter) are in the sidecar,
+    // one per trial, so `total_s` can be accounted for.
+    let doc: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.path().join("run.json")).unwrap())
+            .unwrap();
+    let run = &doc["runs"][0];
+    assert_eq!(run["bench"], "setup");
+    let other = run["other_s"].as_array().unwrap();
+    assert_eq!(other.len(), 3);
+    assert!(other.iter().all(|x| x.as_f64().unwrap() >= 0.0));
+    assert!(run.get("kernel_rows_per_pass").is_none());
+    assert_eq!(run["threads_check"], "unchecked");
 }
 
 #[test]

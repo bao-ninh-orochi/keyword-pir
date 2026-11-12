@@ -8,8 +8,7 @@ use std::cell::Cell;
 use keyword_pir_bench::catalog::{Catalog, Scale};
 use keyword_pir_bench::csv::RowBuilder;
 use keyword_pir_bench::error::BenchError;
-use keyword_pir_bench::instance::{SetupSpec, SetupVisitor};
-use keyword_pir_bench::pins::PinFacts;
+use keyword_pir_bench::instance::{SetupOutcome, SetupSpec, SetupVisitor};
 use keyword_pir_bench::run;
 use keyword_pir_core::rand_core::CryptoRng;
 use keyword_pir_core::{
@@ -104,6 +103,10 @@ impl<K: KeywordPir> KeywordPir for Flaky<K> {
 }
 
 impl<K: BenchKeyword> BenchKeyword for Flaky<K> {
+    fn pir_info(&self) -> keyword_pir_core::PirInfo {
+        self.inner.pir_info()
+    }
+
     fn probe_shape(&self, kv: &dyn KvSource, ctx: &mut BuildCtx) -> CoreResult<ShapeProbe> {
         self.inner.probe_shape(kv, ctx)
     }
@@ -116,7 +119,7 @@ struct FlakyVisitor {
 }
 
 impl KeywordVisitor for FlakyVisitor {
-    type Out = Result<(Vec<RowBuilder>, PinFacts), BenchError>;
+    type Out = Result<SetupOutcome, BenchError>;
 
     fn visit<K: BenchKeyword>(self, k: K, arm: &ArmInfo, r: &ResolvedRecipe) -> Self::Out {
         let k = Flaky {
@@ -164,7 +167,7 @@ fn setup_rows(r: &ResolvedRecipe, flaky: bool, trials: u32) -> Vec<RowBuilder> {
     .expect("typed arm")
     .expect("constructs")
     .expect("runs")
-    .0
+    .rows
 }
 
 #[test]
@@ -240,7 +243,7 @@ fn a_setup_that_misses_the_delta_target_fails_before_any_row() {
     .unwrap();
     match out {
         Err(BenchError::InvalidArgs { what }) => assert!(what.contains("delta_target"), "{what}"),
-        other => panic!("{:?}", other.map(|x| x.0.len())),
+        other => panic!("{:?}", other.map(|x| x.rows.len())),
     }
     r.checks.delta_target = DeltaTarget::Log2(-40);
     assert_eq!(setup_rows(&r, false, 2).len(), 2);

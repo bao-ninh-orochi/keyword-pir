@@ -23,7 +23,7 @@ use crate::instance::{
 };
 use crate::measure::ContractKnobs;
 use crate::pins::{PinFacts, PinMode, PinStatus, PinStore};
-use crate::sidecar;
+use crate::sidecar::{self, RunRecord};
 
 /// Threads of the untimed preamble: `$KWPIR_SETUP_THREADS`, else the cores up to 8 (output is identical for any
 /// value, D13; `setup_mode` records which regime ran).
@@ -72,6 +72,19 @@ fn dispatch_or_err<V: KeywordVisitor>(r: &ResolvedRecipe, v: V) -> Result<V::Out
         },
         Some(Ok(out)) => Ok(out),
     }
+}
+
+/// The distinct reasons of the `non_contract` columns of `rows`, in order of first appearance.
+fn reasons_of<'a>(rows: impl Iterator<Item = &'a RowBuilder>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for row in rows {
+        for reason in row.get("non_contract").unwrap_or("").split(';') {
+            if !reason.is_empty() && !out.iter().any(|x| x == reason) {
+                out.push(reason.to_string());
+            }
+        }
+    }
+    out
 }
 
 fn pin_label(existing: bool, in_recipe: bool) -> &'static str {
@@ -229,6 +242,14 @@ pub fn answer_with(
     if existing.is_none() && !in_recipe {
         store.store(&variant, &r, &out.facts)?;
     }
+    let mut run = RunRecord::new("answer", &meta, &r, &table, scaled);
+    run.contract = contract;
+    run.non_contract = reasons_of(std::iter::once(&out.row));
+    run.threads_check = out.threads_check.as_str().to_string();
+    if let Some((rows, omega)) = out.kernel {
+        run.kernel_rows_per_pass = Some(rows);
+        run.kernel_omega = Some(omega);
+    }
     sidecar::record(
         &results,
         &meta,
@@ -236,6 +257,7 @@ pub fn answer_with(
         pin_label(existing.is_some(), in_recipe),
         &table,
         contract,
+        &run,
     )?;
     println!("answer: row appended to {}/answer.csv", results.display());
     Ok(())
@@ -308,12 +330,17 @@ pub fn setup_with(a: &SetupArgs, check_threads: bool) -> Result<(), BenchError> 
         "setup: {} (m = {}, {} trials)",
         r.variant, r.store.m, a.trials
     );
-    let (rows, facts) = dispatch_or_err(&r, SetupVisitor { spec })??;
-    let contract = write_setup_rows(&results, &r.variant.to_string(), &rows)?;
+    let out = dispatch_or_err(&r, SetupVisitor { spec })??;
+    let contract = write_setup_rows(&results, &r.variant.to_string(), &out.rows)?;
     // After the append: a refused row leaves no pin behind.
     if existing.is_none() && !in_recipe {
-        store.store(&variant, &r, &facts)?;
+        store.store(&variant, &r, &out.facts)?;
     }
+    let mut run = RunRecord::new("setup", &meta, &r, &table, scaled);
+    run.contract = contract;
+    run.non_contract = reasons_of(out.rows.iter());
+    run.threads_check = out.threads_check.as_str().to_string();
+    run.other_s = Some(out.other_s.clone());
     sidecar::record(
         &results,
         &meta,
@@ -321,6 +348,7 @@ pub fn setup_with(a: &SetupArgs, check_threads: bool) -> Result<(), BenchError> 
         pin_label(existing.is_some(), in_recipe),
         &table,
         contract,
+        &run,
     )
 }
 

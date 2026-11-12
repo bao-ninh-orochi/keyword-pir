@@ -282,6 +282,95 @@ impl CpuWatch {
     pub fn totals(&self) -> (f64, f64) {
         (self.cpu, self.wall)
     }
+
+    /// What the watch found, for the run record: [`ThreadVerdict::Violated`], [`ThreadVerdict::Single`] (the CPU
+    /// time of at least one region was compared and fits one thread) or [`ThreadVerdict::Unchecked`] (the watch
+    /// was off, or the CPU time cannot be read here, so nothing was compared).
+    #[must_use]
+    pub fn verdict(&self) -> ThreadVerdict {
+        if self.violated() {
+            ThreadVerdict::Violated
+        } else if self.regions > 0 {
+            ThreadVerdict::Single
+        } else {
+            ThreadVerdict::Unchecked
+        }
+    }
+}
+
+/// The verdict of a [`CpuWatch`], recorded in `run.json` as `threads_check` so that a row measured where nothing
+/// could be checked says so (F-BENA-12).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ThreadVerdict {
+    /// The CPU time of the timed regions fits one thread.
+    Single,
+    /// The timed regions used more CPU time than one thread can.
+    Violated,
+    /// Nothing was compared (the watch was off, or not Linux).
+    Unchecked,
+}
+
+impl ThreadVerdict {
+    /// `single`, `violated` or `unchecked`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Single => "single",
+            Self::Violated => "violated",
+            Self::Unchecked => "unchecked",
+        }
+    }
+}
+
+/// The CPU affinity and the frequency governor of the machine at the start of a run, for the run record
+/// (F-BENA-12). Linux only; `unknown` where they cannot be read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MachineState {
+    /// `Cpus_allowed_list` of `/proc/self/status` (`0-7`).
+    pub cpu_affinity: String,
+    /// The distinct `scaling_governor` values of the cpus, joined by `+` (`performance`).
+    pub governor: String,
+}
+
+impl MachineState {
+    /// Read it now.
+    #[must_use]
+    pub fn read() -> Self {
+        let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+        let mut governors: Vec<String> = Vec::new();
+        if let Ok(dir) = std::fs::read_dir("/sys/devices/system/cpu") {
+            for e in dir.filter_map(Result::ok) {
+                if let Ok(g) = std::fs::read_to_string(e.path().join("cpufreq/scaling_governor")) {
+                    governors.push(g);
+                }
+            }
+        }
+        Self::from_texts(&status, &governors)
+    }
+
+    /// From the text of `/proc/self/status` and the governor files. Pure, so it is tested on any host.
+    #[must_use]
+    pub fn from_texts(status: &str, governors: &[String]) -> Self {
+        let cpu_affinity = status
+            .lines()
+            .find_map(|l| l.strip_prefix("Cpus_allowed_list:"))
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| "unknown".to_string());
+        let mut distinct: Vec<&str> = governors.iter().map(|g| g.trim()).collect();
+        distinct.retain(|g| !g.is_empty());
+        distinct.sort_unstable();
+        distinct.dedup();
+        let governor = if distinct.is_empty() {
+            "unknown".to_string()
+        } else {
+            distinct.join("+")
+        };
+        Self {
+            cpu_affinity,
+            governor,
+        }
+    }
 }
 
 // ---------------------------------------------------------------------
@@ -504,6 +593,47 @@ mod tests {
             THREAD_GRACE,
         );
         (r, reads, slept)
+    }
+
+    #[test]
+    fn a_watch_says_what_it_compared() {
+        let mut off = CpuWatch::new(false);
+        off.after(Some(0.0), std::time::Duration::from_secs(1));
+        assert_eq!(off.verdict(), ThreadVerdict::Unchecked);
+        let mut on = CpuWatch::new(true);
+        assert_eq!(on.verdict(), ThreadVerdict::Unchecked, "no region yet");
+        on.after(Some(0.0), std::time::Duration::from_secs(1));
+        // `after` reads the live CPU time, which is `None` off Linux: the verdict then stays `unchecked`.
+        if process_cpu_secs().is_some() {
+            assert_ne!(on.verdict(), ThreadVerdict::Unchecked);
+        } else {
+            assert_eq!(on.verdict(), ThreadVerdict::Unchecked);
+        }
+        on.regions = 1;
+        on.cpu = 4.0;
+        on.wall = 1.0;
+        assert_eq!(on.verdict(), ThreadVerdict::Violated);
+        on.cpu = 1.0;
+        assert_eq!(on.verdict(), ThreadVerdict::Single);
+        assert_eq!(ThreadVerdict::Violated.as_str(), "violated");
+    }
+
+    #[test]
+    fn affinity_and_governor_are_read_from_their_texts() {
+        let st = "Name:\tbench\nCpus_allowed:\tff\nCpus_allowed_list:\t0-7\n";
+        let gov = [
+            "performance\n".to_string(),
+            "performance\n".into(),
+            "powersave\n".into(),
+        ];
+        let m = MachineState::from_texts(st, &gov);
+        assert_eq!(m.cpu_affinity, "0-7");
+        assert_eq!(m.governor, "performance+powersave");
+        let none = MachineState::from_texts("", &[]);
+        assert_eq!(
+            (none.cpu_affinity.as_str(), none.governor.as_str()),
+            ("unknown", "unknown")
+        );
     }
 
     #[test]
