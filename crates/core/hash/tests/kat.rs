@@ -9,7 +9,7 @@
 //! `Xof::new(&str, &[u8; 32], u64, &[u8])`, `Xof::{read, next_u64, below}`,
 //! `derive_seed`, `derive_seed_indexed`, `master_from_u64`, `fingerprint`,
 //! `hash_u64`, `hash_below`, `HashError`, `PROTOCOL_TAG`.
-//! Dev-dependency: `shake = "0.1.0"` (raw primitive checks).
+//! The raw primitive checks use `shake`, a normal dependency of the crate.
 
 use keyword_pir_hash::{
     HashError, PROTOCOL_TAG, Xof, derive_seed, derive_seed_indexed, fingerprint, hash_below,
