@@ -130,6 +130,39 @@ fn fixed_shape_with_slack_rows_is_built_as_planned() {
     check(SimplePir::tiny());
 }
 
+/// F-LWEA-04: a hint of more than `u32::MAX` words (it cannot be encoded) is refused by the plan and
+/// by `setup` before anything is allocated, whatever `Limits` allow.
+#[test]
+fn hint_beyond_u32_words_is_refused_under_any_limits() {
+    let pir = FrodoPir::tiny().with_lwe_dim(8192);
+    let width = (1u32 << 19) + 1; // n * omega = 4_294_975_488 > u32::MAX
+    let shape = keyword_pir_core::MatrixShape {
+        rows: 1,
+        lanes: 1,
+        width,
+        space: space(8),
+    };
+    assert_eq!(
+        err_of(pir.plan_matrix(&shape)).kind(),
+        ErrorKind::TooLarge
+    );
+    // Just below the bound it still plans.
+    let ok = keyword_pir_core::MatrixShape {
+        width: (1u32 << 19) - 1,
+        ..shape
+    };
+    assert!(pir.plan_matrix(&ok).is_ok());
+    // `setup` refuses before the 16 GiB hint is allocated (the database is only 1 MiB).
+    let db = CellArray::zeros(space(8), width, 1).unwrap();
+    let mut c = ctx(1).with_limits(keyword_pir_core::Limits {
+        max_buffer_words: u64::MAX,
+    });
+    assert_eq!(
+        err_of(pir.setup(db, &mut c, &mut rng(1))).kind(),
+        ErrorKind::TooLarge
+    );
+}
+
 #[test]
 fn round_trip_through_a_deserialized_public() {
     // client_init rebuilds A from pp alone (lazily, on the first query).

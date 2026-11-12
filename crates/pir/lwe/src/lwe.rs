@@ -282,6 +282,7 @@ impl<S: LweScheme> LwePir<S> {
             return Err(Error::invalid("a matrix needs lanes >= 1 and width >= 1"));
         }
         let n = lwe.lwe_dim();
+        engine::check_hint_wire_words(n, omega)?;
         let sizes = Sizes {
             query: size::query_bytes(shape),
             answer: size::answer_bytes(shape),

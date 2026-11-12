@@ -79,6 +79,25 @@ use crate::scheme::LweScheme;
 use keyword_pir_core::Limits;
 use zeroize::Zeroizing;
 
+/// The hint `H` (`n·ω` words) travels as a leaf vector whose word count is a `u32`, so a hint of
+/// more than `u32::MAX` words can be neither encoded nor decoded. This bound holds whatever the
+/// caller's [`Limits`] allow.
+///
+/// # Errors
+///
+/// [`LweError::AllocationTooLarge`] if `n·ω > u32::MAX`.
+pub fn check_hint_wire_words(lwe_dim: u32, cols: u32) -> Result<(), LweError> {
+    let words = u64::from(lwe_dim) * u64::from(cols);
+    if words > u64::from(u32::MAX) {
+        return Err(LweError::AllocationTooLarge {
+            what: "hint (n*omega) on the wire",
+            words,
+            max: u64::from(u32::MAX),
+        });
+    }
+    Ok(())
+}
+
 /// Public parameters for one LA-PIR instance: the LWE parameters, the
 /// matrix shape, and the public-matrix seed.
 #[derive(Clone, Debug)]
@@ -106,10 +125,13 @@ impl<S: LweScheme> PublicParams<S> {
     /// `n·ω` (the hint), and `ρ·ω` (the database) — **before** any of
     /// them is allocated.
     ///
+    /// The hint is also bounded by `u32::MAX` words whatever `limits` say:
+    /// its wire form counts words in a `u32` (see [`check_hint_wire_words`]).
+    ///
     /// # Errors
     ///
     /// [`LweError::AllocationTooLarge`] if any of the three products
-    /// exceeds `limits`.
+    /// exceeds `limits`, or the hint exceeds `u32::MAX` words.
     pub fn validate(&self, limits: &Limits) -> Result<(), LweError> {
         let (rows, cols, n) = (self.shape.rows(), self.shape.cols(), self.lwe.lwe_dim());
         check_limit(
@@ -118,6 +140,7 @@ impl<S: LweScheme> PublicParams<S> {
             u64::from(rows) * u64::from(n),
         )?;
         check_limit(limits, "hint (n*omega)", u64::from(n) * u64::from(cols))?;
+        check_hint_wire_words(n, cols)?;
         check_limit(
             limits,
             "database (rho*omega)",
