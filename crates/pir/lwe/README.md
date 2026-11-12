@@ -106,6 +106,9 @@ of `D` per thread run as one call on the calling thread; the worker count is res
 
 ## Tests
 
-Unit and ported tests run with `cargo test -p keyword-pir-lwe --all-features`. The four
+Unit and ported tests run with `cargo test -p keyword-pir-lwe --all-features`. The seven
 paper-scale `noise_margin_*` probes are `#[ignore]`; run them in release, one at a time:
-`cargo test -p keyword-pir-lwe --release -- --ignored noise_margin`.
+`cargo test -p keyword-pir-lwe --release -- --ignored noise_margin`. Four are LanePIR's port-fidelity
+probes (canonical FrodoPIR cells at kappa 9, a cliff at 11); three probe the shipped centered
+FrodoPIR shapes of the AWS run (`lanepir-f` and `risepir-f` at kappa 10, `kpir-hash-f@256` at 11,
+clean at the recipe kappa and a cliff two bits above it).
