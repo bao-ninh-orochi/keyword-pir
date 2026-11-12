@@ -26,7 +26,7 @@ use crate::measure::{self, ContractKnobs, Measured};
 use crate::phases;
 use crate::pins::PinFacts;
 use crate::rows::{self, RunFlags};
-use crate::workload::{SyntheticKv, absent_key_bytes, key_bytes};
+use crate::workload::{MaterializedKv, SyntheticKv, absent_key_bytes, key_bytes};
 use keyword_pir_recipe::result::Bench;
 
 /// The pool of the Answer bench: 64 pre-built keyword queries, cycled (09 section 2).
@@ -528,7 +528,14 @@ impl KeywordVisitor for SetupVisitor {
         let spec = self.spec;
         let (store, kv) = store_of(r)?;
         let plan = k.plan(&store)?;
-        guard::preflight_memory(memory_estimate(&plan.cost).peak_bytes, spec.max_mem_gb)?;
+        // The timed trials set up on a materialised store: its bytes are live next to the Setup's own peak.
+        let store_bytes = u64::from(store.value_bytes).saturating_mul(store.m);
+        guard::preflight_memory(
+            memory_estimate(&plan.cost)
+                .peak_bytes
+                .saturating_add(store_bytes),
+            spec.max_mem_gb,
+        )?;
         if spec.trials == 0 {
             return Err(BenchError::InvalidArgs {
                 what: "setup needs at least one trial".into(),
@@ -539,10 +546,20 @@ impl KeywordVisitor for SetupVisitor {
         // hint digests of the timed trials, across trials (F-BENA-04). The digested object is the adapter's
         // relaxed database re-encoded for that trial, not the timed trial's own server state (which has no
         // digest hook); the timed trial is covered by `hint_digest`.
+        // The store the trials set up on has its values built here, untimed (see `MaterializedKv`): the bytes
+        // are those of `kv`, so Setup, its digests and its pins are unchanged; only the generation of the
+        // synthetic values is no longer inside the timed Setup.
+        let t_mat = Instant::now();
+        let mat = MaterializedKv::from_synthetic(&kv)?;
+        println!(
+            "setup: the synthetic store ({} MB) is materialised in {:.3} s, untimed",
+            mat.value_total_bytes() / 1_000_000,
+            t_mat.elapsed().as_secs_f64()
+        );
         let mut db_digests = Vec::new();
         for _ in 0..spec.trials {
             let probe: ShapeProbe =
-                k.probe_shape(&kv as &dyn KvSource, &mut BuildCtx::new(r.seed.clone()))?;
+                k.probe_shape(&mat as &dyn KvSource, &mut BuildCtx::new(r.seed.clone()))?;
             db_digests.push(hex(&probe.db_digest));
         }
 
@@ -560,7 +577,7 @@ impl KeywordVisitor for SetupVisitor {
             let mut watch = guard::CpuWatch::new(spec.check_threads);
             let cpu0 = watch.before();
             let t0 = Instant::now();
-            let s = k.setup(&kv as &dyn KvSource, &mut ctx, &mut rng)?;
+            let s = k.setup(&mat as &dyn KvSource, &mut ctx, &mut rng)?;
             let wall = t0.elapsed();
             let total = wall.as_secs_f64();
             watch.after(cpu0, wall);
