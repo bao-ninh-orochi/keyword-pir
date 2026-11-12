@@ -538,6 +538,7 @@ dependencies = [
  "criterion",
  "keyword-pir-bff",
  "keyword-pir-core",
+ "keyword-pir-lwe",
  "keyword-pir-recipe",
  "keyword-pir-ribbon",
  "keyword-pir-zoo",

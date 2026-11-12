@@ -27,6 +27,7 @@ mock = ["keyword-pir-zoo/mock"]
 
 [dependencies]
 keyword-pir-core = { workspace = true }
+keyword-pir-lwe = { workspace = true }
 keyword-pir-bff = { workspace = true }
 keyword-pir-ribbon = { workspace = true }
 keyword-pir-recipe = { workspace = true }
