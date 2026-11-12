@@ -1,5 +1,6 @@
 //! `Bounds`: Theorems 1-4 as a value (`06` section 5). `compose_bounds` itself lives in `keyword-pir-compose`; the
 //! plain data lives here so every `KeywordPir` can return it.
+use crate::error::{Error, Result};
 use crate::plan::{Basis, ConstructionKind};
 use crate::prob::Log2Prob;
 
@@ -103,11 +104,19 @@ impl Bounds {
     /// Total PIR advantage. `eps_pi` holds one advantage per instance, or a single advantage shared by all
     /// (Sigma_gen runs one PIR `d` times: a one-element slice is multiplied by `eps.instances`).
     ///
+    /// Any other length (empty, short or long) is [`Error::ShapeMismatch`]: a short slice would silently
+    /// under-report the advantage.
+    ///
     /// `eps_pi` is a hardness assumption, not a probability of the construction, hence `f64`.
-    pub fn eps_total(&self, eps_pi: &[f64]) -> f64 {
+    pub fn eps_total(&self, eps_pi: &[f64]) -> Result<f64> {
         match eps_pi {
-            [one] => f64::from(self.eps.instances) * one,
-            many => many.iter().take(self.eps.instances as usize).sum(),
+            [one] => Ok(f64::from(self.eps.instances) * one),
+            many if many.len() == self.eps.instances as usize => Ok(many.iter().sum()),
+            many => Err(Error::ShapeMismatch {
+                what: "per-instance advantages",
+                expected: u64::from(self.eps.instances),
+                got: u64::try_from(many.len()).unwrap_or(u64::MAX),
+            }),
         }
     }
 
@@ -160,8 +169,15 @@ mod tests {
         );
         assert!((b.delta.total.log2() + 39.0).abs() < 1e-9); // 2^-40 + 2^-40 = 2^-39
         assert_eq!(b.q_pi_required(10), 32);
-        assert_eq!(b.eps_total(&[0.5]), 1.5);
-        assert_eq!(b.eps_total(&[1.0, 2.0, 3.0, 4.0]), 6.0);
+        assert_eq!(b.eps_total(&[0.5]).unwrap(), 1.5);
+        assert_eq!(b.eps_total(&[1.0, 2.0, 3.0]).unwrap(), 6.0);
+        // short, empty and long slices are errors, not a silently smaller sum
+        for bad in [&[][..], &[1.0, 2.0], &[1.0, 2.0, 3.0, 4.0]] {
+            assert_eq!(
+                b.eps_total(bad).unwrap_err().kind(),
+                crate::error::ErrorKind::ShapeMismatch
+            );
+        }
         let p = sample(ConstructionKind::Partite, BudgetRule::Q, 3);
         assert_eq!(p.q_pi_required(10), 10);
     }
