@@ -249,6 +249,14 @@ fn invalid_input_is_an_error_not_a_panic() {
         err.code.is_none() && err.to_string().contains("beta"),
         "{err}"
     );
+    // the text grammar has no `ribbon-lane` (docs/registry.md): only the registry API names it
+    let unknown = parse_resolved("anylane(ribbon-lane{beta=128})", Flavor::Simple).unwrap_err();
+    assert!(
+        unknown
+            .to_string()
+            .contains("unknown adapter or compiler id"),
+        "{unknown}"
+    );
     // a plan-only model has no Setup
     assert!(build_pir(&reg, "model-sqrt", &ParamMap::new()).is_err());
     assert!(build_pir(&reg, "nope", &ParamMap::new()).is_err());

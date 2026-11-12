@@ -45,6 +45,8 @@ chain, another construction, another PIR) ranked by edit distance, then cost.
 One expression id can name two entries. `AdapterEntry::lane_twin` names the entry used when the leaf sits
 directly under a compiler whose input shape is `LaneStructure` (`anylane`, `hashlane`, `firstfit`,
 `single`): `ribbon` (probe-shaped) resolves to `ribbon-lane` there, and stays `ribbon` everywhere else.
-The canonical spelling is always `ribbon{..}`; `ribbon-lane` may be written explicitly. An adapter without
+The canonical spelling is always `ribbon{..}`; the registry API (a programmatic `AdapterExpr`) may name
+`ribbon-lane` explicitly, but the text grammar of recipes and the command line has no `ribbon-lane`
+(`anylane(ribbon-lane{..})` is "unknown adapter or compiler id"). An adapter without
 a twin (`bff`) under such a compiler is `no E-UNSERVABLE` with the text "has no lane twin". This is data
 on the entry, not a case in the resolver.
