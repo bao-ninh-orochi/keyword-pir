@@ -3,6 +3,7 @@ use crate::bounds::compose_bounds;
 use crate::costs::compose_costs;
 use crate::inputs::{AdapterInputs, ComponentInputs, SumInputs};
 use keyword_pir_core::rand_core::CryptoRng;
+use zeroize::Zeroizing;
 
 /// Sigma_hom (paper Fig. 5, Theorem 3): `d` instances answer `d` probes and the server returns **one** answer,
 /// the aggregate of the partial answers; the client recovers the merged cell with `Recover*` and runs `Chk`.
@@ -84,13 +85,15 @@ impl<AP: Wire, PP: Wire> Wire for HomomorphicPublic<AP, PP> {
 }
 
 /// Client state: the key, one PIR state per instance, and the first probe position (for the merge slot).
+///
+/// The key and the position are wiped on drop; each PIR state wipes itself with its own `Drop` (the PIR's policy).
 pub struct HomomorphicState<Q> {
     /// The key.
-    pub key: Vec<u8>,
+    pub key: Zeroizing<Vec<u8>>,
     /// One state per instance.
     pub states: Vec<Q>,
     /// Position of probe 0 in instance 0.
-    pub first_pos: u64,
+    pub first_pos: Zeroizing<u64>,
 }
 
 impl<P: AdditivePir, A: Adapter + Partite + Mergeable> HomomorphicReduction<P, A> {
@@ -314,9 +317,9 @@ impl<P: AdditivePir, A: Adapter + Partite + Mergeable> KeywordPir for Homomorphi
         Ok((
             qs,
             HomomorphicState {
-                key: key.to_vec(),
+                key: Zeroizing::new(key.to_vec()),
                 states: sts,
-                first_pos: probes.first().map_or(0, |p| p.pos),
+                first_pos: Zeroizing::new(probes.first().map_or(0, |p| p.pos)),
             },
         )) // [F5.Q3]
     }
@@ -355,7 +358,7 @@ impl<P: AdditivePir, A: Adapter + Partite + Mergeable> KeywordPir for Homomorphi
             "d states and d clients are required",
         )?;
         let first = pp.pirs.first().ok_or(Error::invariant("no PIR instance"))?;
-        let slot = self.pir.merge_slot(first, st.first_pos)?;
+        let slot = self.pir.merge_slot(first, *st.first_pos)?;
         let pps: Vec<&P::Public> = pp.pirs.iter().collect();
         let mut crefs: Vec<&mut P::ClientPriv> = cprivs.iter_mut().collect();
         let merged = self
