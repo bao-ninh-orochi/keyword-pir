@@ -73,7 +73,7 @@ impl KeywordVisitor for ParityVisitor {
         let mut err: Option<keyword_pir_core::Error> = None;
         let mut err2: Option<keyword_pir_core::Error> = None;
         let mut typed_run = |label: &str| {
-            measure::criterion_contract(label, &self.knobs, &[], || {
+            measure::criterion_contract_watched(label, &self.knobs, &[], true, || {
                 match k.answer(&pp, &db, black_box(&q)) {
                     Ok(a) => {
                         black_box(a);
@@ -83,11 +83,11 @@ impl KeywordVisitor for ParityVisitor {
                     }
                 }
             })
-            .map(|m| m.stats.all.mean_ns)
+            .and_then(mean_ns)
         };
         let t1 = typed_run("kernel_parity/typed-1")?;
         let mut pir_run = |label: &str| {
-            measure::criterion_contract(label, &self.knobs, &[], || match raw() {
+            measure::criterion_contract_watched(label, &self.knobs, &[], true, || match raw() {
                 Ok(n) => {
                     black_box(n);
                 }
@@ -95,7 +95,7 @@ impl KeywordVisitor for ParityVisitor {
                     err2.get_or_insert(e);
                 }
             })
-            .map(|m| m.stats.all.mean_ns)
+            .and_then(mean_ns)
         };
         let p1 = pir_run("kernel_parity/pir-1")?;
         let p2 = pir_run("kernel_parity/pir-2")?;
@@ -105,6 +105,17 @@ impl KeywordVisitor for ParityVisitor {
         }
         judge(&r.variant.to_string(), [t1, t2], [p1, p2])
     }
+}
+
+/// The mean of a measurement, unless a thread ran inside the timed body: then the timing is not that of the
+/// single-threaded kernel and the gate has nothing to say.
+fn mean_ns(m: measure::Measured) -> Result<f64, BenchError> {
+    if m.non_contract.contains(&"threads") {
+        return Err(BenchError::Invariant {
+            what: "kernel_parity: a thread ran inside the timed body".into(),
+        });
+    }
+    Ok(m.stats.all.mean_ns)
 }
 
 /// The verdict of the gate on the mean nanoseconds of the typed `answer` (`typed`) and of the PIR's own

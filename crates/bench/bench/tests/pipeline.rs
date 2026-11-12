@@ -380,7 +380,7 @@ fn setup_writes_one_row_per_trial_with_equal_digests() {
         trials: 3,
         selfcheck: "last".into(),
     };
-    run::setup(&args).unwrap();
+    run::setup_with(&args, false).unwrap();
     let (h, rows) = read_csv(&dir.path().join("setup.csv"));
     assert_eq!(h.join(","), result::header(Bench::Setup));
     assert_eq!(rows.len(), 3);

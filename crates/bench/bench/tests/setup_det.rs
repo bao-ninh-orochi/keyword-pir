@@ -137,6 +137,7 @@ fn spec(trials: u32) -> SetupSpec {
         pins_in_recipe: false,
         max_mem_gb: 8.0,
         selfcheck: "none",
+        check_threads: false,
     }
 }
 

@@ -307,18 +307,24 @@ impl KeywordVisitor for AnswerVisitor {
             None
         } else {
             let mut idx = 0usize;
-            let m = measure::criterion_contract(&label, &spec.knobs, &reasons, || {
-                let q = black_box(&pool[idx]);
-                match k.answer(&pp, &db, q) {
-                    Ok(a) => {
-                        black_box(a);
+            let m = measure::criterion_contract_watched(
+                &label,
+                &spec.knobs,
+                &reasons,
+                spec.require_single_thread,
+                || {
+                    let q = black_box(&pool[idx]);
+                    match k.answer(&pp, &db, q) {
+                        Ok(a) => {
+                            black_box(a);
+                        }
+                        Err(e) => {
+                            first_err.get_or_insert(e);
+                        }
                     }
-                    Err(e) => {
-                        first_err.get_or_insert(e);
-                    }
-                }
-                idx = (idx + 1) % POOL_SIZE;
-            })?;
+                    idx = (idx + 1) % POOL_SIZE;
+                },
+            )?;
             if let Some(e) = first_err.take() {
                 return Err(e.into());
             }
@@ -504,6 +510,9 @@ pub struct SetupSpec {
     pub max_mem_gb: f64,
     /// Verify end to end after the last trial (`last`), after every trial (`every`) or never (`none`).
     pub selfcheck: &'static str,
+    /// Compare the CPU time of each timed Setup with its wall time and mark a trial that used more than one
+    /// thread can with the reason `threads` (off in unit tests, whose siblings share the process).
+    pub check_threads: bool,
 }
 
 /// The visitor of the `setup` bench.
@@ -548,9 +557,13 @@ impl KeywordVisitor for SetupVisitor {
             // Reference setup: one thread, no parallel twin (09 section 6).
             let mut ctx = BuildCtx::new(r.seed.clone()).with_threads(1);
             let mut rng = rng_of(r);
+            let mut watch = guard::CpuWatch::new(spec.check_threads);
+            let cpu0 = watch.before();
             let t0 = Instant::now();
             let s = k.setup(&kv as &dyn KvSource, &mut ctx, &mut rng)?;
-            let total = t0.elapsed().as_secs_f64();
+            let wall = t0.elapsed();
+            let total = wall.as_secs_f64();
+            watch.after(cpu0, wall);
             // Untimed from here on.
             let built = k.cost(&s.public)?;
             let bounds = k.bounds(&s.public)?;
@@ -579,8 +592,18 @@ impl KeywordVisitor for SetupVisitor {
             if check_now {
                 let _ = self_check(&k, &s.public, &mut cpriv, &s.server, &kv, &mut rng, 4, 4)?;
             }
+            let mut trial_overrides = overrides.clone();
+            if watch.violated() {
+                let (cpu, wall) = watch.totals();
+                eprintln!(
+                    "setup: trial {trial} of {}: {cpu:.2} s of CPU time in {wall:.2} s of wall time: a thread ran \
+                     inside the timed Setup; the row is marked `threads` and is not a contract row",
+                    r.variant
+                );
+                trial_overrides.push("threads");
+            }
             let all_reasons = run_reasons(
-                &overrides,
+                &trial_overrides,
                 arm.insecure,
                 &ScaleFacts {
                     dev: spec.dev,

@@ -245,6 +245,15 @@ pub fn answer_with(
 /// # Errors
 /// Any [`BenchError`].
 pub fn setup(a: &SetupArgs) -> Result<(), BenchError> {
+    setup_with(a, true)
+}
+
+/// The body of [`setup`], with the switch of the CPU-time check of the timed Setup (off in unit tests, whose
+/// sibling threads share the process).
+///
+/// # Errors
+/// As [`setup`].
+pub fn setup_with(a: &SetupArgs, check_threads: bool) -> Result<(), BenchError> {
     guard::refuse_debug_build(a.common.allow_debug)?;
     if a.trials == 0 {
         return Err(BenchError::InvalidArgs {
@@ -288,6 +297,7 @@ pub fn setup(a: &SetupArgs) -> Result<(), BenchError> {
         pins_in_recipe: in_recipe,
         max_mem_gb: max_mem(&a.common)?,
         selfcheck,
+        check_threads,
     };
     println!(
         "setup: {} (m = {}, {} trials)",
