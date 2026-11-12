@@ -826,6 +826,48 @@ mod tests {
         assert_eq!(recovered, expected);
     }
 
+    /// The noise vector `eᵀD` of a warm query, read off the ciphertext: `ans − c − Δ·qᵀD` (all mod
+    /// `2³²`), where `c = sᵀH` is the warm state and `qᵀD` is computed from the lifted cells.
+    fn noise_of(setup: &Setup<Frodo>, rng_seed: u8, row: u32, kappa: u32) -> Vec<u32> {
+        let mut rng = ChaCha20Rng::from_seed([rng_seed; 32]);
+        let prepared = prepare(&setup.params, &setup.matrix, &setup.hint, &mut rng).unwrap();
+        let c = prepared.c.clone();
+        let (qu, _st) = query_prepared(&setup.params, prepared, QueryVector::Unit(row)).unwrap();
+        let ans = answer(&setup.db, &qu).unwrap();
+        let cols = setup.params.shape().cols() as usize;
+        let delta = 1u32 << (32 - kappa);
+        (0..cols)
+            .map(|j| {
+                let qd = setup.db.lifted_cells()[row as usize * cols + j];
+                ans.as_slice()[j]
+                    .wrapping_sub(c[j])
+                    .wrapping_sub(delta.wrapping_mul(qd))
+            })
+            .collect()
+    }
+
+    /// F-LWEB-15: the noise vector `eᵀD` does not depend on `q`. Two warm queries drawn from the same
+    /// RNG seed share `(s, e)`; their noise vectors, read off the answers as `ans − c − Δ·qᵀD`, are
+    /// equal, nonzero (the claim is not vacuous) and far below `Δ/2`. (The ciphertext-level
+    /// `engine_tests::lemma_1::noise_event_does_not_depend_on_q` checks the query difference only.)
+    #[test]
+    fn noise_term_is_independent_of_q() {
+        let kappa = 9;
+        let db = make_db::<Frodo>(16, 9, kappa);
+        let setup = setup::<Frodo>(db, [0xD3u8; 32], &Limits::DEFAULT).unwrap();
+        let n1 = noise_of(&setup, 0x44, 2, kappa);
+        let n2 = noise_of(&setup, 0x44, 11, kappa);
+        assert_eq!(n1, n2, "the noise does not depend on the queried row");
+        assert!(n1.iter().any(|&v| v != 0), "eᵀD is nonzero at this shape");
+        let half_delta = 1i64 << (31 - kappa);
+        assert!(
+            n1.iter().all(|&v| i64::from(v as i32).abs() < half_delta),
+            "decoding margin"
+        );
+        // A different (s, e) gives a different noise vector.
+        assert_ne!(n1, noise_of(&setup, 0x45, 2, kappa));
+    }
+
     fn warm_roundtrip<S: LweScheme>() {
         let db = make_db::<S>(20, 13, 8);
         let seed = [0x9Du8; 32];

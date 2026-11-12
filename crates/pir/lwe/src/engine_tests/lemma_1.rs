@@ -245,6 +245,9 @@ fn one_hot_recovers_row() {
 /// the public, `q`-only term `Δ·(q1 − q2)`, with nothing left over from
 /// `s` or `e` — which is precisely "the noise term does not depend on
 /// `q`": if it did, it would not cancel out of this difference.
+///
+/// This is a ciphertext-level check (it never looks at `eᵀD`); the noise vector itself is compared
+/// by `engine::tests::noise_term_is_independent_of_q`.
 #[test]
 fn noise_event_does_not_depend_on_q() {
     let (rho, omega, kappa, n) = (16u32, 9u32, 9u32, 64u32);
