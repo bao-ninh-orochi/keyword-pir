@@ -481,6 +481,46 @@ fn states_are_bound_to_their_instance() {
     assert_eq!(e.kind(), ErrorKind::Mismatch);
 }
 
+/// F-LWEB-06: the warm path round trip through the `LwePir` wrappers (nothing outside this crate calls
+/// them): `prepare`, `query_prepared(index)` (index to `(row, lane)` through `locate`), `answer`,
+/// `recover_prepared` (the lane slice) equal the stored cell, on a `Lanes(4)` shape with lanes above 0,
+/// the padding, and an out-of-range index that is a typed error.
+#[test]
+fn warm_path_round_trips_on_every_lane() {
+    fn check<S: LweScheme>(base: LwePir<S>) {
+        let pir = base.with_shape(ShapePolicy::Lanes(4));
+        let (n_cells, w) = (13u64, 3u32); // rho = 4 rows of 4 lanes: 3 padding cells
+        let db = cells(8, n_cells, w, 9);
+        let mut s = pir.setup(db.clone(), &mut ctx(31), &mut rng(31)).unwrap();
+        let bound = pir.plan_for(&s.public).unwrap().arrangement.cells();
+        assert_eq!(bound, 16);
+        for i in 0..bound {
+            let prep = pir
+                .prepare(&s.public, &mut s.client, &mut rng(i as u8 + 50))
+                .unwrap();
+            let (q, st) = pir.query_prepared(&s.public, prep, i).unwrap();
+            let ans = pir.answer(&s.public, &s.server, &q).unwrap();
+            let got = pir.recover_prepared(&s.public, st, &ans).unwrap();
+            let want = db
+                .cell(i)
+                .map_or_else(|| vec![0u16; w as usize], <[u16]>::to_vec);
+            assert_eq!(got, want, "{} index {i} (lane {})", S::NAME, i % 4);
+        }
+        let prep = pir.prepare(&s.public, &mut s.client, &mut rng(99)).unwrap();
+        let e = err_of(pir.query_prepared(&s.public, prep, bound));
+        assert_eq!(e.kind(), ErrorKind::IndexOutOfRange);
+        // The cold path of the same index agrees with the warm one.
+        let (q, st) = pir.query(&s.public, &mut s.client, 6, &mut rng(7)).unwrap();
+        let ans = pir.answer(&s.public, &s.server, &q).unwrap();
+        assert_eq!(
+            pir.recover(&s.public, &mut s.client, st, &ans).unwrap(),
+            db.cell(6).unwrap()
+        );
+    }
+    check(FrodoPir::tiny());
+    check(SimplePir::tiny());
+}
+
 /// The warm path is bound too: a `LwePrepared` made for one instance is refused by another.
 #[test]
 fn prepared_queries_are_bound_to_their_instance() {
