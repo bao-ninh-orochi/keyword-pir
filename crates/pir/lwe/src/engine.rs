@@ -395,37 +395,30 @@ fn public_half<S: LweScheme, R: rand_core::CryptoRng + ?Sized>(
     b
 }
 
-/// Add `Δ·q` into `dst` (length `ρ`), validating `q` against `ρ` and `p`.
-fn add_delta_query(
-    dst: &mut [u32],
-    kappa: u32,
-    q: QueryVector<'_>,
-    modulus: u32,
-) -> Result<(), LweError> {
+/// Validate `q` against `rows = ρ` and the plaintext modulus `p`, without touching anything: the
+/// check `query` and `query_prepared` run before they sample, consume or write.
+fn validate_query(q: QueryVector<'_>, rows: usize, modulus: u32) -> Result<(), LweError> {
+    let bound = u32::try_from(rows).unwrap_or(u32::MAX);
     match q {
         QueryVector::Dense(entries) => {
-            if entries.len() != dst.len() {
+            if entries.len() != rows {
                 return Err(LweError::VectorLengthMismatch {
                     what: "query",
-                    expected: dst.len(),
+                    expected: rows,
                     got: entries.len(),
                 });
             }
-            for (d, &e) in dst.iter_mut().zip(entries) {
-                if e >= modulus {
-                    return Err(LweError::QueryCoefficientOutOfRange { value: e, modulus });
-                }
-                *d = d.wrapping_add(arith::lift_p_to_q(e, kappa));
+            if let Some(&e) = entries.iter().find(|&&e| e >= modulus) {
+                return Err(LweError::QueryCoefficientOutOfRange { value: e, modulus });
             }
         }
         QueryVector::Sparse(entries) => {
             for &(row, coeff) in entries {
-                let idx = row as usize;
-                if idx >= dst.len() {
+                if row as usize >= rows {
                     return Err(LweError::IndexOutOfRange {
                         what: "row",
                         index: row,
-                        bound: dst.len() as u32,
+                        bound,
                     });
                 }
                 if coeff >= modulus {
@@ -434,22 +427,41 @@ fn add_delta_query(
                         modulus,
                     });
                 }
-                dst[idx] = dst[idx].wrapping_add(arith::lift_p_to_q(coeff, kappa));
             }
         }
         QueryVector::Unit(row) => {
-            let idx = row as usize;
-            if idx >= dst.len() {
+            if row as usize >= rows {
                 return Err(LweError::IndexOutOfRange {
                     what: "row",
                     index: row,
-                    bound: dst.len() as u32,
+                    bound,
                 });
             }
-            dst[idx] = dst[idx].wrapping_add(arith::lift_p_to_q(1, kappa));
         }
     }
     Ok(())
+}
+
+/// Add `Δ·q` into `dst` (length `ρ`). `q` must have passed [`validate_query`] for `dst.len()`
+/// rows; this step cannot fail.
+fn add_delta_query(dst: &mut [u32], kappa: u32, q: QueryVector<'_>) {
+    match q {
+        QueryVector::Dense(entries) => {
+            for (d, &e) in dst.iter_mut().zip(entries) {
+                *d = d.wrapping_add(arith::lift_p_to_q(e, kappa));
+            }
+        }
+        QueryVector::Sparse(entries) => {
+            for &(row, coeff) in entries {
+                let d = &mut dst[row as usize];
+                *d = d.wrapping_add(arith::lift_p_to_q(coeff, kappa));
+            }
+        }
+        QueryVector::Unit(row) => {
+            let d = &mut dst[row as usize];
+            *d = d.wrapping_add(arith::lift_p_to_q(1, kappa));
+        }
+    }
 }
 
 fn check_matrix_matches<S: LweScheme>(
@@ -491,14 +503,15 @@ pub fn query<S: LweScheme, R: rand_core::CryptoRng + ?Sized>(
     rng: &mut R,
 ) -> Result<(Query, QueryState), LweError> {
     check_matrix_matches(params, a)?;
-    let secret = sample_secret::<S, R>(params.lwe().lwe_dim() as usize, rng);
-    let mut b = public_half(params, a, &secret, rng);
-    add_delta_query(
-        &mut b,
-        params.lwe().plaintext_bits(),
+    // Validate before anything is sampled: a rejected `q` leaves `rng` untouched.
+    validate_query(
         q,
+        params.shape().rows() as usize,
         params.lwe().plaintext_modulus(),
     )?;
+    let secret = sample_secret::<S, R>(params.lwe().lwe_dim() as usize, rng);
+    let mut b = public_half(params, a, &secret, rng);
+    add_delta_query(&mut b, params.lwe().plaintext_bits(), q);
     let neg_secret: Zeroizing<Vec<u32>> =
         Zeroizing::new(secret.iter().map(|s| s.wrapping_neg()).collect());
     Ok((Query { qu: b }, QueryState { neg_secret }))
@@ -531,6 +544,9 @@ pub fn prepare<S: LweScheme, R: rand_core::CryptoRng + ?Sized>(
 
 /// Online half of the warm path: `qu = b0 + Δ·q`, moving `b0` (no copy).
 ///
+/// `q` is validated before `b0` is written; `prepared` is consumed either way (callers that want to
+/// retry validate `q` themselves first, as `LwePir::query_prepared` does through `locate`).
+///
 /// # Errors
 ///
 /// The [`QueryVector`] validation errors (out-of-range index or
@@ -552,12 +568,8 @@ pub fn query_prepared<S: LweScheme>(
             got: b0.len(),
         });
     }
-    add_delta_query(
-        &mut b0,
-        params.lwe().plaintext_bits(),
-        q,
-        params.lwe().plaintext_modulus(),
-    )?;
+    validate_query(q, b0.len(), params.lwe().plaintext_modulus())?;
+    add_delta_query(&mut b0, params.lwe().plaintext_bits(), q);
     Ok((Query { qu: b0 }, PreparedState { c }))
 }
 
