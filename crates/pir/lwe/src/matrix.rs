@@ -178,8 +178,9 @@ pub struct Database {
 }
 
 impl Database {
-    /// Lift the adapter's [`CellMatrix`] (`u16` cells, canonical in `[0, p)`
-    /// by construction) into a `Database` in ONE fused `u16 -> u32` pass,
+    /// Lift the adapter's [`CellMatrix`] (`u16` cells, canonical in `[0, p)`;
+    /// checked here, since `CellMatrix::lane_mut` hands out unmasked
+    /// elements) into a `Database` in ONE fused `u16 -> u32` pass,
     /// centering per `lwe.centering()` in the same pass. The `u16` buffer is
     /// consumed and freed when the pass ends.
     ///
@@ -190,6 +191,8 @@ impl Database {
     /// - [`LweError::AllocationTooLarge`] if `ρ·ω` exceeds `limits` or `ω`
     ///   does not fit `u32` (checked before allocating).
     /// - [`LweError::ZeroDimension`] if a dimension is zero.
+    /// - [`LweError::CellOutOfRange`] if any cell is `≥ p` — checked, in
+    ///   release builds too, before any cell is lifted.
     ///
     /// # Complexity
     ///
@@ -208,13 +211,25 @@ impl Database {
         let shape = Shape::new(m.rows(), omega)?;
         check_limit(limits, "database", shape.cells())?;
         let bits = lwe.plaintext_bits();
+        let p = lwe.plaintext_modulus();
+        // `p` is a power of two, so every cell is `< p` iff the OR of all cells is: one branch-free
+        // pass over the `u16` cells; the first offender is looked up only on the error path.
+        if u32::from(m.as_slice().iter().fold(0u16, |acc, &c| acc | c)) >= p {
+            let value = m
+                .as_slice()
+                .iter()
+                .map(|&c| u32::from(c))
+                .find(|&c| c >= p)
+                .unwrap_or(p);
+            return Err(LweError::CellOutOfRange { value, modulus: p });
+        }
         let centered = lwe.centering() == Centering::Centered;
         let cells: Vec<u32> = m
             .into_data()
             .into_iter()
             .map(|c| {
                 let c = u32::from(c);
-                debug_assert!(c < lwe.plaintext_modulus(), "CellMatrix guarantees c < p");
+                debug_assert!(c < p, "checked above");
                 if centered {
                     arith::center_lift(c, bits)
                 } else {

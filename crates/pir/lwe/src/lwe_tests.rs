@@ -163,6 +163,24 @@ fn hint_beyond_u32_words_is_refused_under_any_limits() {
     );
 }
 
+/// F-LWEB-01: a cell `>= p` written through `lane_mut(..).row_mut(..)` is a typed error in every build
+/// profile (it used to panic in debug and be accepted in release).
+#[test]
+fn setup_matrix_refuses_a_cell_at_or_above_p() {
+    for (bad, kappa) in [(0xFFFFu16, 8u32), (256, 8), (1 << 9, 9)] {
+        let pir = FrodoPir::new(space(kappa)).unwrap().with_lwe_dim(64);
+        let mut m = CellMatrix::zeros(space(kappa), 4, 1, 2).unwrap();
+        m.lane_mut(0).unwrap().row_mut(1)[1] = bad;
+        let e = err_of(pir.setup_matrix(m, &mut ctx(1), &mut rng(1)));
+        assert_eq!(e.kind(), ErrorKind::ValueOutOfRange, "{bad} at kappa {kappa}");
+    }
+    // The largest canonical value is still accepted.
+    let pir = FrodoPir::tiny();
+    let mut m = CellMatrix::zeros(space(8), 4, 1, 2).unwrap();
+    m.lane_mut(0).unwrap().row_mut(1)[1] = 255;
+    assert!(pir.setup_matrix(m, &mut ctx(1), &mut rng(1)).is_ok());
+}
+
 #[test]
 fn round_trip_through_a_deserialized_public() {
     // client_init rebuilds A from pp alone (lazily, on the first query).
