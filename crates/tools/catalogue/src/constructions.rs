@@ -1,4 +1,4 @@
-//! The four reductions (`ConstructionEntry`): Sigma_gen, Sigma_part, Sigma_hom and Sigma_lane. They are framework
+//! The four reductions (`ConstructionEntry`): `Sigma_gen`, `Sigma_part`, `Sigma_hom` and `Sigma_lane`. They are framework
 //! entries, not plugins, so the registry supplies the values and the catalogue only lists them.
 use keyword_pir_core::Result;
 use keyword_pir_registry::{Registry, standard_constructions};

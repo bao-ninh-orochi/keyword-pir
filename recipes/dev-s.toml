@@ -1,5 +1,5 @@
-# Smoke scale (09 sec 4: dev-s/dev-f, m = 8192, 32 B). Composition chosen = lanepir; the 09 table does not say which. OPEN.
-# Pins do not apply (m != 10^6); rows carry table = dev.
+# Smoke scale (09 sec 4: dev-s/dev-f, m = 8192, 32 B). The composition is lanepir.
+# Pins do not apply (m != 10^6): the [expect] table below stays empty. Rows carry table = dev.
 schema = "keyword-pir/recipe/v1"
 [recipe]
 id = "dev-s"
@@ -28,6 +28,4 @@ name = "reference"
 present = 16
 absent = 16
 delta_target = "none"
-# Pins stay EMPTY until the author's first run (`keyword-pir-bench pins --write`, D74).
-# Candidate pin keys: (none).
 [expect."32"]

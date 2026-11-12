@@ -1,7 +1,7 @@
 # Sweep: Setup phases of the four LanePIR variants (the phase breakdown, lower half of tab:eval-setup); the range is in results/aws-20261011/summary.md.
 # The paper's setup table covers all 13 schemes at both sizes (D115, scripts/cloud/run-set.sh); this sweep does not.
 # IDs SETUP-RANGE, {S,F}-{256,1K}-{FIT,PLACE,SOLVE,HINT,TOTAL}, HINT-SHARE, SOLVE-OVER-HINT, PLACE-SHARE, DET.
-# PLACE-SHARE = (fit_s + place_s) / total_s (D70). Runs on VM B (Table III VM), alone (`check_idle`).
+# PLACE-SHARE = (fit_s + place_s) / total_s (D70). Runs alone on the machine (`check_idle`).
 # The [sweep] fields are documented in docs/recipes.md, which marks the ones that no code reads.
 schema = "keyword-pir/recipe/v1"
 [recipe]

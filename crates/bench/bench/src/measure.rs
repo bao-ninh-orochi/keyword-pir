@@ -74,6 +74,7 @@ use std::time::{Duration, Instant};
 use criterion::{Criterion, Throughput};
 
 use crate::error::BenchError;
+use crate::guard::CpuWatch;
 
 // ---------------------------------------------------------------------
 // The Criterion contract
@@ -108,6 +109,40 @@ pub struct ContractKnobs {
     pub warmup_secs: f64,
     /// Criterion `measurement_time`, in seconds.
     pub measurement_secs: f64,
+}
+
+/// Criterion asserts `sample_size >= 10`.
+pub const MIN_SAMPLE_SIZE: usize = 10;
+/// The longest warm-up or measurement time accepted, in seconds (a sanity cap; the contract is 3 s and 5 s).
+pub const MAX_KNOB_SECS: f64 = 3600.0;
+
+impl ContractKnobs {
+    /// Check what Criterion would otherwise assert on (`sample_size >= 10`, a positive warm-up and measurement
+    /// time) or `Duration::from_secs_f64` would panic on (a negative or NaN number of seconds), plus a cap on
+    /// the times, so a bad flag is an error before any setup instead of a panic after it (F-BENA-05).
+    ///
+    /// # Errors
+    /// [`BenchError::InvalidArgs`] naming the flag.
+    pub fn validate(&self) -> Result<(), BenchError> {
+        let bad = |what: String| Err(BenchError::InvalidArgs { what });
+        if self.sample_size < MIN_SAMPLE_SIZE {
+            return bad(format!(
+                "--samples must be at least {MIN_SAMPLE_SIZE} (Criterion's minimum), got {}",
+                self.sample_size
+            ));
+        }
+        for (flag, x) in [
+            ("--warmup-secs", self.warmup_secs),
+            ("--measurement-secs", self.measurement_secs),
+        ] {
+            if !(x.is_finite() && x > 0.0 && x <= MAX_KNOB_SECS) {
+                return bad(format!(
+                    "{flag} must be a finite number of seconds in (0, {MAX_KNOB_SECS}], got {x}"
+                ));
+            }
+        }
+        Ok(())
+    }
 }
 
 impl Default for ContractKnobs {
@@ -275,7 +310,8 @@ pub fn reduce_contract_samples(
 ///
 /// # Errors
 ///
-/// Propagates [`reduce_contract_samples`]'s errors; in practice unreachable
+/// [`BenchError::InvalidArgs`] for knobs Criterion would panic on ([`ContractKnobs::validate`]); propagates
+/// [`reduce_contract_samples`]'s errors, which are in practice unreachable
 /// given a genuine `Criterion` run, since Criterion always drives at least
 /// `knobs.sample_size` measurement calls through `body`.
 ///
@@ -292,11 +328,39 @@ pub fn criterion_contract<F>(
     label: &str,
     knobs: &ContractKnobs,
     extra_reasons: &[&'static str],
+    body: F,
+) -> Result<Measured, BenchError>
+where
+    F: FnMut(),
+{
+    criterion_contract_watched(label, knobs, extra_reasons, false, body)
+}
+
+/// [`criterion_contract`] that, when `watch_threads` is set, also compares the CPU time of the process with the
+/// wall time of the timed regions and adds the reason `threads` when the CPU time is more than one thread can
+/// use (a thread spawned and joined inside `body`, which the thread count taken before the run cannot see,
+/// F-BENA-12; Linux only, elsewhere nothing is recorded). The CPU time is read just before each timed region
+/// starts and just after it stops, outside the timer and outside the `body` loop, so the timed code is the
+/// same. Off in the unit tests, whose siblings share the process.
+///
+/// # Errors
+/// As [`criterion_contract`].
+///
+/// # Panics
+/// As [`criterion_contract`].
+#[allow(clippy::significant_drop_tightening)]
+pub fn criterion_contract_watched<F>(
+    label: &str,
+    knobs: &ContractKnobs,
+    extra_reasons: &[&'static str],
+    watch_threads: bool,
     mut body: F,
 ) -> Result<Measured, BenchError>
 where
     F: FnMut(),
 {
+    knobs.validate()?;
+    let mut watch = CpuWatch::new(watch_threads);
     let samples: Arc<Mutex<Vec<f64>>> = Arc::new(Mutex::new(Vec::new()));
     {
         let mut c = Criterion::default()
@@ -308,11 +372,13 @@ where
         group.throughput(Throughput::Elements(1));
         group.bench_function(label, |b| {
             b.iter_custom(|iters| {
+                let cpu0 = watch.before();
                 let t0 = Instant::now();
                 for _ in 0..iters {
                     body();
                 }
                 let dt = t0.elapsed();
+                watch.after(cpu0, dt);
                 // ns per iteration: both operands are far below 2^53 (documented f64 casts).
                 #[allow(clippy::cast_precision_loss)]
                 let ns_per_iter = ns_f64(dt.as_nanos()) / iters as f64;
@@ -333,6 +399,14 @@ where
     let stats = reduce_contract_samples(&raw, knobs.sample_size)?;
     let mut non_contract = knob_reasons(knobs);
     non_contract.extend_from_slice(extra_reasons);
+    if watch.violated() {
+        let (cpu, wall) = watch.totals();
+        eprintln!(
+            "{label}: the timed regions used {cpu:.2} s of CPU time in {wall:.2} s of wall time: a thread ran \
+             inside the timed body; the row is marked `threads` and is not a contract row"
+        );
+        non_contract.push("threads");
+    }
     Ok(Measured {
         stats,
         knobs: *knobs,
@@ -689,6 +763,128 @@ mod tests {
         assert!((WARN_MEAN_GAP - 0.02).abs() < f64::EPSILON);
         assert_eq!(MAX_POOL, 64);
         assert_eq!(MIN_SAMPLE_NS, 10_000);
+    }
+
+    /// F-BENA-12: a body that spawns a scoped thread doing work is not a contract measurement (Linux, where the
+    /// CPU time is readable); a single-threaded body of the same length is not flagged by the same gate.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_thread_spawned_inside_the_timed_body_clears_the_contract() {
+        fn burn(ms: u64) {
+            let t = Instant::now();
+            let mut x = 1u64;
+            while t.elapsed() < Duration::from_millis(ms) {
+                x = black_box(x.wrapping_mul(6364136223846793005).wrapping_add(1));
+            }
+        }
+        if std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get) < 2 {
+            return; // one core: threads cannot use more CPU time than wall time
+        }
+        let knobs = ContractKnobs {
+            sample_size: 10,
+            warmup_secs: 0.05,
+            measurement_secs: 0.2,
+        };
+        let m = criterion_contract_watched("threads", &knobs, &[], true, || {
+            std::thread::scope(|s| {
+                for _ in 0..3 {
+                    s.spawn(|| burn(5));
+                }
+                burn(5);
+            });
+        })
+        .unwrap();
+        assert!(m.non_contract.contains(&"threads"), "{:?}", m.non_contract);
+        assert!(!m.contract);
+        // not watched: the same body is measured as before
+        let m = criterion_contract_watched("unwatched", &knobs, &[], false, || {
+            std::thread::scope(|s| {
+                s.spawn(|| burn(5));
+            });
+        })
+        .unwrap();
+        assert!(!m.non_contract.contains(&"threads"));
+    }
+
+    #[test]
+    fn knobs_criterion_would_panic_on_are_typed_errors() {
+        let ok = ContractKnobs::default();
+        assert!(ok.validate().is_ok());
+        let tiny = ContractKnobs {
+            sample_size: 10,
+            warmup_secs: 0.02,
+            measurement_secs: 0.05,
+        };
+        assert!(tiny.validate().is_ok());
+        let cases = [
+            (
+                "--samples",
+                ContractKnobs {
+                    sample_size: 5,
+                    ..ok
+                },
+            ),
+            (
+                "--samples",
+                ContractKnobs {
+                    sample_size: 0,
+                    ..ok
+                },
+            ),
+            (
+                "--warmup-secs",
+                ContractKnobs {
+                    warmup_secs: 0.0,
+                    ..ok
+                },
+            ),
+            (
+                "--warmup-secs",
+                ContractKnobs {
+                    warmup_secs: -1.0,
+                    ..ok
+                },
+            ),
+            (
+                "--warmup-secs",
+                ContractKnobs {
+                    warmup_secs: f64::NAN,
+                    ..ok
+                },
+            ),
+            (
+                "--measurement-secs",
+                ContractKnobs {
+                    measurement_secs: -1.0,
+                    ..ok
+                },
+            ),
+            (
+                "--measurement-secs",
+                ContractKnobs {
+                    measurement_secs: f64::INFINITY,
+                    ..ok
+                },
+            ),
+            (
+                "--measurement-secs",
+                ContractKnobs {
+                    measurement_secs: MAX_KNOB_SECS * 2.0,
+                    ..ok
+                },
+            ),
+        ];
+        for (flag, k) in cases {
+            match k.validate() {
+                Err(BenchError::InvalidArgs { what }) => assert!(what.contains(flag), "{what}"),
+                other => panic!("{k:?}: {other:?}"),
+            }
+            // the measurement itself refuses too, before Criterion's asserts or `from_secs_f64` can panic
+            assert!(matches!(
+                criterion_contract("bad", &k, &[], || {}),
+                Err(BenchError::InvalidArgs { .. })
+            ));
+        }
     }
 
     #[test]

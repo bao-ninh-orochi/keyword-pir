@@ -17,27 +17,37 @@ Edition 2024 traps (`gen` is reserved, `env::set_var` is unsafe, no std API newe
 
 ## Gates
 
-Run before every push. CI runs the same checks (`.github/workflows/ci.yml` and `deny.yml`), with `scripts/smoke.sh`
-added (below):
+Run before every push. This is the list CI runs (`.github/workflows/ci.yml`, jobs `check` and
+`attribution`, and `deny.yml`), command for command; `scripts/smoke.sh` and the dry runs refuse a
+non-empty `RUSTFLAGS`, hence the explicit empty value:
 
 ```
 export CARGO_BUILD_JOBS=3 RUSTFLAGS=-Dwarnings
+git ls-files -z '*.sh' | xargs -0 shellcheck -x -e SC1091 -e SC2054
+git ls-files -z '*.sh' | xargs -0 -n1 bash -n
+RUSTFLAGS= scripts/reproduce-paper.sh --dry-run --dev --results-dir "$(mktemp -d)"
+RUSTFLAGS= scripts/baselines.sh --dry-run
+bash crates/core/hash/tests/kat/check.sh
+cargo machete                          # unused dependencies; cargo install cargo-machete --locked
 cargo fmt --all -- --check
-cargo clippy --workspace --all-targets --all-features -- -D warnings
-cargo test --workspace --all-features
-RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features
+cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+cargo clippy --locked -p keyword-pir-zoo -p keyword-pir-bench -p keyword-pir-cli -p keyword-pir-lwe \
+  --all-targets -- -D warnings         # default features (the paper build)
+cargo test --locked --workspace --all-features
+cargo test --locked -p keyword-pir-zoo -p keyword-pir-bench -p keyword-pir-cli -p keyword-pir-lwe
 CARGO_PROFILE_BENCH_LTO=false CARGO_PROFILE_BENCH_CODEGEN_UNITS=16 CARGO_PROFILE_BENCH_DEBUG=0 \
-  cargo bench --workspace --no-run --all-features
-cargo run -p keyword-pir-cli --locked -- docs --check   # the generated docs are fresh
-for s in scripts/check-*.sh; do bash "$s"; done      # ported, claims, census, wording, attribution
+  cargo bench --locked --workspace --no-run --all-features
+RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --no-deps --all-features
+cargo run -p keyword-pir-cli --locked -- docs --check
+for s in ported claims census wording; do bash scripts/check-$s.sh; done
+env -u RUSTFLAGS scripts/smoke.sh
 scripts/check-attribution.sh origin/main..HEAD
-cargo deny check
+cargo deny check                       # cargo install cargo-deny --locked
 ```
 
-`scripts/smoke.sh` runs every bench target and subcommand at tiny scale in CI; it refuses
-a non-empty `RUSTFLAGS`, so run it without the `-Dwarnings` export. Tests marked `#[ignore]`
-take more than about 10 s or 2 GB and are never run in parallel
-(`KWPIR_TESTKIT_PROFILE=heavy`, `docs/testing.md`).
+Tests marked `#[ignore]` take more than about 10 s or 2 GB and are never run in parallel
+(`KWPIR_TESTKIT_PROFILE=heavy`, `docs/testing.md`, which also covers the scheduled Small tier and the
+manual Heavy tier). CI does not test bash 3.2 (macOS) compatibility of the scripts.
 
 ## Workspace conventions
 

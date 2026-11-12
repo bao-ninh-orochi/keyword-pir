@@ -73,7 +73,9 @@ impl Scale {
         self.dev || self.m.is_some() || self.value_bytes.is_some()
     }
 
-    /// The recipe at this scale. Pins apply only when `store.m` is the paper scale and nothing else changed.
+    /// The recipe at this scale. The recipe's pins apply only when nothing changed (the recipe hash is the
+    /// recipe's own, see `PinStore::in_recipe`); any rescaled run, including a value size alone, has its pins in
+    /// the results-directory cache.
     ///
     /// # Errors
     /// [`BenchError::Recipe`] for `m = 0`.

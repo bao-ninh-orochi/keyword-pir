@@ -53,8 +53,10 @@ cargo run -p keyword-pir-cli --release -- run lanepir-s@256 --m 20000 --keys 32
 ```
 
 `zoo` lists the named variants (`lanepir-s@256`, `kpir-kvs-f@1024,d4`, ...); `run` builds one at
-dev scale, checks present and absent keys and the composition identities, and prints indicative
-timings (never contract numbers). Other commands: `list`, `show`, `matrix`, `why-not`,
+the recipe's own scale unless `--m` is given (10^6 pairs for a paper recipe: minutes and
+gigabytes, so pass a small `--m` as above for a quick check), checks present and absent keys and
+the composition identities, and prints indicative timings (never contract numbers). `trace`
+defaults to at most 20 000 pairs. Other commands: `list`, `show`, `matrix`, `why-not`,
 `explain`, `explain-expr`, `estimate` (plan only), `trace`, `docs`. `expansion`, `bench` and
 `reproduce` are not CLI commands: use `keyword-pir-bench` and `scripts/reproduce-paper.sh`.
 

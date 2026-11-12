@@ -116,16 +116,28 @@ pub fn bound_columns(b: &Bounds) -> BoundColumns {
 /// # Errors
 /// [`BenchError::InvalidArgs`] when the construction's total failure bound is above the target.
 pub fn check_delta_target(r: &ResolvedRecipe, b: &Bounds) -> Result<(), BenchError> {
-    if let DeltaTarget::Log2(t) = r.checks.delta_target {
-        let got = b.delta.total.log2();
-        if got > f64::from(t) {
-            return Err(BenchError::InvalidArgs {
-                what: format!(
-                    "{}: failure bound 2^{got:.1} misses the recipe's target 2^{t} (delta_target)",
-                    r.variant
-                ),
-            });
-        }
+    match r.checks.delta_target {
+        DeltaTarget::Log2(t) => check_log2_target(&r.variant.to_string(), b.delta.total.log2(), t),
+        DeltaTarget::None => Ok(()),
+    }
+}
+
+/// `got <= 2^t` as a check that a NaN cannot pass: `got > t` is false for NaN, so NaN is rejected on its own
+/// (F-BENA-13; a `Log2Prob` cannot hold NaN today, this keeps the gate sound if that ever changes).
+fn check_log2_target(variant: &str, got: f64, t: i32) -> Result<(), BenchError> {
+    if got.is_nan() {
+        return Err(BenchError::Invariant {
+            what: format!(
+                "{variant}: the failure bound is NaN, not a number to check against 2^{t}"
+            ),
+        });
+    }
+    if got > f64::from(t) {
+        return Err(BenchError::InvalidArgs {
+            what: format!(
+                "{variant}: failure bound 2^{got:.1} misses the recipe's target 2^{t} (delta_target)"
+            ),
+        });
     }
     Ok(())
 }
@@ -156,10 +168,10 @@ pub fn fill_cost(
     row.set("cells_touched", c.answer_cells)?;
     row.set("work_factor", c.work_multiple)?;
     row.set("expansion", c.expansion)?;
-    row.set("log2_delta_pi", fin(bc.log2_delta_pi))?;
+    row.set("log2_delta_pi", fin(bc.log2_delta_pi)?)?;
     row.set("delta_form", bc.delta_form)?;
-    row.set("log2_delta_r", fin(bc.log2_delta_r))?;
-    row.set("log2_xi_r", fin(bc.log2_xi_r))?;
+    row.set("log2_delta_r", fin(bc.log2_delta_r)?)?;
+    row.set("log2_xi_r", fin(bc.log2_xi_r)?)?;
     match r.checks.delta_target {
         DeltaTarget::None => row.blank("delta_target")?,
         DeltaTarget::Log2(t) => row.set("delta_target", t)?,
@@ -169,9 +181,21 @@ pub fn fill_cost(
 }
 
 /// A finite stand-in for `-inf` (an impossible event) so the column stays a number: -1074 is the smallest
-/// double exponent, far below any bound this crate reports.
-fn fin(x: f64) -> f64 {
-    if x.is_finite() { x } else { -1074.0 }
+/// double exponent, far below any bound this crate reports. NaN and `+inf` are not bounds: they would print as
+/// the strongest possible one, so they are errors.
+///
+/// # Errors
+/// [`BenchError::Invariant`] for NaN or `+inf`.
+pub fn fin(x: f64) -> Result<f64, BenchError> {
+    if x == f64::NEG_INFINITY {
+        Ok(-1074.0)
+    } else if x.is_finite() {
+        Ok(x)
+    } else {
+        Err(BenchError::Invariant {
+            what: format!("a failure bound of log2 {x} is not a bound (NaN or +inf)"),
+        })
+    }
 }
 
 #[cfg(test)]
@@ -179,8 +203,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn infinite_bounds_become_a_finite_floor() {
-        assert!((fin(f64::NEG_INFINITY) + 1074.0).abs() < f64::EPSILON);
-        assert!((fin(-3.5) + 3.5).abs() < f64::EPSILON);
+    fn the_delta_target_gate_rejects_a_bound_above_it_and_a_nan() {
+        assert!(check_log2_target("v", -45.0, -40).is_ok());
+        assert!(check_log2_target("v", -40.0, -40).is_ok());
+        assert!(matches!(
+            check_log2_target("v", -39.9, -40),
+            Err(BenchError::InvalidArgs { .. })
+        ));
+        assert!(matches!(
+            check_log2_target("v", f64::NAN, -40),
+            Err(BenchError::Invariant { .. })
+        ));
+        assert!(check_log2_target("v", f64::NEG_INFINITY, -40).is_ok());
+    }
+
+    #[test]
+    fn minus_infinity_becomes_a_finite_floor_and_nan_and_plus_infinity_are_errors() {
+        assert!((fin(f64::NEG_INFINITY).unwrap() + 1074.0).abs() < f64::EPSILON);
+        assert!((fin(-3.5).unwrap() + 3.5).abs() < f64::EPSILON);
+        assert!(matches!(fin(f64::NAN), Err(BenchError::Invariant { .. })));
+        assert!(matches!(
+            fin(f64::INFINITY),
+            Err(BenchError::Invariant { .. })
+        ));
     }
 }

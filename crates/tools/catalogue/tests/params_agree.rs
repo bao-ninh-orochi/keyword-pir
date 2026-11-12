@@ -92,3 +92,52 @@ fn both_paths_map_rho_and_sizing_alike() {
         "compared {rho} rho and {sizing} sizing values"
     );
 }
+
+/// The recipe's `n = "auto"` is the LWE crate's default dimension, per flavor. The recipe crate cannot depend
+/// on the LWE crate, so this test is what ties the two copies (and the security claim that only the default
+/// dimension carries) together: change one side and it fails.
+#[test]
+fn the_recipe_default_lwe_dimensions_are_the_lwe_crates() {
+    use keyword_pir_core::IndexPir;
+    use keyword_pir_lwe::LweScheme;
+    use keyword_pir_recipe::PirKind;
+    assert_eq!(PirKind::Frodo.default_n(), Some(Frodo::DEFAULT_LWE_DIM));
+    assert_eq!(PirKind::Simple.default_n(), Some(Simple::DEFAULT_LWE_DIM));
+    assert_eq!(PirKind::Mock.default_n(), None);
+    // the default dimension carries the 128-bit claim; any other dimension carries none
+    for kind in [PirKind::Frodo, PirKind::Simple] {
+        let n = i64::from(kind.default_n().unwrap());
+        let claim = |n: i64| {
+            let m = keyword_pir_registry::ParamMap::new()
+                .with("kappa", 9i64)
+                .with("n", n);
+            match kind {
+                PirKind::Frodo => lwe_pir::<Frodo>(&m).unwrap().info().security,
+                _ => lwe_pir::<Simple>(&m).unwrap().info().security,
+            }
+        };
+        assert_eq!(claim(n).map(|c| c.bits), Some(128.0), "{kind:?}");
+        assert_eq!(claim(n + 1).map(|c| c.bits), None, "{kind:?}");
+        // `n = 0` of the registry means the scheme default
+        assert_eq!(claim(0).map(|c| c.bits), Some(128.0), "{kind:?}");
+    }
+    // the registry's own doc text quotes both numbers
+    let reg = keyword_pir_catalogue::builtin();
+    for (id, dim) in [
+        ("frodo", Frodo::DEFAULT_LWE_DIM),
+        ("simple", Simple::DEFAULT_LWE_DIM),
+    ] {
+        let n_doc = reg
+            .pir(id)
+            .unwrap()
+            .params
+            .iter()
+            .find(|p| p.name == "n")
+            .unwrap()
+            .doc;
+        assert!(
+            n_doc.contains(&format!("{id} {dim}")),
+            "`{id}` n doc: {n_doc}"
+        );
+    }
+}

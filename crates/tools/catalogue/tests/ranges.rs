@@ -15,6 +15,11 @@ fn grammar_id(r: &keyword_pir_registry::Registry, id: &str) -> String {
         .map_or_else(|| id.to_string(), |e| e.meta.id.to_string())
 }
 
+fn names(mut v: Vec<&'static str>) -> Vec<&'static str> {
+    v.sort_unstable();
+    v
+}
+
 #[test]
 fn grammar_and_registry_agree_on_every_parameter() {
     let r = registry();
@@ -33,10 +38,6 @@ fn grammar_and_registry_agree_on_every_parameter() {
             continue;
         }
         let def = lookup(&gid).unwrap_or_else(|| panic!("the grammar does not know `{gid}`"));
-        fn names(mut v: Vec<&'static str>) -> Vec<&'static str> {
-            v.sort_unstable();
-            v
-        }
         assert_eq!(
             names(def.params.iter().map(|p| p.name).collect()),
             names(specs.iter().map(|s| s.name).collect()),
@@ -49,9 +50,9 @@ fn grammar_and_registry_agree_on_every_parameter() {
                 (ParamTy::Int, ty) => {
                     assert_eq!(ty.int_range(), spec.range, "{at}: integer ranges differ");
                 }
-                (ParamTy::Bool, GramTy::Bool) => {}
-                (ParamTy::Float, GramTy::Number) => {}
-                (ParamTy::Str, GramTy::Ident(_) | GramTy::Rho | GramTy::Sizing) => {}
+                (ParamTy::Bool, GramTy::Bool)
+                | (ParamTy::Float, GramTy::Number)
+                | (ParamTy::Str, GramTy::Ident(_) | GramTy::Rho | GramTy::Sizing) => {}
                 (a, b) => panic!("{at}: registry type {a:?}, grammar type {b:?}"),
             }
             // a required parameter is required on both sides
@@ -143,12 +144,6 @@ fn the_registry_build_refuses_what_the_grammar_refuses() {
 fn pir_parameter_ranges_equal_what_the_scheme_accepts() {
     use keyword_pir_core::{DbShape, IndexPir, PlainSpace};
     use keyword_pir_lwe::{Frodo, LwePir, LweScheme, Simple};
-    let r = registry();
-    let shape = DbShape {
-        cells: 1024,
-        width: 4,
-        space: PlainSpace::pow2(9).unwrap(),
-    };
     fn check<S: LweScheme>(r: &keyword_pir_registry::Registry, id: &str, shape: &DbShape) {
         let e = r.pir(id).unwrap();
         let spec = e.params.iter().find(|s| s.name == "n").unwrap();
@@ -172,6 +167,12 @@ fn pir_parameter_ranges_equal_what_the_scheme_accepts() {
             "{id}: the range must refuse it too"
         );
     }
+    let r = registry();
+    let shape = DbShape {
+        cells: 1024,
+        width: 4,
+        space: PlainSpace::pow2(9).unwrap(),
+    };
     check::<Frodo>(&r, "frodo", &shape);
     check::<Simple>(&r, "simple", &shape);
 }

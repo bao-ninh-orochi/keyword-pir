@@ -50,7 +50,7 @@ fn ctx(recipes: Vec<Recipe>) -> Ctx {
 fn go(ctx: &Ctx, args: &[&str]) -> (u8, String) {
     let argv: Vec<String> = args.iter().map(ToString::to_string).collect();
     match execute(ctx, &argv) {
-        Ok(o) => (o.code, o.text),
+        Ok(o) => (o.code, format!("{}{}", o.text, o.err)),
         Err(f) => (f.code, f.message),
     }
 }
@@ -103,6 +103,28 @@ fn a_missed_correctness_target_is_exit_3() {
     let (code, out) = go(&c, &["run", "lenient"]);
     assert_eq!(code, exit::OK, "{out}");
     assert!(out.contains("delta_target -40: met"), "{out}");
+}
+
+/// The channels of exit 3: the report stays on stdout and the failure summary goes to stderr; nothing of a
+/// passing run goes to stderr.
+#[test]
+fn the_failure_summary_of_run_goes_to_stderr() {
+    let c = ctx(vec![recipe(
+        "strict-2",
+        "linear",
+        "simple",
+        "anylane(ribbon{beta=128,f=64})",
+        "-300",
+    )]);
+    let argv: Vec<String> = ["run", "strict-2"]
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    let o = execute(&c, &argv).unwrap();
+    assert_eq!(o.code, exit::CHECK);
+    assert!(o.text.contains("delta_target -300: MISSED"), "{}", o.text);
+    assert!(!o.text.contains("FAILED"), "{}", o.text);
+    assert_eq!(o.err, "FAILED   delta target (exit 3)\n");
 }
 
 #[test]

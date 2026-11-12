@@ -73,6 +73,12 @@ const fn int(name: &'static str, default: i64, lo: i64, hi: i64, doc: &'static s
 
 const F: ParamSpec = int("f", 64, 1, 64, "fingerprint bits");
 
+/// The window length `tau` of the BFF: about `4.8 m^0.58` (the cell counts here are far below 2^53).
+#[allow(clippy::cast_precision_loss)]
+fn bff_tau(m: u64) -> f64 {
+    4.8 * (m as f64).powf(0.58)
+}
+
 const BFF_PARAMS: &[ParamSpec] = &[int("arity", 3, 3, 4, "probes per key (3 or 4)"), F];
 const RIBBON_PARAMS: &[ParamSpec] = &[
     int(
@@ -217,7 +223,7 @@ declare_adapter! {
     decode: DecodeKind::Sum,
     typical_e: ExpansionInfo { lo: 1.075, hi: 1.13, basis: "formula, m = 10^6 (arity 4 to 3)" },
     pp_r: PpRClass::Seeds, probes: ProbeRule::Param("arity"),
-    tau: TauRule::Formula("4.8*m^0.58", |m| 4.8 * (m as f64).powf(0.58)),
+    tau: TauRule::Formula("4.8*m^0.58", bff_tau),
     params: BFF_PARAMS,
     build: |p| {
         let a = Bff::new(uint(p, "arity")?, uint(p, "f")?)?;

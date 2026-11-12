@@ -156,7 +156,8 @@ is in the paper's acknowledgments, not in this repository.
   `TryRngCore` are deprecated stubs and never appear in this repo. `CryptoRng` (over
   `TryCryptoRng`) is the bound `R: CryptoRng + ?Sized`, and `&mut dyn CryptoRng` is
   object safe. The extension trait is `rand::RngExt` (`random`, `random_range`,
-  `random_bool`, ...), needed only by the testkit and bench. `SeedableRng` keeps its
+  `random_bool`, ...); `rand` is a dev-dependency of `keyword-pir-lwe` and `keyword-pir-ribbon` only, no
+  crate has it as a normal dependency. `SeedableRng` keeps its
   names, and `ChaCha20Rng` produces the same stream as under 0.9 (pinned in `rng.rs`),
   so known-answer values computed under 0.9 stay valid. Erased RNGs are
   `&mut dyn CryptoRng` through `RngRef` (no `&mut dyn RngCore`, D60).
@@ -174,7 +175,10 @@ CHANGELOG; history is the squash-merged PR titles.
   the day (check its MSRV is at most 1.85, its licence is MIT or Apache-2.0, and that the
   repository is the real upstream), pin it, commit `Cargo.lock`. All dependencies are
   declared once in the root `[workspace.dependencies]`. Recorded exceptions:
-  `criterion =0.5.1` (shared measurement contract) and `trybuild =1.0.119` (D41).
+  `criterion =0.5.1` (shared measurement contract), `trybuild =1.0.119` (D41) and
+  `ph =0.11.0` (the client evaluates `ph` on server-supplied bytes and
+  `crates/adapters/mphf/src/validate.rs` mirrors its serialized layout; bump it only with a review of
+  `ph`'s diff and of `validate.rs`, and `crates/adapters/mphf/tests/ph_layout_kat.rs` fails on a layout change).
   `cargo tree -d` is checked in every dependency PR.
 - **Wording rule (D31).** Describe server work by runs, never by a verb for reading the
   database. Never use "scan" or "scans" for it. Write "Answer runs k times, each on a
@@ -191,20 +195,34 @@ and the verbatim hash, not the `Changed:` paragraph or the `NOTICE.md` entry.
 
 ## 11. Local gates (run before every push)
 
+This is the list `.github/workflows/ci.yml` (jobs `check` and `attribution`) and `deny.yml` run, in the
+same commands. `smoke.sh` and the dry runs refuse a non-empty `RUSTFLAGS`, hence the explicit empty
+value. The scheduled Small tier and the manual Heavy tier are separate (`docs/testing.md`). Not run in CI:
+bash 3.2 (macOS) compatibility of the scripts.
+
 ```
 export CARGO_BUILD_JOBS=3 RUSTFLAGS=-Dwarnings
+git ls-files -z '*.sh' | xargs -0 shellcheck -x -e SC1091 -e SC2054
+git ls-files -z '*.sh' | xargs -0 -n1 bash -n
+RUSTFLAGS= scripts/reproduce-paper.sh --dry-run --dev --results-dir "$(mktemp -d)"
+RUSTFLAGS= scripts/baselines.sh --dry-run
+bash crates/core/hash/tests/kat/check.sh
+cargo machete                          # unused dependencies; cargo install cargo-machete --locked
 cargo fmt --all -- --check
-cargo clippy --workspace --all-targets --all-features -- -D warnings
-cargo test --workspace --all-features
-RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features
+cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+cargo clippy --locked -p keyword-pir-zoo -p keyword-pir-bench -p keyword-pir-cli -p keyword-pir-lwe \
+  --all-targets -- -D warnings         # default features (the paper build)
+cargo test --locked --workspace --all-features
+cargo test --locked -p keyword-pir-zoo -p keyword-pir-bench -p keyword-pir-cli -p keyword-pir-lwe
 CARGO_PROFILE_BENCH_LTO=false CARGO_PROFILE_BENCH_CODEGEN_UNITS=16 CARGO_PROFILE_BENCH_DEBUG=0 \
-  cargo bench --workspace --no-run --all-features
-cargo run -p keyword-pir-cli --locked -- docs --check   # the generated docs are fresh
-for s in scripts/check-*.sh; do bash "$s"; done   # ported, claims, census, wording, attribution
+  cargo bench --locked --workspace --no-run --all-features
+RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --no-deps --all-features
+cargo run -p keyword-pir-cli --locked -- docs --check
+for s in ported claims census wording; do bash scripts/check-$s.sh; done
+env -u RUSTFLAGS scripts/smoke.sh
 scripts/check-attribution.sh origin/main..HEAD
-cargo deny check
+cargo deny check                       # cargo install cargo-deny --locked
 ```
 
-CI also runs `scripts/smoke.sh` (tiny-scale run of every bench target and subcommand; it needs
-an empty `RUSTFLAGS`: `env -u RUSTFLAGS scripts/smoke.sh`). After editing the paper's claims, run
-`scripts/check-claims.sh --paper <path>/main.tex` by hand (the paper is not in this repository).
+After editing the paper's claims, run `scripts/check-claims.sh --paper <path>/main.tex` by hand (the paper
+is not in this repository).

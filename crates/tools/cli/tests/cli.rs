@@ -1,4 +1,4 @@
-//! The `keyword-pir` binary end to end (assert_cmd), on tiny stores: the catalogue commands, the matrix, the
+//! The `keyword-pir` binary end to end (`assert_cmd`), on tiny stores: the catalogue commands, the matrix, the
 //! diagnostics and their exit codes, the planner, `run`, `trace` and the generated documents.
 use assert_cmd::Command;
 use serde_json::Value;
@@ -275,6 +275,8 @@ fn bad_usage_exits_4() {
         let (code, _, err) = run(&args);
         assert_eq!(code, 4, "{args:?}: {err}");
         assert!(err.starts_with("error:"), "{args:?}: {err}");
+        // clap's own text starts with `error: `, and `main` adds one: print it once
+        assert!(!err.starts_with("error: error:"), "{args:?}: {err}");
     }
     // the misplaced parameter is answered by name
     let (_, _, err) = run(&["explain-expr", "anylane(ribbon{beta=128,eta=4})"]);

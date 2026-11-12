@@ -118,6 +118,8 @@ impl From<keyword_pir_core::Error> for Failure {
 pub struct Output {
     /// The text for stdout.
     pub text: String,
+    /// The text for stderr (a failure summary next to a report that still goes to stdout); empty for none.
+    pub err: String,
     /// The exit code.
     pub code: u8,
 }
@@ -127,6 +129,7 @@ impl Output {
     pub fn ok(text: impl Into<String>) -> Self {
         Output {
             text: text.into(),
+            err: String::new(),
             code: exit::OK,
         }
     }
@@ -157,6 +160,9 @@ impl Ctx {
 }
 
 /// Run one command line (without the program name) against `ctx`.
+///
+/// # Errors
+/// [`Failure`] with its exit code, as for every command; a usage error carries clap's text.
 pub fn execute(ctx: &Ctx, argv: &[String]) -> CmdResult {
     let cli = match Cli::try_parse_from(
         std::iter::once("keyword-pir".to_string()).chain(argv.iter().cloned()),
@@ -169,7 +175,14 @@ pub fn execute(ctx: &Ctx, argv: &[String]) -> CmdResult {
                 | clap::error::ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand => {
                     Ok(Output::ok(e.to_string()))
                 }
-                _ => Err(Failure::usage(e.to_string().trim_end().to_string())),
+                _ => {
+                    // clap's text starts with `error: `, and `main` adds the same prefix.
+                    let text = e.to_string();
+                    let text = text.trim_end();
+                    Err(Failure::usage(
+                        text.strip_prefix("error: ").unwrap_or(text).to_string(),
+                    ))
+                }
             };
         }
     };
@@ -206,6 +219,7 @@ pub fn utf8_args(
 }
 
 /// The program: parse the arguments, run the command, print, and return the exit code.
+#[must_use]
 pub fn main(registry: Registry) -> ExitCode {
     let result = utf8_args(std::env::args_os().skip(1))
         .and_then(|argv| Ctx::new(registry).and_then(|ctx| execute(&ctx, &argv)));
@@ -215,6 +229,9 @@ pub fn main(registry: Registry) -> ExitCode {
             // A closed pipe (`| head`) is not an error of ours.
             let _ = stdout.write_all(out.text.as_bytes());
             let _ = stdout.flush();
+            if !out.err.is_empty() {
+                eprint!("{}", out.err);
+            }
             ExitCode::from(out.code)
         }
         Err(f) => {

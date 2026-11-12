@@ -160,7 +160,7 @@ pub struct SetupArgs {
     pub recipe: String,
 
     /// Wall-clock trials (the contract is 3).
-    #[arg(long, default_value_t = DEFAULT_TRIALS)]
+    #[arg(long, default_value_t = DEFAULT_TRIALS, value_parser = clap::value_parser!(u32).range(1..))]
     pub trials: u32,
 
     /// End-to-end check after the `last` trial, after `every` trial, or `none`.

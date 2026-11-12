@@ -82,3 +82,90 @@ fn appb_dev_counts_keys_whose_probes_share_a_lane() {
     assert_eq!(col(&h, &data[1], "m"), "6000");
     assert_eq!(col(&h, &data[1], "table"), "dev");
 }
+
+/// A recipes directory whose two sweep recipes are small studies (`m = 3000`), so that "the recipe's own study"
+/// can be run end to end. Returns the directory and a `Common` that uses it at the recipe's scale (no `--dev`,
+/// no `--m`), as the paper steps do.
+fn small_sweeps(dir: &std::path::Path) -> keyword_pir_bench::cli::Common {
+    let recipes = dir.join("recipes");
+    std::fs::create_dir_all(&recipes).unwrap();
+    let edit = |base: &str, edits: &[(&str, &str)]| {
+        let mut t = keyword_pir_zoo::embedded_text(base).unwrap().to_string();
+        for (from, to) in edits {
+            assert!(t.contains(from), "{base}: {from}");
+            t = t.replace(from, to);
+        }
+        std::fs::write(recipes.join(format!("{base}.toml")), t).unwrap();
+    };
+    edit(
+        "expansion-figure",
+        &[
+            ("m = 1_000_000", "m = 3000"),
+            ("lanes = [1, 2, 4, 8, 16, 33, 66, 128]", "lanes = [1, 2]"),
+            ("seeds = [1, 2, 3, 4, 5]", "seeds = [1, 2]"),
+        ],
+    );
+    edit(
+        "appb-servable",
+        &[
+            ("m = 1_000_000", "m = 3000"),
+            ("lanes = [69]", "lanes = [7]"),
+            ("seeds = [1, 2, 3]", "seeds = [1]"),
+        ],
+    );
+    keyword_pir_bench::cli::Common {
+        recipes_dir: recipes,
+        dev: false,
+        m: None,
+        ..common(&dir.join("results"), 0)
+    }
+}
+
+fn tables(rows: &[keyword_pir_bench::csv::RowBuilder]) -> Vec<String> {
+    let mut t: Vec<String> = rows
+        .iter()
+        .map(|r| r.get("table").unwrap().to_string())
+        .collect();
+    t.sort();
+    t.dedup();
+    t
+}
+
+/// F-BENA-03: a study is tagged `exp` only when every study parameter is the sweep recipe's.
+#[test]
+fn an_expansion_study_is_exp_only_with_the_recipes_own_parameters() {
+    let dir = tempfile::tempdir().unwrap();
+    let c = small_sweeps(dir.path());
+    let layouts = ["any-lane".to_string(), "hash-lane".to_string()];
+    let run = |beta: u32, eta: Option<u32>, lanes: &[u32], seeds: Option<&str>, v: &[String]| {
+        let rows = run::expand_cmd(&c, beta, eta, lanes, seeds, v, Some(2)).unwrap();
+        tables(&rows)
+    };
+    // The default paper invocation (the recipe's grid, window and seeds; the step passes them explicitly).
+    assert_eq!(run(128, None, &[], None, &layouts), ["exp"]);
+    assert_eq!(run(128, Some(4), &[2, 1], Some("1,2"), &layouts), ["exp"]);
+    // Any other study knob is an exploratory run, which used to be written as `exp` (and to replace the figure).
+    assert_eq!(run(64, None, &[], None, &layouts), ["dev"], "beta");
+    assert_eq!(run(128, Some(8), &[], None, &layouts), ["dev"], "eta");
+    assert_eq!(
+        run(128, None, &[], Some("1..1"), &layouts),
+        ["dev"],
+        "seeds"
+    );
+    assert_eq!(run(128, None, &[1], None, &layouts), ["dev"], "lanes");
+    assert_eq!(run(128, None, &[], None, &layouts[..1]), ["dev"], "layouts");
+}
+
+#[test]
+fn an_appb_count_is_exp_only_with_the_recipes_own_arity_lanes_and_seeds() {
+    let dir = tempfile::tempdir().unwrap();
+    let c = small_sweeps(dir.path());
+    let run = |lanes: &[u32], seeds: Option<&str>, arity: Option<u32>| {
+        tables(&run::appb_cmd(&c, lanes, seeds, arity).unwrap())
+    };
+    assert_eq!(run(&[], None, None), ["exp"]);
+    assert_eq!(run(&[7], Some("1"), Some(3)), ["exp"]);
+    assert_eq!(run(&[], None, Some(4)), ["dev"], "arity");
+    assert_eq!(run(&[], Some("1..2"), None), ["dev"], "seeds");
+    assert_eq!(run(&[3], None, None), ["dev"], "lanes");
+}

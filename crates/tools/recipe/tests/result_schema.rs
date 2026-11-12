@@ -8,42 +8,75 @@ fn schema_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../schema")
 }
 
+/// The five CSVs: `(file name, schema id, bench column, columns)`.
+fn schemas() -> Vec<(String, String, &'static str, Vec<Column>)> {
+    let mut v: Vec<_> = Bench::ALL
+        .iter()
+        .map(|&b| (b.schema_file(), b.schema_id(), b.as_str(), columns(b)))
+        .collect();
+    v.push((appb_schema_file(), appb_schema_id(), APPB, appb_columns()));
+    v
+}
+
+/// The text of a schema file: generated from the column definitions, never edited by hand.
+fn render(id: &str, bench: &str, cols: &[Column]) -> String {
+    let q = |s: &str| toml::Value::String(s.to_string()).to_string();
+    let mut s = String::from(
+        "# Generated from keyword_pir_recipe::result::columns by `KWPIR_BLESS=1 cargo test -p keyword-pir-recipe --test result_schema`; the crate test checks they agree.\n",
+    );
+    s.push_str(&format!("schema = {}\nbench = {}\n", q(id), q(bench)));
+    for c in cols {
+        s.push_str(&format!(
+            "\n[[column]]\nname = {}\ngroup = {}\ntype = {}\ndoc = {}\n",
+            q(c.name),
+            q(c.group),
+            q(c.ty.as_str()),
+            q(c.doc)
+        ));
+    }
+    s
+}
+
+/// `KWPIR_BLESS=1` rewrites the five files; without it they must equal what the definitions generate.
 #[test]
 fn schema_files_agree_with_the_column_definitions() {
-    for b in Bench::ALL {
-        let path = schema_dir().join(b.schema_file());
+    let bless = std::env::var_os("KWPIR_BLESS").is_some_and(|v| v == "1");
+    for (file, id, bench, cols) in schemas() {
+        let path = schema_dir().join(&file);
+        let want = render(&id, bench, &cols);
+        if bless {
+            std::fs::write(&path, &want).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        }
         let text =
             std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        assert!(
+            text == want,
+            "{file} differs from the column definitions; regenerate with KWPIR_BLESS=1 cargo test -p keyword-pir-recipe --test result_schema"
+        );
+        // and the file reads back as the same columns
         let t: toml::Table = toml::from_str(&text).unwrap();
-        assert_eq!(t["schema"].as_str(), Some(b.schema_id().as_str()));
-        assert_eq!(t["bench"].as_str(), Some(b.as_str()));
-        let files: Vec<(String, String, String, String)> = t["column"]
+        assert_eq!(t["schema"].as_str(), Some(id.as_str()));
+        assert_eq!(t["bench"].as_str(), Some(bench));
+        let names: Vec<&str> = t["column"]
             .as_array()
             .expect("[[column]]")
             .iter()
-            .map(|c| {
-                let s = |k: &str| c[k].as_str().unwrap_or_else(|| panic!("{k}")).to_string();
-                (s("name"), s("group"), s("type"), s("doc"))
-            })
+            .map(|c| c["name"].as_str().unwrap())
             .collect();
-        let want: Vec<(String, String, String, String)> = columns(b)
-            .iter()
-            .map(|c| {
-                (
-                    c.name.into(),
-                    c.group.into(),
-                    c.ty.as_str().into(),
-                    c.doc.into(),
-                )
-            })
-            .collect();
-        assert_eq!(files, want, "{}", b.schema_file());
-        let names: Vec<&str> = files.iter().map(|c| c.0.as_str()).collect();
-        assert_eq!(names.join(","), header(b));
+        let header = cols.iter().map(|c| c.name).collect::<Vec<_>>().join(",");
+        assert_eq!(names.join(","), header);
     }
     // no stray schema files
     let n = std::fs::read_dir(schema_dir()).unwrap().count();
-    assert_eq!(n, Bench::ALL.len());
+    assert_eq!(n, schemas().len());
+    assert_eq!(appb_header().split(',').count(), 28);
+    assert_eq!(
+        appb_header().split(',').take(16).collect::<Vec<_>>(),
+        header(Bench::Answer)
+            .split(',')
+            .take(16)
+            .collect::<Vec<_>>()
+    );
 }
 
 #[test]

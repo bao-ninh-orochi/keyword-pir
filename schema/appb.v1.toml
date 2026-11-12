@@ -1,0 +1,171 @@
+# Generated from keyword_pir_recipe::result::columns by `KWPIR_BLESS=1 cargo test -p keyword-pir-recipe --test result_schema`; the crate test checks they agree.
+schema = "keyword-pir/appb/v1"
+bench = "appb"
+
+[[column]]
+name = "bench"
+group = "provenance"
+type = "str"
+doc = "answer, setup, params, expansion or appb"
+
+[[column]]
+name = "recipe"
+group = "provenance"
+type = "str"
+doc = "base recipe id"
+
+[[column]]
+name = "variant"
+group = "provenance"
+type = "str"
+doc = "variant id with ',' written ';' (D81 (1))"
+
+[[column]]
+name = "config"
+group = "provenance"
+type = "str"
+doc = "first 12 hex digits of the recipe hash"
+
+[[column]]
+name = "schema"
+group = "provenance"
+type = "str"
+doc = "keyword-pir/<bench>/v1"
+
+[[column]]
+name = "table"
+group = "provenance"
+type = "str"
+doc = "t2, t3, setup, exp or dev"
+
+[[column]]
+name = "run_id"
+group = "provenance"
+type = "str"
+doc = "run id"
+
+[[column]]
+name = "git_commit"
+group = "provenance"
+type = "str"
+doc = "12 hex digits, -dirty suffix when the tree is dirty"
+
+[[column]]
+name = "machine"
+group = "provenance"
+type = "str"
+doc = "machine tag"
+
+[[column]]
+name = "rustc"
+group = "provenance"
+type = "str"
+doc = "rustc version"
+
+[[column]]
+name = "rustflags"
+group = "provenance"
+type = "str"
+doc = "RUSTFLAGS, none for the contract"
+
+[[column]]
+name = "target_features"
+group = "provenance"
+type = "str"
+doc = "target features, none for the contract"
+
+[[column]]
+name = "setup_mode"
+group = "provenance"
+type = "str"
+doc = "reference, parallel or none"
+
+[[column]]
+name = "profile"
+group = "provenance"
+type = "str"
+doc = "reference or fast"
+
+[[column]]
+name = "path"
+group = "provenance"
+type = "str"
+doc = "typed or dyn"
+
+[[column]]
+name = "insecure"
+group = "provenance"
+type = "flag"
+doc = "1 for MockPir rows"
+
+[[column]]
+name = "m"
+group = "appb"
+type = "int"
+doc = "number of keys"
+
+[[column]]
+name = "arity"
+group = "appb"
+type = "int"
+doc = "BFF arity"
+
+[[column]]
+name = "seed"
+group = "appb"
+type = "int"
+doc = "seed"
+
+[[column]]
+name = "array_len"
+group = "appb"
+type = "int"
+doc = "cells of the BFF"
+
+[[column]]
+name = "w"
+group = "appb"
+type = "int"
+doc = "record width in Z_p elements"
+
+[[column]]
+name = "lanes"
+group = "appb"
+type = "int"
+doc = "lanes L of the row-major layout"
+
+[[column]]
+name = "same_lane"
+group = "appb"
+type = "int"
+doc = "keys whose probes share one lane"
+
+[[column]]
+name = "expected_same_lane"
+group = "appb"
+type = "float"
+doc = "m times the probability that the probes share a lane"
+
+[[column]]
+name = "same_row"
+group = "appb"
+type = "int"
+doc = "keys whose probes share one row"
+
+[[column]]
+name = "lane_or_row"
+group = "appb"
+type = "int"
+doc = "keys with a shared lane or a shared row"
+
+[[column]]
+name = "wall_s"
+group = "appb"
+type = "float"
+doc = "wall-clock seconds"
+
+[[column]]
+name = "jobs"
+group = "appb"
+type = "int"
+doc = "parallel workers"

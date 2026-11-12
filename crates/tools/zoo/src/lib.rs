@@ -26,4 +26,4 @@ pub use arms::{
 };
 pub use pins::{PIN_KEYS, PinFacts};
 pub use recipes::{EMBEDDED, embedded_text, load_embedded};
-pub use workload::{SyntheticKv, absent_key_bytes, key_bytes};
+pub use workload::{MaterializedKv, SyntheticKv, absent_key_bytes, key_bytes};

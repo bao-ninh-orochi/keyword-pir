@@ -18,17 +18,25 @@ every macro and knob.
 
 `KWPIR_TESTKIT_PROFILE=tiny|small|heavy` selects the sizes (default `tiny`, the CI tier).
 The conformance macros emit plain `#[test]`s whose sizes follow the profile, so the Small and Heavy
-conformance tiers run only when the profile is set. The manual `heavy` job of `.github/workflows/ci.yml`
-(`workflow_dispatch` only) runs two commands:
+conformance tiers run only when the profile is set.
 
-```
-KWPIR_TESTKIT_PROFILE=heavy cargo test --release --workspace
-KWPIR_TESTKIT_PROFILE=heavy cargo test --release --workspace -- --ignored --test-threads=1
-```
+Both larger tiers run under the workspace profile `heavy` (`cargo test --profile heavy`, defined in the
+root `Cargo.toml`): the `test` profile's overflow checks and debug assertions stay on (an accidental `+` on
+a `Z_q` or `Z_2^kappa` value traps, and `ph` keeps the `debug_assert!` guards that `corrupt_memory_safety`
+relies on), at opt-level 3 and without the fat LTO of `release`. Never use `cargo test --release` for these
+tiers: it builds the test binaries without those guards. The `release` and `bench` profiles are untouched.
 
-The first runs every test, including the conformance tiers at Heavy sizes; the second runs the `#[ignore]`
-probes one at a time. `KWPIR_TESTKIT_PROFILE=small cargo test --release --workspace` is the local check
-of the Small tier.
+| Tier | Where it runs | Command |
+|---|---|---|
+| Tiny | every PR and push to `main` (`check` job) | `cargo test --locked --workspace --all-features` |
+| Small | weekly (`schedule`, Monday 03:41 UTC) and on request, job `small` of `.github/workflows/ci.yml` | `KWPIR_TESTKIT_PROFILE=small cargo test --locked --profile heavy --workspace` |
+| Heavy | manual only (D108): job `heavy`, `workflow_dispatch` with `tier = heavy` | `KWPIR_TESTKIT_PROFILE=heavy cargo test --locked --profile heavy --workspace`, then the same with `-- --ignored --test-threads=1` |
+
+Launch the Heavy tier, or a Small run on request, from the command line with
+`gh workflow run ci.yml --ref main -f tier=heavy` (or `-f tier=small`), and follow it with
+`gh run watch`. The first command of the Heavy job runs every test, including the conformance tiers at Heavy
+sizes; the second runs the `#[ignore]` probes one at a time. Scheduling the Heavy tier is deliberately not
+done: it has never been timed in CI, and the private repository has a limited monthly Actions allowance.
 
 ## Conformance macros
 

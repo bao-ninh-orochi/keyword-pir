@@ -42,6 +42,7 @@ pub fn table(header: &[&str], rows: &[Vec<String>]) -> String {
 }
 
 /// A Markdown table; `|` inside a cell is escaped.
+#[must_use]
 pub fn md_table(header: &[&str], rows: &[Vec<String>]) -> String {
     let esc = |s: &str| s.replace('|', "\\|");
     let mut out = String::new();
@@ -55,6 +56,7 @@ pub fn md_table(header: &[&str], rows: &[Vec<String>]) -> String {
 }
 
 /// The names of the PIR capability flags.
+#[must_use]
 pub fn pir_caps(c: Caps) -> Vec<&'static str> {
     [
         (Caps::ADDITIVE, "additive"),
@@ -71,11 +73,13 @@ pub fn pir_caps(c: Caps) -> Vec<&'static str> {
 }
 
 /// The names of the adapter capability flags.
+#[must_use]
 pub fn adapter_caps(c: AdapterCaps) -> Vec<&'static str> {
     c.names()
 }
 
 /// The matrix shapes a PIR serves well.
+#[must_use]
 pub fn serves(s: ShapeSupport) -> Vec<&'static str> {
     [
         (ShapeSupport::TALL, "tall"),
@@ -89,6 +93,7 @@ pub fn serves(s: ShapeSupport) -> Vec<&'static str> {
 }
 
 /// A shape.
+#[must_use]
 pub fn shape(s: AdapterShape) -> &'static str {
     match s {
         AdapterShape::Probe => "probe",
@@ -98,6 +103,7 @@ pub fn shape(s: AdapterShape) -> &'static str {
 }
 
 /// A decode kind.
+#[must_use]
 pub fn decode(d: DecodeKind) -> &'static str {
     match d {
         DecodeKind::Pick => "pick",
@@ -107,6 +113,7 @@ pub fn decode(d: DecodeKind) -> &'static str {
 }
 
 /// What `pp_R` holds.
+#[must_use]
 pub fn pp_r(p: PpRClass) -> String {
     match p {
         PpRClass::Seeds => "seeds".into(),
@@ -116,6 +123,7 @@ pub fn pp_r(p: PpRClass) -> String {
 }
 
 /// Probes per key, as a rule.
+#[must_use]
 pub fn probes(p: ProbeRule) -> String {
     match p {
         ProbeRule::Fixed(n) => n.to_string(),
@@ -125,6 +133,7 @@ pub fn probes(p: ProbeRule) -> String {
 }
 
 /// The segment length, as a rule.
+#[must_use]
 pub fn tau(t: TauRule) -> String {
     match t {
         TauRule::Const(c) => c.to_string(),
@@ -134,6 +143,7 @@ pub fn tau(t: TauRule) -> String {
 }
 
 /// A parameter's type.
+#[must_use]
 pub fn param_ty(t: ParamTy) -> &'static str {
     match t {
         ParamTy::Int => "int",
@@ -144,6 +154,7 @@ pub fn param_ty(t: ParamTy) -> &'static str {
 }
 
 /// A parameter's default.
+#[must_use]
 pub fn param_default(d: ParamDefault) -> String {
     match d {
         ParamDefault::Required => "required".into(),
@@ -155,6 +166,7 @@ pub fn param_default(d: ParamDefault) -> String {
 }
 
 /// The rows of a parameter table: name, type, default, range, doc.
+#[must_use]
 pub fn param_rows(specs: &[ParamSpec]) -> Vec<Vec<String>> {
     specs
         .iter()
@@ -172,6 +184,7 @@ pub fn param_rows(specs: &[ParamSpec]) -> Vec<Vec<String>> {
 }
 
 /// The comma list of names, or `-`.
+#[must_use]
 pub fn names(v: &[&str]) -> String {
     if v.is_empty() {
         "-".to_string()
