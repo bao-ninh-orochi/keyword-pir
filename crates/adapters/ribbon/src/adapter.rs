@@ -8,6 +8,14 @@
 //! Sizing uses core's lane machinery: `target_load_no_bump(m, l0 = 1, load, step, max_retries)`
 //! with the `Single` policy as the oracle (a `Single` placer never opens a second lane, so the
 //! oracle reports 2 lanes when a key is unplaced), then one solve of the single lane.
+//!
+//! **Setup phases** (`BuildCtx::phase`, D13/D55; the bench maps these names to the `setup.csv`
+//! columns, so they are fixed): `fit` is every `rho` candidate of the fit, *including* the placement
+//! at each candidate (the placement at the chosen `rho` is cached); `place` only reorders the cached
+//! bands into acceptance order (the plain Ribbon's placement is in `fit`, unlike `LanePlacement`,
+//! whose `place` reruns the placer); `solve` is the fingerprint hashing, the record encoding
+//! (including the `KvSource` reads) and the `kappa`-pass solve. The value buffer of the records is
+//! allocated once per attempt, not per record.
 use std::cell::RefCell;
 use std::marker::PhantomData;
 
@@ -169,6 +177,9 @@ struct PayloadRecords<'a> {
     fp_seed: &'a [u8; 32],
     keys: &'a [Vec<u8>],
     order: &'a [u32],
+    /// One value buffer for every record (`write_record` takes `&self`), so the solve phase does
+    /// not allocate per record.
+    value: RefCell<Vec<u8>>,
     error: RefCell<Option<Error>>,
 }
 
@@ -186,7 +197,7 @@ impl LaneRecords for PayloadRecords<'_> {
         let result = (|| -> Result<()> {
             let idx = usize::try_from(self.order[pos])
                 .map_err(|_| Error::invariant("record index exceeds usize"))?;
-            let mut value = vec![0u8; self.kv.value_len()];
+            let mut value = self.value.borrow_mut();
             self.kv.value_into(idx, &mut value)?;
             let fp = keyword_pir_hash::fingerprint(
                 self.fp_seed,
@@ -371,6 +382,7 @@ impl<W: BandWord> Adapter for Ribbon<W> {
                 fp_seed: &fp_seed,
                 keys: &keys,
                 order: &ids,
+                value: RefCell::new(vec![0u8; kv.value_len()]),
                 error: RefCell::new(None),
             };
             let data = ctx.phase("solve", || {

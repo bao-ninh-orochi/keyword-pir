@@ -11,6 +11,11 @@
 //! Peeling runs under `ctx.phase("peel", ..)`; cells are assigned in reverse peel order so that
 //! `sum_j cells[h_j(k)] = fp(k) || v(k)` modulo `2^kappa`. After `max_attempts` (default 100)
 //! failed attempts the build is `Error::Build { what: "bff peeling", .. }`, never a wrong decode.
+//!
+//! **Setup phases** (`BuildCtx::phase`, D13/D55; the bench maps the names to the `setup.csv`
+//! columns): one `peel` phase per attempt, which also includes the `KvSource` reads, the
+//! fingerprint hashing, the record encoding and the position hashing of that attempt, so it is not
+//! comparable with the `fit` and `solve` phases of the Ribbon adapters.
 use keyword_pir_core::ct::ct_eq_u64_mask;
 use keyword_pir_core::{
     Adapter, AdapterBounds, AdapterPlan, Basis, BuildCtx, CellArray, EncodeReport, Encoded, Error,
