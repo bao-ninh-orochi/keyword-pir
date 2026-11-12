@@ -1,4 +1,4 @@
-<!-- Copied verbatim from implement-design/12-decisions.md in the CSF2027 working folder (design date 2026-10-10). Do not edit here; changes go through the design log. -->
+<!-- Living log. D1 to D76 originate in implement-design/12-decisions.md of the CSF2027 working folder (design date 2026-10-10); D77 onwards were written in this repository. Text of an existing decision is not rewritten: a decision that no longer holds gets a dated note that names what supersedes it, and new decisions are appended at the end. -->
 
 # 12 — Decision log
 
@@ -141,6 +141,7 @@ with a recorded reason), **deferred** (designed for, built after v1).
   −53.4 sub-Gaussian. The recipe chooses κ through `LwePir::max_kappa`. The author decides
   which bound the paper cites. (D117 retires the Hoeffding paper form for the ternary error: the paper form is now
   the Bernstein tail, label `bernstein`.)
+  *Note 2026-11-12: the κ = 9 values above are canonical-cell values. Centering (D116), the Bernstein tail (D117) and the per-variant κ of D118 supersede them; `max_kappa` is not the gate (see the note on D50).*
 
 ### Adapter family
 
@@ -227,6 +228,7 @@ with a recorded reason), **deferred** (designed for, built after v1).
   because it needs both the compilers and the constructions. Downcasts reborrow with
   `&mut **b`: `&mut Box<dyn Any>` silently fails to downcast otherwise (P2), so one helper
   funnels all downcasts.
+  *Note 2026-11-12: layer 2 and the spike mentioned in it were resolved by D93 (6) (both spikes passed on 1.85.0), and the testkit gap named for layer 3 by D98 (1) was closed in the testkit (the `sum_decode` and `mergeable` suites use `geometry(pp).cell_width`).*
 - **D34 (A, C)** — **Typed core, erased edge.** Paper benches and the CLI's zoo recipes go
   through a **typed visitor dispatcher** (`keyword-pir-zoo`), so the CLI checks and the
   bench times the same machine code. Free combinations go through dyn newtypes (`DynPir`,
@@ -284,6 +286,7 @@ with a recorded reason), **deferred** (designed for, built after v1).
   `Pow2AtMostLoad(0.96)` (4 × 2^18 slots at m = 10^6, e = 1.0486) and reseeding.
   RisePIR's `from_num_items` would give e = 2.10. The hash moves from xxh3 to seeded
   SHAKE128. The updatable paths are not ported (deferred).
+  *Note 2026-11-12: superseded for the paper run by D110, which uses (arity, bucket) = (2, 4); the (4, 1) sizing rule of this entry stays the rule for any recipe that asks for it.*
 - **D46 (B)** — **PLA / KPIR-index parity:** `WholeRows{shape: Kpir, slack: 1}` reproduces
   the baseline's 2ε+3 repeated cells per row (paper note N3), and the window is
   d = 2ε+3 = 11 at ε = 4. κ = 8 at 1024 B (superseded by D111: κ = 9 at both sizes).
@@ -298,6 +301,7 @@ with a recorded reason), **deferred** (designed for, built after v1).
   1.142–1.873 needs the author's table (open; not paper-critical). Resolved by D112.
 - **D50 (C, D)** — κ is **explicit** in recipes for v1 (no `kappa = auto`). `max_kappa`
   is a check that warns or fails if the chosen κ misses the δ target.
+  *Note 2026-11-12: the second sentence is superseded by D118 and D119. `LwePir::max_kappa` is an analytic helper over `delta_lin` only and no recipe path calls it; the δ gate is `check_delta_target` in the bench on the composed bounds, and D118's κ per variant is checked by the recipe tests.*
 
 ## Part 3 — Deferred items (designed for, not in v1)
 
@@ -403,6 +407,7 @@ documents reference it and do not redefine core types.
   `DynLinearAdapter`, `DynLaneStructure`. **The erased `LinearAdapter` and
   `LaneStructure` were never compiled.** F2 starts with a spike on them before the matrix
   test is promised.
+  *Note 2026-11-12: resolved by D93 (6): the erased `LinearAdapter` and `LaneStructure` compile (both spikes passed on 1.85.0).*
 - **D64 — Registry wiring for v1.** The v1 plugins' `register` wrappers live **in
   `keyword-pir-catalogue`**, which invokes the `declare_*!` macros. Plugin crates stay
   core-only. External plugins may ship their own `register`. Plan-only model PIRs
@@ -470,6 +475,7 @@ documents reference it and do not redefine core types.
   - **Parity gate:** a same-session A/B against LanePIR@13b6a5a, 10 % on the tall shape.
     Machine-dependent gates (parity, kernel overhead) are manual, and their results go in
     the PR body.
+  *Note 2026-11-12: three items no longer hold. "Unneeded runs dropped" (`ibff-hom-f@1024`, `chalamet-layout-f@1024`) is reversed by D113; "Two VMs", the drift tolerance and the parity gate describe the pre-AWS plan and are superseded for the paper run by D115; the Table III rule (authors' code with a dagger) and the Σ_hom dagger are retired by D125.*
 - **D71 — Claim slugs.**
   - `slug(label)` replaces `:` with `_` for test files (`lem_lift.rs`) and with `-` for
     pages (`lem-lift.md`).
@@ -506,6 +512,7 @@ documents reference it and do not redefine core types.
     carries one `table` value (`t2 | t3 | setup | exp | dev`), set by the reproduce step
     that ran it.
   - Both GCP VMs run from one tag cut after checkpoint C5.
+  *Note 2026-11-12: "Both GCP VMs run from one tag" is superseded for the paper run by D115 (two AWS instances, `aws-run-1`).*
 - **D75 — Ownership of small items.**
   - The plain `Ribbon<W>` adapter and its conformance land in PR-14.
   - The plan-only `models` land in F2.
@@ -535,6 +542,7 @@ documents reference it and do not redefine core types.
   `fingerprint(seed, key, f)` uses the reserved domain `"fingerprint"` with an
   adapter-derived seed (`ctx.seed().derive("<adapter>/fingerprint")`); f ∈ 1..=64.
   Hash-to-range is LanePIR's Lemire multiply-shift with rejection. *Source:* prep S7.
+  *Note 2026-11-12: the sentence that puts the synthetic workload in the bench is superseded: the synthetic store and the pin check now live in `keyword-pir-zoo` (a normal edge `zoo -> hash`), shared by the bench and the CLI.*
 - **D78 (L, 2026-10-10) — Small core ports.** LanePIR `ct.rs` lands as public
   `keyword_pir_core::ct` (constant-time fingerprint comparison, used by lane decoders).
   LanePIR `interleave.rs` is reference only for compose's `Interleave` (it is tied to the
@@ -570,6 +578,7 @@ documents reference it and do not redefine core types.
   (8) `app:anylane`: LanePIR measures closed-lane fill 98.7–99.3 % at β = 128 (about 99.2 %
   at paper scale), so the claim test asserts mean fill ≥ 98.5 % at test scale and the paper
   wording "> 99 %" goes to the author as a paper note.
+  *Note 2026-11-12: item (8) is resolved by the final paper, which prints "all lanes together are 99.0–99.2% full, the inverse of their expansion" (Appendix C); the paper no longer says "above 99 percent".*
 - **D81 (L, 2026-10-10) — Bench and scripts rulings (prep S4).**
   (1) CSV fields never contain commas: inside a CSV field, `,` of a variant id or an adapter
   expression is written `;` (e.g. `kpir-kvs-f@1024;d4`); the report maps it back. No quoting.
@@ -718,6 +727,7 @@ documents reference it and do not redefine core types.
   points it to a footnote with the measured Σ_hom time, the Σ_part time and `agg` alone (paper
   note N10); the Table III rule is implemented as recommended in 09 §10 (author confirms).
   Print rules live in `report/print.rs`.
+  *Note 2026-11-12: item (4) is resolved: the final paper prints the measured Σ_hom time, has no dagger and no Table III substitution rule (D125).*
 - **D95 (L, 2026-10-10) — Claim test-file slug.** For test files, `slug(label)` replaces both
   `:` and `-` with `_` (`cor:bff-merge` → `cor_bff_merge.rs`, as 08 §5 names it); for pages it
   replaces `:` with `-` (`cor-bff-merge.md`). Refines D71. The index has no alias column, so
@@ -736,6 +746,7 @@ documents reference it and do not redefine core types.
   asserts a rate strictly inside (0.05, 0.95)). `app_pq` round-trips κ ≤ 12 at toy sizes
   (κ = 13–16 sit inside the noise cliff there). `max_kappa` returns 9 at the S-256 and F-256
   geometries (δ_lin ≤ −41 at κ = 9).
+  *Note 2026-11-12: the last sentence is superseded by D118 (F-256 on centered cells gives κ = 10; the S-256 value 9 stays) and D50's note (`max_kappa` is a helper, not a check).*
 - **D98 (L, 2026-10-10) — From PR 6 phase 2 / PR 8b.** (1) Testkit gap (follow-up): the
   `sum_decode`/`mergeable` conformance macros size the merged cell with `cell_width(codec)`;
   per D92 they must use `geometry(pp).cell_width`. Until fixed, `HashBins` checks those laws
@@ -745,6 +756,7 @@ documents reference it and do not redefine core types.
   comparison with LanePIR stays an author step. Hash-lane recipes carry no ρ, so the zoo uses
   `target_load(0.95, 0.005, 16)` for them (`HASHLANE_RHO`). `db_digest` = SHA-256 of the
   encoded relaxed database, `hint_digest` = SHA-256 of the encoded public parameters.
+  *Note 2026-11-12: item (1) is resolved: the testkit's capability checks use `geometry(pp).cell_width` (resolved before the 2026-11-12 review round).*
 - **D99 (L, 2026-10-11) — Registry rulings (PR 7 phase 2).** (1) One expression id `ribbon`
   serves both shapes: the registry keeps two entries (`ribbon` = probe-shaped `Ribbon<W>`,
   `ribbon-lane` = `RibbonLanes<W>`), and the resolver maps a leaf directly under a
@@ -802,6 +814,7 @@ first; false positives were passed, the rest fixed.
   core-SVP, LanePIR docs/parameters.md)")` exactly for the default `n` and centering of each flavor
   (D82 (7)), `None` otherwise. `AdditivePir::plan_sum_alt` (provided, `Ok(None)`) gives Σ_hom's plan
   the sub-Gaussian form its built bounds carry.
+  *Note 2026-11-12: the LWE security estimate behind this claim is not recorded in the repository (issue #161): the estimator script and its output are the author's.*
 - **D106 (L, 2026-10-11) — Untrusted sizes.** `Vec::decode` reserves at most `PREALLOC_BYTES` (1 MiB);
   HashBins checks `Limits` before its placement arrays; CLI `run`/`trace` cap `--m` at 2^27 and
   `--keys` at 2^20 (usage error, exit 4); non-UTF-8 arguments are a usage error; `put_u32s` asserts
@@ -898,6 +911,7 @@ n = 1275 (SimplePIR) and 1566 (FrodoPIR), δ ≤ 2^-40. The author's rulings fol
   −35 and the −40 gate would refuse it. Supersedes the "paper form" sentence of D21 for ternary error and D114's
   no-printed-form-change note. Port fidelity: LanePIR's own Hoeffding numbers (Appendix C −178.96 and −176.996, the
   canonical tall table −34.0 and −32.0) stay pinned in the `bounds.rs` tests through a test-local reference helper.
+  *Note 2026-11-12: "the author's D1" is not this log's D1; the entry cites one of the author's 2026-10-11 rulings, which this log does not number. The reason it gives is that the paper cites the Bernstein tail, as the CANS paper does.*
 - **D118 (U, 2026-10-11) — Per-variant κ by the largest-p rule.** κ is the largest value with δ_PIR ≤ 2^-41 (the other
   half of δ ≤ 2^-40 is the adapter term, also ≤ 2^-41), at f = 64, under D117 on centered cells (D116). Two independent
   checks (first principles and a code audit) reproduced every value. The run's κ and log2 δ_PIR (256 B / 1024 B):
@@ -917,3 +931,50 @@ n = 1275 (SimplePIR) and 1566 (FrodoPIR), δ ≤ 2^-40. The author's rulings fol
   `chalamet-layout-f`, `kpir-index-s`, `lanepir-s` and `lanepir-f` set it. Supersedes D69's "only `lanepir-*` sets −40"
   for them. Reason: the bench refuses any measured row that misses the paper's δ ≤ 2^-40. With D118's κ every variant
   totals at most −51 (the weakest is `kpir-hash-f@256` at −55.6, from the adapter term −57.4).
+  *Note 2026-11-12: the archived CSV gives −55.673 for the weakest total, which prints as −55.7 (the figure above, −55.6, is truncated).*
+
+## Part 8 — Review-round rulings (2026-11-12)
+
+Rulings of the lead for the fix round that followed the review of commit `d431734`. They record how the round treats
+what the paper run published; nothing here changes a published output.
+
+- **D120 (L, 2026-11-12) — Published outputs are frozen for the round.** The wire formats, the `Public` encodings,
+  the hash domains and labels, the derived-seed values, the pinned digests and known answers, the recipe hashes and the
+  archived run `results/aws-20261011` (tag `aws-run-1`) do not change. A fix that would move one of them is wrong or
+  out of bounds and is recorded as blocked or deferred. Timing-only improvements are allowed when every output stays
+  byte-identical.
+- **D121 (L, 2026-11-12) — `place_s` and the phase names keep their published meaning.** The setup phases `fit`,
+  `place`, `solve` and `peel`, and the CSV column `place_s`, mean what the paper run measured: the duplicate-key pass
+  stays outside the phases, and no phase is renamed, because the bench and the report key on the names.
+- **D122 (L, 2026-11-12) — `LanePlacement::encode` reuses the placement of the fit.** The fit already places every key
+  at the chosen `rho`, so `encode` keeps that placement instead of placing every key a second time. This is a timing
+  change only: the output is byte-identical, which `crates/compose/compose/tests/lane_encode_pin.rs` pins. A LanePIR
+  setup measured on this code is therefore shorter than the archived run (the replayed placement took about 37 s of 145 s
+  at 256 B there); the archived numbers stay the paper's, and the setup columns of `docs/paper-numbers.md` keep
+  describing the archived run.
+- **D123 (L, 2026-11-12) — `[profile] name = "fast"` and file workloads are refused.** A recipe with
+  `store.workload = { file = ... }` is rejected at parse time, and a recipe with `profile.name = "fast"` is refused by
+  the zoo with `Unsupported`, because no bench or CLI path implements either: the first would measure the synthetic
+  store under a file name, the second would label a reference run as `fast`. They can be wired in a later change.
+- **D124 (L, 2026-11-12) — Recipe hashes are frozen by a test; unread sweep fields stay.** The hash of every shipped
+  recipe is pinned (`shipped_recipe_hashes_are_frozen`, `crates/tools/recipe/tests/frozen_hashes.txt`), so editing a field
+  changes the hash and fails the test. Sweep fields and `[checks]` entries that
+  no code reads are kept, stay part of the hash and are documented as informational.
+- **D125 (L, 2026-11-12) — The report is re-baselined on the final paper; the dagger rule is retired.** The paper
+  contract of `docs/paper-numbers.md` follows the final paper (Tables II to V, one session of one machine type, only the
+  framework's own implementations). `keyword-pir-bench report` reproduces those tables from `results/aws-20261011` with
+  `--verify`; it takes one `--setup-from` per setup directory and `--paper FILE` to compare the contract with the paper
+  on disk. The Table III rule of D70 and D94 (4) (an authors'-code number printed with a dagger instead of the native
+  number) and the Σ_hom dagger no longer exist. `drift` stays an optional cross-check of the native rows against the
+  authors' code at the native configurations (RisePIR (2, 4), KPIR-index at its own κ).
+- **D126 (L, 2026-11-12) — Reserved hash domains are debug-asserted.** The labels in `keyword_pir_hash::RESERVED_DOMAINS`
+  belong to the hash crate's own functions. `Xof::new` rejects them with a `debug_assert!` (a release build does not
+  check), and the crate's own functions call `Xof::new_reserved`. The derived values do not change.
+- **D127 (L, 2026-11-12) — The Gaussian error sampler is documented as not constant time.** The ternary sampler of
+  both flavors is branch-free on the drawn value; the discrete Gaussian of SimplePIR indexes a weight table by the
+  candidate and branches on acceptance. A constant-time sampler would change the RNG stream and so every pinned known
+  answer, so the sampler stays and its documentation (rustdoc, the LWE README, `SECURITY.md`) says so.
+- **D128 (L, 2026-11-12) — The archived AWS run is tracked in the repository.** `results/aws-20261011` is committed
+  as measured, except Criterion's own cache, with a `SHA256SUMS` over every file and a `summary.md` that
+  `scripts/archive-run.sh` writes and checks. The CSVs are never edited or regenerated; the paper's tables are
+  reproduced from them by `report --verify`. The ignore rule for `results/` has an exception for this directory only.
