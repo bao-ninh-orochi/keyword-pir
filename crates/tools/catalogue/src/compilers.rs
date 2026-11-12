@@ -8,7 +8,7 @@ use keyword_pir_core::Result;
 use keyword_pir_mphf::Mphf;
 use keyword_pir_pla::Pla;
 use keyword_pir_registry::{
-    Cite, Maturity, ParamDefault, ParamSpec, ParamTy, Predicate, Registry, ShapeHint,
+    Cite, Maturity, ParamChoice, ParamDefault, ParamSpec, ParamTy, Predicate, Registry, ShapeHint,
     declare_compiler,
 };
 use keyword_pir_ribbon::{Ribbon, RibbonLanes};
@@ -25,20 +25,23 @@ const ANYLANE: &[ParamSpec] = &[
         default: ParamDefault::Int(4),
         range: Some((1, 4096)),
         doc: "lanes offered a key before a new lane opens",
+        suggest: &[],
     },
     ParamSpec {
         name: "l0",
         ty: ParamTy::Int,
         default: ParamDefault::Int(0),
         range: Some((0, 4096)),
-        doc: "initial lanes (0 grows the lanes as keys arrive)",
+        doc: "initial lanes (0 grows the lanes as keys arrive); omitted in a recipe or on the command line it is `auto`: 0 for simple, 4 for frodo",
+        suggest: &[],
     },
     ParamSpec {
         name: "rho",
         ty: ParamTy::Str,
         default: ParamDefault::Str("fit_square(0.99)"),
         range: None,
-        doc: "row policy: fit_square(fill), target_load(load,step,max_retries) or explicit(rho)",
+        doc: "row policy: fit_square(fill), target_load(load,step,max_retries) or explicit(rho); omitted in a recipe or on the command line it is `auto`: fit_square(0.99) for simple, target_load(0.99,0.0025,8) for frodo",
+        suggest: &[],
     },
 ];
 const HASHLANE: &[ParamSpec] = &[ParamSpec {
@@ -47,6 +50,7 @@ const HASHLANE: &[ParamSpec] = &[ParamSpec {
     default: ParamDefault::Required,
     range: Some((1, 1 << 20)),
     doc: "number of lanes L; the lane is a public hash of the key",
+    suggest: &[ParamChoice::Int(4), ParamChoice::Int(66)],
 }];
 const FIRSTFIT: &[ParamSpec] = &[ParamSpec {
     name: "cap",
@@ -54,6 +58,7 @@ const FIRSTFIT: &[ParamSpec] = &[ParamSpec {
     default: ParamDefault::Int(0),
     range: Some((0, 1 << 20)),
     doc: "largest number of lanes; 0 is no cap",
+    suggest: &[],
 }];
 const WHOLEROWS: &[ParamSpec] = &[
     ParamSpec {
@@ -62,6 +67,7 @@ const WHOLEROWS: &[ParamSpec] = &[
         default: ParamDefault::Required,
         range: None,
         doc: "kpir (KPIR-index's rows) or tight",
+        suggest: &[ParamChoice::Str("kpir"), ParamChoice::Str("tight")],
     },
     ParamSpec {
         name: "slack",
@@ -69,6 +75,7 @@ const WHOLEROWS: &[ParamSpec] = &[
         default: ParamDefault::Int(-1),
         range: Some((-1, 64)),
         doc: "repeat beyond d-1; -1 is derived from the shape (1 for kpir, 0 for tight, D46)",
+        suggest: &[],
     },
 ];
 

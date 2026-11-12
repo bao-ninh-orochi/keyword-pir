@@ -190,10 +190,14 @@ struct MergeVt<A: Adapter> {
     slot_aligned: fn(&A) -> bool,
 }
 
+/// Binds the `DynPublic`s that a freshly decoded `A::Public` nests (see [`AdapterBuilder::bind_parts`]).
+pub type BindParts<A> = fn(&A, &mut <A as Adapter>::Public) -> Result<()>;
+
 /// Builder returned by [`erase_adapter`]. Each method has the `where` clause that proves the trait it declares.
 pub struct AdapterBuilder<A: Adapter> {
     a: A,
     caps: AdapterCaps,
+    parts: Option<BindParts<A>>,
     window: Option<fn(&A, &A::Public) -> Window>,
     pick: Option<fn(&A, &A::Public) -> usize>,
     sum: Option<SumVt<A>>,
@@ -201,10 +205,12 @@ pub struct AdapterBuilder<A: Adapter> {
 }
 
 /// Erase a typed adapter. Declare its marker capabilities on the returned builder, then `.finish()`.
+#[must_use]
 pub fn erase_adapter<A: Adapter>(a: A) -> AdapterBuilder<A> {
     AdapterBuilder {
         a,
         caps: AdapterCaps::NONE,
+        parts: None,
         window: None,
         pick: None,
         sum: None,
@@ -283,7 +289,18 @@ impl<A: Adapter> AdapterBuilder<A> {
         self.sum_decode()
     }
 
+    /// Declare how to bind the `DynPublic`s that `A::Public` nests. A compiler over an erased adapter has such a
+    /// public (`Interleave<DynWindowedMergeable>` has the inner adapter's `DynPublic`, `Stack<..>` a struct that
+    /// holds one): `Wire::decode` leaves them [`DynPublic::Raw`], so `bind_public` must bind them with the inner
+    /// adapter before it validates the public. Without the hook a public with nested raw parts is rejected.
+    #[must_use]
+    pub fn bind_parts(mut self, f: BindParts<A>) -> Self {
+        self.parts = Some(f);
+        self
+    }
+
     /// Finish the erased adapter.
+    #[must_use]
     pub fn finish(self) -> DynAdapter {
         DynAdapter(Arc::new(self))
     }
@@ -325,16 +342,25 @@ impl<A: Adapter> ErasedAdapter for AdapterBuilder<A> {
         })
     }
     fn bind_public(&self, bytes: &[u8]) -> Result<DynPublic> {
-        bind_as::<A::Public>(bytes, |pp| {
-            // A public that does not describe a database of this adapter fails here, not later.
-            let g = self.a.geometry(pp);
-            if g.part_lens.is_empty() {
-                return Err(Error::Mismatch {
-                    what: "public parameters describe no parts",
-                });
-            }
-            Ok(())
-        })
+        bind_as::<A::Public>(
+            bytes,
+            |pp| self.parts.map_or(Ok(()), |f| f(&self.a, pp)),
+            |pp| {
+                // A public that does not describe a database of this adapter fails here, not later.
+                let g = self.a.geometry(pp);
+                if g.total_cells() == 0 || g.cell_width == 0 {
+                    return Err(Error::Mismatch {
+                        what: "public parameters describe no cells",
+                    });
+                }
+                if self.caps.contains(AdapterCaps::PARTITE) && g.parts() != self.a.probes() {
+                    return Err(Error::Mismatch {
+                        what: "a partite public must have one part per probe",
+                    });
+                }
+                Ok(())
+            },
+        )
     }
     fn codec(&self, pp: &DynPublic) -> Result<PayloadCodec> {
         Ok(self.a.codec(pp.borrow::<A::Public>()?))
@@ -403,12 +429,14 @@ impl DynAdapter {
         self.0.bind_public(bytes)
     }
 
-    /// Bind a public that arrived as raw bytes; a bound one is returned as is (shared).
+    /// Bind a public that arrived as raw bytes: its declared `payload_len` must equal the bound value's
+    /// ([`Error::Wire`] otherwise). A bound public must be of this adapter ([`Error::Mismatch`] otherwise) and is
+    /// returned as is (shared).
     pub fn bind(&self, pp: &DynPublic) -> Result<DynPublic> {
-        match pp {
-            DynPublic::Bound { .. } => Ok(pp.clone()),
-            DynPublic::Raw { bytes, .. } => self.bind_public(bytes),
-        }
+        pp.bind_with(
+            |bytes| self.bind_public(bytes),
+            |bound| self.0.geometry(bound).map(drop),
+        )
     }
 
     /// The erased trait object, for callers that want the `Result`-returning calls.
