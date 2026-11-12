@@ -23,5 +23,16 @@ recorded in the per-crate files):
     IKPIR (RisePIR)       LWE kernel, arithmetic, samplers, SCF
     KPIR-index            PLA
 
-All of them are Apache-2.0 works of the same authors. Vendored third-party code, if
+IKPIR and RisePIR are one repository (the same commit, `fcfb2b5`): the file headers
+and lock files of the SCF crate write `RisePIR`, the scripts write `IKPIR`.
+
+The first three are Apache-2.0; KPIR-index is licensed `MIT OR Apache-2.0`. The PLA
+learner that KPIR-index ports is credited to the `mpc4j` project, whose `PlaModel` the
+source describes as its reference (`crates/adapters/pla/src/map.rs`); the licence of that
+project is its own, and whether the code here derives from it or only follows its
+algorithm is recorded in `crates/adapters/pla/NOTICE.md`. Vendored third-party code, if
 any is added later, keeps its licence text under `third_party/`.
+
+Baselines that `scripts/baselines.sh` clones and builds for the optional cross-check are
+not copied into this repository: IKPIR (Apache-2.0), KPIR-index (`MIT OR Apache-2.0`) and
+ChalametPIR, which is licensed MPL-2.0.
