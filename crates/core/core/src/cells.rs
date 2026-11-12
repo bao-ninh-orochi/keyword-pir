@@ -92,11 +92,9 @@ impl CellArray {
         if width == 0 {
             return Err(Error::invalid("cell width must be positive"));
         }
-        let total = cells.checked_mul(u64::from(width)).ok_or(Error::TooLarge {
-            what: "cell array elements",
-            words: u64::MAX,
-            max: u64::MAX,
-        })?;
+        let total = cells
+            .checked_mul(u64::from(width))
+            .ok_or_else(|| Error::invalid("cell array size overflows u64"))?;
         let data = vec![0; to_usize("cell array elements", total)?];
         Ok(CellArray { space, width, data })
     }
@@ -164,11 +162,7 @@ impl CellArray {
         let total = rows
             .checked_mul(u64::from(lanes))
             .and_then(|x| x.checked_mul(u64::from(self.width)))
-            .ok_or(Error::TooLarge {
-                what: "matrix elements",
-                words: u64::MAX,
-                max: u64::MAX,
-            })?;
+            .ok_or_else(|| Error::invalid("matrix size overflows u64"))?;
         self.data.resize(to_usize("matrix elements", total)?, 0);
         Ok(CellMatrix {
             space: self.space,
@@ -201,11 +195,7 @@ impl CellMatrix {
         let total = u64::from(rows)
             .checked_mul(u64::from(lanes))
             .and_then(|x| x.checked_mul(u64::from(width)))
-            .ok_or(Error::TooLarge {
-                what: "matrix elements",
-                words: u64::MAX,
-                max: u64::MAX,
-            })?;
+            .ok_or_else(|| Error::invalid("matrix size overflows u64"))?;
         let data = vec![0; to_usize("matrix elements", total)?];
         Ok(CellMatrix {
             space,

@@ -190,7 +190,7 @@ impl<S: LaneStructure> Placer<S> {
         };
         if initial > max_lanes {
             return Err(Error::TooLarge {
-                what: "lanes",
+                what: "lane count",
                 words: u64::from(initial),
                 max: u64::from(max_lanes),
             });
@@ -233,7 +233,7 @@ impl<S: LaneStructure> Placer<S> {
         let next = lane_index(self.lanes.len())?;
         if next >= self.max_lanes {
             return Err(Error::TooLarge {
-                what: "lanes",
+                what: "lane count",
                 words: u64::from(next) + 1,
                 max: u64::from(self.max_lanes),
             });

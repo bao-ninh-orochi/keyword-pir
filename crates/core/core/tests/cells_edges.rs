@@ -208,3 +208,29 @@ fn into_matrix_rejects_empty_array_and_zero_lanes() {
         assert_eq!(m.lane_mut(mu).unwrap().rows(), 1);
     }
 }
+
+#[test]
+fn size_errors_name_their_unit_and_real_numbers() {
+    use keyword_pir_core::PayloadCodec;
+    // payload width: the amount is the width in elements, not the payload bits
+    let e = PayloadCodec::new(64, u32::MAX, sp(1)).unwrap_err();
+    let Error::TooLarge { what, words, max } = e else {
+        panic!("{e:?}")
+    };
+    assert_eq!(what, "payload width in elements");
+    assert_eq!(words, (64 + 8 * u64::from(u32::MAX)).div_ceil(1));
+    assert_eq!(max, u64::from(u32::MAX));
+    // arithmetic overflow is InvalidParams with a message, not "u64::MAX exceeds u64::MAX"
+    let e = CellArray::zeros(sp(9), u32::MAX, u64::MAX).unwrap_err();
+    assert!(matches!(e, Error::InvalidParams { .. }), "{e:?}");
+    assert!(e.to_string().contains("overflows u64"), "{e}");
+    let e = CellMatrix::zeros(sp(9), u32::MAX, u32::MAX, u32::MAX).unwrap_err();
+    assert!(e.to_string().contains("overflows u64"), "{e}");
+    // a count is not "words"
+    let e = Error::TooLarge {
+        what: "lane count",
+        words: 5,
+        max: 3,
+    };
+    assert_eq!(e.to_string(), "lane count: 5 exceeds the limit of 3");
+}

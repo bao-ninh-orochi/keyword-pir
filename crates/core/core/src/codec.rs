@@ -28,12 +28,11 @@ impl PayloadCodec {
             return Err(Error::invalid("fingerprint bits must be in 1..=64"));
         }
         let bits = u64::from(fingerprint_bits) + 8 * u64::from(value_bytes);
-        let w = u32::try_from(bits.div_ceil(u64::from(space.kappa()))).map_err(|_| {
-            Error::TooLarge {
-                what: "payload width",
-                words: bits,
-                max: u64::from(u32::MAX),
-            }
+        let w64 = bits.div_ceil(u64::from(space.kappa()));
+        let w = u32::try_from(w64).map_err(|_| Error::TooLarge {
+            what: "payload width in elements",
+            words: w64,
+            max: u64::from(u32::MAX),
         })?;
         Ok(PayloadCodec {
             f: fingerprint_bits,
