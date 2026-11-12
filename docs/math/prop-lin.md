@@ -39,6 +39,10 @@ is `qu = s^T A + e^T + Delta x^T` (queries are never centered; a coefficient `>=
   naive `x . DB`, both centerings, shapes 1x1, 1x7, 7x1, 64x64, 100x33
 - `prop_lin.rs::p_divides_q_for_every_supported_kappa`
 - `prop_lin.rs::linear_matches_the_index_path_on_unit_vectors` (N2)
+- in the crate's own tests (`src/lwe_tests.rs`): `warm_path_round_trips_on_every_lane` (the `prepare` /
+  `query_prepared` / `recover_prepared` wrappers on a `Lanes(4)` shape), `setup_known_answer_at_the_shipped_defaults`
+  (a digest of the encoded `Public` at the shipped defaults) and
+  `threads_answering_one_server_state_get_the_serial_answers` (serving outside the timed contract)
 - the `linear_answer_conformance!` suites in `conformance.rs` (N1-N5, both flavors, shapes `OnePerRow`,
   `Square`, `Lanes(4)`)
 

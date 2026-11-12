@@ -21,7 +21,8 @@ it with the calibrated harness (`agg_*` columns). The Sigma_part time of the sam
 `ibff-*` recipe.
 
 The binary `keyword-pir-bench` is on no `PATH`: run every subcommand below as
-`cargo run --release --locked -p keyword-pir-bench -- <subcommand> <flags>`. Exit codes: 0 ok, 1 error, 2 usage, 3 pin drift.
+`cargo run --release --locked -p keyword-pir-bench -- <subcommand> <flags>`. Exit codes: 0 ok, 1 error, 2 usage, 3 pin drift, 4 `report --verify` failed, 5 `drift` FAIL, 6 the
+expansion gate alone failed (the `keyword-pir` CLI has its own codes, `docs/cli.md`).
 
 | Subcommand | Output |
 |---|---|
@@ -31,8 +32,8 @@ The binary `keyword-pir-bench` is on no `PATH`: run every subcommand below as
 | `expand` | `expansion.csv`: smallest rho placing every key, lanes {1,2,4,8,16,33,66,128}, any-lane and hash-lane, `single` only at L = 1 (D70); `--dev`: m = 16384, lanes 1,4,16, seeds 1..2 |
 | `appb` | `appb.csv`: keys whose BFF probes share a lane of a row-major layout (`--lanes 69 --seeds 1..3`); `--dev`: m = 20000, lanes 7 |
 | `setup` | as the `setup` bench target |
-| `report` | the report generator: `tables.tex`, `summary.md`, `est-map.md`, `setup.tex`, the figure data and the drift table from the CSVs; `--verify` exits 4 on a contract violation, a missing row, pin drift or a failed gate, 6 on the expansion gate alone. Inputs come from the directory of the table that owns them: `answer.csv`, and `expansion.csv`, `appb.csv`, `params.csv`, from `--table2-from`; `answer.csv`, `setup.csv` and `baselines/` from `--table3-from`; `results-dir` only when the table directory is not given (`summary.md` lists the directory of each input). `--session` compares the session of two run ids, the part before the first `+` |
-| `drift` | drift of the native Table III rows against the authors' code; exit 5 on FAIL |
+| `report` | the report generator, read from the final paper's contract (`docs/paper-numbers.md`, D125): `tables.tex` (the bodies of Tables II to IV), `setup.tex` (Table V and the phases), `summary.md`, `est-map.md`, the figure data and, when `baselines/` exists, the drift table, from the CSVs. `--table2-from` is the directory whose `answer.csv` feeds Tables II to IV (rows are selected by recipe, whatever their `table` tag); its `expansion.csv`, `appb.csv` and `params.csv` feed the expansion study, Appendix B and the plan columns when they exist. `--setup-from` names a directory whose `setup.csv` feeds Table V and is repeated for several instances (the paper run: 256 B and 1024 B); `--table3-from` is the earlier two-machine layout (a second `answer.csv` directory whose rows join the first). `--paper FILE` compares the contract's hash with the paper's `main.tex` and warns when they differ. `--verify` exits 4 on a contract violation, a missing or incomplete row, pin drift or a failed gate, 6 on the expansion gate alone (`--figure-baseline`). `--session` compares the session of two run ids, the part before the first `+`. `summary.md` lists the directory of each input |
+| `drift` | optional: drift of the native rows against the authors' code at the native configurations (a pair of another configuration is a SKIP row); exit 5 on FAIL, on an unreadable file or when nothing was compared. The paper run had no authors' code, so it has no drift table |
 
 Scale flags (all subcommands that run a recipe): `--dev` is `m = 8192` with 32-byte values; `--m` and `--value-bytes`
 override either. A rescaled run has `table = dev` and `dev = 1`, and its pins live in the results-directory cache.
@@ -81,7 +82,9 @@ field is quoted: a `,` in a variant id or an adapter expression is written `;` (
   total_s, db_digest, hint_digest, attempts, selfcheck`. `encode_s = fit + place + solve + peel`; `hint_s` covers the
   PIR's `lift`, `expand` and `hint` records; `total_s` is one `Instant` around the whole `Setup` call. `db_digest` is
   the SHA-256 of the encoded relaxed database, so the digests of the three trials must agree (SETUP-DET); the run
-  fails if they do not.
+  fails if they do not. The phase names keep their published meaning (D121). The duplicate-key pass is not a phase
+  of its own: it runs inside `place` for `HashBins` and `Mphf` and outside every phase for `Scf`, `Pla` and the
+  template.
 * `params.csv`: provenance, configuration, cost (basis `analytic`), `p, sigma, log2_fp_present, log2_fp_absent,
   log2_delta_col, pin_rho, pin_lanes, pin_status`. `log2_delta_col` is blank.
 * `expansion.csv` and `appb.csv`: provenance and the study columns (`policy, m, beta, eta, lanes_requested,
@@ -100,11 +103,20 @@ with the adapter alone (fit, place, solve, peel; no PIR setup, `BenchKeyword::pr
 
 ## The expansion gate baseline (D70)
 
-`docs/data/e2_expansion.paper.csv` is the figure data the paper has today, copied byte for byte on 2026-10-11
-from `paper/main/figures/data/e2_expansion.csv` (identical to `crates/bench/bench/tests/fixtures/golden/e2_expansion.csv`;
-sha256 `514019a6a64b87e8d3359a0e3201c25f5218a7e8467bf4915f1d618d34347d56`). `reproduce-paper.sh` passes it as
-`--figure-baseline` when the expansion step is selected (not under `--dev`), and the final report command does too, so
-a new `e_mean` outside `[e_min - 0.005, e_max + 0.005]` of the old line exits 6.
+`docs/data/e2_expansion.paper.csv` is the figure data the paper has today, copied byte for byte on 2026-10-11 from
+the paper's own figure data (identical to `crates/bench/bench/tests/fixtures/golden/e2_expansion.csv`; sha256
+`514019a6a64b87e8d3359a0e3201c25f5218a7e8467bf4915f1d618d34347d56`). The final paper's Figure 7 plots it, and the
+paper says it is "from an earlier run of the placement alone". **Provenance.** The file predates this repository:
+it was produced by the placement-lanes experiment of the earlier LanePIR work, outside this repository, with the
+settings the paper states (`m = 10^6`, `beta = 128`, `eta = 4`, five seeds). The repository holds no run that
+produced it, and neither the producing code revision nor the seeds are recorded in it, so the figure, `ONE-RIBBON`
+1.037, `ANY-RANGE` 1.009 to 1.013 and `HASH-RANGE` 1.03 to 1.05 of the paper cannot be traced to a keyword-pir
+result. The AWS run had no `expand` step (D115), so no `expansion.csv` is archived. The `expand` subcommand, with the
+settings above, is the way to produce a keyword-pir `expansion.csv`; `report --figure-baseline
+docs/data/e2_expansion.paper.csv` then checks that a new `e_mean` lies in `[e_min - 0.005, e_max + 0.005]` of the old
+line (exit 6 otherwise). That gate has not been run against a keyword-pir `expansion.csv`; the claim test of the
+figure (`docs/math/fig-expansion.md`) checks the shape of the curves, not these numbers. The command is
+`reproduce-paper.sh --only expansion` or `expand` by hand (`REPRODUCIBILITY.md`, section 11).
 
 ## What the author runs (nothing here runs during development)
 
@@ -122,7 +134,8 @@ $BB expand && $BB appb
 $BB pins --dev && $BB params --dev
 ```
 
-`scripts/reproduce-paper.sh` drives these steps; see `REPRODUCIBILITY.md`. The manual gates (kernel parity within 3
+`scripts/reproduce-paper.sh` drives these steps for the optional two-session pipeline, and `scripts/cloud/run-set.sh`
+ran the paper run (`REPRODUCIBILITY.md`, sections 3 and 11). The manual gates (kernel parity within 3
 percent, the LanePIR A/B at 5 percent on the square shape and 10 percent on the tall one) cannot run in CI.
 The comparison with the raw `matvec_accumulate` loop needs a crate-private item of `keyword-pir-lwe`; `kernel_parity`
 therefore compares the typed `answer` with `IndexPir::answer` of the same PIR, and the comparison with LanePIR is

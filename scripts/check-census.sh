@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# scripts/check-census.sh -- the statistical-assertion census (design 08 section 4, decision D84 (6)).
+# scripts/check-census.sh -- the statistical-assertion census (decision D84 (6)).
 #
 # Every statistical assertion of the workspace is a call of one of the testkit helpers `claim_not_refuted`
-# (one-sided, alpha = 1e-6) or `rate_in` (two-sided, so it counts twice). Each integration-test binary is a
-# separate process, so an in-process registry cannot span the workspace; this script counts the call sites
-# instead and fails above 1000. With fixed seeds a test always passes or always fails, so the budget bounds the
-# chance that a seed-stream change (a hash-tag bump, a rename) trips some assertion by 1000 * 1e-6 = 1e-3.
+# (one-sided, alpha = 1e-6) or `rate_in` (two-sided, so it counts twice). This script counts call sites, not
+# evaluations: a call site runs once per conformance suite or loop iteration (228 evaluations in the census's unit in
+# one Tiny workspace run, measured), so the budget of 1000 keeps margin over the real count. Each integration-test
+# binary is a separate process, so an in-process registry cannot span the workspace. With fixed seeds a test always
+# passes or always fails, so the budget bounds the chance that a seed-stream change (a hash-tag bump, a rename) trips
+# some assertion by 1000 * 1e-6 = 1e-3.
 #
 # Doc comments and the helper definitions are not counted. Usage: scripts/check-census.sh [<root>]
 set -euo pipefail

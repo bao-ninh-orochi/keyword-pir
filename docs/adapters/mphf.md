@@ -53,7 +53,7 @@ digest), so the serialized function does not depend on the compiler, the platfor
 | 2 000 | 2.76 | 2.25 |
 | 20 000 | 2.36 | 2.18 |
 | 50 000 | 2.24 | 2.16 |
-| 10^6 (design 05 section 6, measured there with `ph`'s default hasher; not re-measured here) | 2.117 | 2.160 |
+| 10^6 (measured in the design phase with `ph`'s default hasher; not re-measured here) | 2.117 | 2.160 |
 
 Small `m` pays a fixed header and the small last levels, so the plan under-states the size below roughly 10^5 keys
 (up to 30 % at `m = 2000`); the built value is exact.

@@ -5,7 +5,7 @@
 
 `TemplatePir` implements `IndexPir` and nothing else. It is a plaintext PIR: the query
 carries the index in the clear, the answer is the requested cell. It has the shape of a
-real scheme (`Public`, `Query`, `Answer`, `QueryState` all implement `Wire`; `plan` and
+real scheme (`Public`, `Query` and `Answer` implement `Wire`, `QueryState` stays on the client; `plan` and
 `plan_for` agree; setup is a pure function of the seed) so that
 `tests/conformance.rs` can run `index_pir_conformance!` on it.
 
