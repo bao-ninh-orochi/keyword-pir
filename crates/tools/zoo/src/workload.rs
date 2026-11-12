@@ -1,5 +1,5 @@
 // PORTED-FROM: LanePIR crates/lanepir-bench/src/workload.rs @ 13b6a5a4cc3f17970893baf998638be9bd0509ad (Apache-2.0)
-// Changed: moved from the bench into the zoo so that the CLI builds the same store as the bench (F-TOOLB-04; the bytes of every key and value are unchanged). `SyntheticKv` implements `keyword_pir_core::KvSource` (fallible, D7) and draws value `i` from its own SHAKE128 stream keyed by `(domain, seed, i)` (D77) instead of seeking a ChaCha20 stream; keys stay `le64(i)` and absent keys `le64(m + j)`.
+// Changed: moved from the bench into the zoo so that the CLI builds the same store as the bench (F-TOOLB-04; the bytes of every key and value are unchanged). `SyntheticKv` implements `keyword_pir_core::KvSource` (fallible, D7) and draws value `i` from its own SHAKE128 stream keyed by `(domain, seed, i)` (D77) instead of seeking a ChaCha20 stream; keys stay `le64(i)` and absent keys `le64(m + j)`; added `MaterializedKv`, the same store with its values built up front, for the timed Setup trials of the bench (F-BENA-17).
 
 //! The one synthetic workload of the bench and the CLI (`workload = "synthetic"`): present keys are `le64(i)` for `i` in `[0, m)`, absent keys are
 //! `le64(m + j)`, and value `i` is the first `value_bytes` bytes of the SHAKE128 stream over `("bench/value",
