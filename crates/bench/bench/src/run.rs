@@ -12,7 +12,7 @@ use keyword_pir_zoo::{KeywordVisitor, dispatch};
 use crate::appb;
 use crate::catalog::{Catalog, Variant, table_tag};
 use crate::cli::{AnswerArgs, Common, ParityArgs, Select, SetupArgs, parse_seeds};
-use crate::csv::{Kind, PaperSink, PlainSink, RowBuilder};
+use crate::csv::{self, Kind, PaperSink, PlainSink, RowBuilder};
 use crate::env::RunMeta;
 use crate::error::BenchError;
 use crate::expand;
@@ -74,8 +74,8 @@ fn dispatch_or_err<V: KeywordVisitor>(r: &ResolvedRecipe, v: V) -> Result<V::Out
     }
 }
 
-fn pin_label(existing: bool, r: &ResolvedRecipe) -> &'static str {
-    match (existing, r.is_paper_scale()) {
+fn pin_label(existing: bool, in_recipe: bool) -> &'static str {
+    match (existing, in_recipe) {
         (true, _) => "ok",
         (false, true) => "unpinned",
         (false, false) => "written",
@@ -170,6 +170,8 @@ pub fn answer_with(
     dry_run: bool,
     require_single_thread: bool,
 ) -> Result<(), BenchError> {
+    // Everything a row or a knob can be refused for is checked before the first allocation of the run.
+    knobs.validate()?;
     let catalog = catalog_of(common)?;
     let variant = catalog.find(recipe)?;
     let scale = common.scale();
@@ -186,13 +188,16 @@ pub fn answer_with(
     let results = common.results();
     let store = PinStore::new(&catalog, &results);
     let existing = store.lookup(&variant, &r)?;
-    if r.is_paper_scale() && existing.is_none() && !common.allow_unpinned {
+    let in_recipe = PinStore::in_recipe(&variant, &r);
+    if in_recipe && existing.is_none() && !common.allow_unpinned {
         return Err(BenchError::Unpinned {
             variant: variant.id.to_string(),
         });
     }
     let meta = RunMeta::from_env();
     let table = table_tag(&meta.table, &r, scaled);
+    csv::check_meta(&meta, &table)?;
+    csv::preflight(&results, Kind::Bench(Bench::Answer))?;
     let spec = AnswerSpec {
         meta: meta.clone(),
         table: table.clone(),
@@ -201,6 +206,7 @@ pub fn answer_with(
         overrides,
         selfcheck,
         pins: existing.clone(),
+        pins_in_recipe: in_recipe,
         max_mem_gb: max_mem(common)?,
         setup_threads: setup_threads(),
         require_single_thread,
@@ -209,19 +215,20 @@ pub fn answer_with(
     println!("answer: {} (m = {}, table {table})", r.variant, r.store.m);
     let out = dispatch_or_err(&r, AnswerVisitor { spec })??;
     println!("answer: {}", out.summary);
-    if existing.is_none() && !r.is_paper_scale() {
-        store.store(&variant, &r, &out.facts)?;
-    }
     let contract = out.row.get("contract") == Some("1");
     match &out.measured {
         Some(m) if m.contract => PaperSink::open(&results)?.append(&out.row, m)?,
         _ => PlainSink::open(&results, Kind::Bench(Bench::Answer))?.append(&out.row)?,
     }
+    // After the append: a row that is refused leaves no pin behind.
+    if existing.is_none() && !in_recipe {
+        store.store(&variant, &r, &out.facts)?;
+    }
     sidecar::record(
         &results,
         &meta,
         &r,
-        pin_label(existing.is_some(), &r),
+        pin_label(existing.is_some(), in_recipe),
         &table,
         contract,
     )?;
@@ -238,7 +245,21 @@ pub fn answer_with(
 /// # Errors
 /// Any [`BenchError`].
 pub fn setup(a: &SetupArgs) -> Result<(), BenchError> {
+    setup_with(a, true)
+}
+
+/// The body of [`setup`], with the switch of the CPU-time check of the timed Setup (off in unit tests, whose
+/// sibling threads share the process).
+///
+/// # Errors
+/// As [`setup`].
+pub fn setup_with(a: &SetupArgs, check_threads: bool) -> Result<(), BenchError> {
     guard::refuse_debug_build(a.common.allow_debug)?;
+    if a.trials == 0 {
+        return Err(BenchError::InvalidArgs {
+            what: "--trials must be at least 1".into(),
+        });
+    }
     let catalog = catalog_of(&a.common)?;
     let variant = catalog.find(&a.recipe)?;
     let scale = a.common.scale();
@@ -247,7 +268,8 @@ pub fn setup(a: &SetupArgs) -> Result<(), BenchError> {
     let results = a.common.results();
     let store = PinStore::new(&catalog, &results);
     let existing = store.lookup(&variant, &r)?;
-    if r.is_paper_scale() && existing.is_none() && !a.common.allow_unpinned {
+    let in_recipe = PinStore::in_recipe(&variant, &r);
+    if in_recipe && existing.is_none() && !a.common.allow_unpinned {
         return Err(BenchError::Unpinned {
             variant: variant.id.to_string(),
         });
@@ -263,6 +285,8 @@ pub fn setup(a: &SetupArgs) -> Result<(), BenchError> {
     }
     let meta = RunMeta::from_env();
     let table = table_tag(&meta.table, &r, scaled);
+    csv::check_meta(&meta, &table)?;
+    csv::preflight(&results, Kind::Bench(Bench::Setup))?;
     let spec = SetupSpec {
         meta: meta.clone(),
         table: table.clone(),
@@ -270,26 +294,48 @@ pub fn setup(a: &SetupArgs) -> Result<(), BenchError> {
         trials: a.trials,
         overrides,
         pins: existing.clone(),
+        pins_in_recipe: in_recipe,
         max_mem_gb: max_mem(&a.common)?,
         selfcheck,
+        check_threads,
     };
     println!(
         "setup: {} (m = {}, {} trials)",
         r.variant, r.store.m, a.trials
     );
     let (rows, facts) = dispatch_or_err(&r, SetupVisitor { spec })??;
-    if existing.is_none() && !r.is_paper_scale() {
+    let contract = write_setup_rows(&results, &r.variant.to_string(), &rows)?;
+    // After the append: a refused row leaves no pin behind.
+    if existing.is_none() && !in_recipe {
         store.store(&variant, &r, &facts)?;
     }
-    let mut sink = PlainSink::open(&results, Kind::Bench(Bench::Setup))?;
+    sidecar::record(
+        &results,
+        &meta,
+        &r,
+        pin_label(existing.is_some(), in_recipe),
+        &table,
+        contract,
+    )
+}
+
+/// Write the rows of one setup run to `setup.csv`, after SETUP-DET: a non-deterministic setup leaves no row
+/// behind (F-BENA-18). Returns whether every row met the contract.
+///
+/// # Errors
+/// [`BenchError::Invariant`] from [`check_setup_det`]; the sink's errors.
+pub fn write_setup_rows(
+    results: &Path,
+    variant: &str,
+    rows: &[RowBuilder],
+) -> Result<bool, BenchError> {
+    let det = check_setup_det(variant, rows);
+    println!("setup: DET (digests equal across trials): {}", det.is_ok());
+    det?;
+    let mut sink = PlainSink::open(results, Kind::Bench(Bench::Setup))?;
     let mut contract = true;
-    let mut digests = Vec::new();
-    for row in &rows {
+    for row in rows {
         contract &= row.get("contract") == Some("1");
-        digests.push((
-            row.get("db_digest").unwrap_or("").to_string(),
-            row.get("hint_digest").unwrap_or("").to_string(),
-        ));
         sink.append(row)?;
         println!(
             "setup: trial {}: total {} s (fit {}, place {}, solve {}, peel {}, hint {})",
@@ -317,24 +363,36 @@ pub fn setup(a: &SetupArgs) -> Result<(), BenchError> {
             );
         }
     }
-    let det = digests.windows(2).all(|w| w[0] == w[1]);
-    println!("setup: DET (digests equal across trials): {det}");
-    if !det {
-        return Err(BenchError::Invariant {
-            what: format!(
-                "{}: the digests differ across trials (SETUP-DET)",
-                r.variant
-            ),
-        });
+    Ok(contract)
+}
+
+/// SETUP-DET: the `db_digest` and the `hint_digest` of every row equal those of the first.
+///
+/// `db_digest` is the digest of one untimed encode of the relaxed database for (config, store, seed), written
+/// into every row of a run, so it is equal across the rows by construction and this comparison can only fail
+/// for rows that were not made by one run. `hint_digest` is computed per trial from that trial's own public
+/// parameters (which contain the hint `A * DB~`), so it is the determinism check of the timed trials: a trial
+/// whose database or setup differs fails on it.
+///
+/// # Errors
+/// [`BenchError::Invariant`] naming the column and the trial that differ.
+pub fn check_setup_det(variant: &str, rows: &[RowBuilder]) -> Result<(), BenchError> {
+    for col in ["db_digest", "hint_digest"] {
+        let Some(first) = rows.first().and_then(|r| r.get(col)) else {
+            continue;
+        };
+        for (i, row) in rows.iter().enumerate().skip(1) {
+            if row.get(col) != Some(first) {
+                return Err(BenchError::Invariant {
+                    what: format!(
+                        "{variant}: {col} of trial {} differs from trial 1 (SETUP-DET); no row was written",
+                        i + 1
+                    ),
+                });
+            }
+        }
     }
-    sidecar::record(
-        &results,
-        &meta,
-        &r,
-        pin_label(existing.is_some(), &r),
-        &table,
-        contract,
-    )
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -420,7 +478,7 @@ pub fn pins(common: &Common, select: &Select, mode: PinMode) -> Result<PinsRepor
         let probe = dispatch_or_err(&r, ProbeVisitor)??;
         let facts = PinFacts::from_probe(&probe);
         let status = store.apply(&v, &r, &facts, mode)?;
-        let place = if r.is_paper_scale() {
+        let place = if PinStore::in_recipe(&v, &r) {
             "recipe"
         } else {
             "dev cache"
@@ -519,7 +577,13 @@ pub fn expand_cmd(
         jobs,
     };
     let meta = RunMeta::from_env();
-    let table = study_table(common.dev, m, recipe.store.m).to_string();
+    let recipe_beta = recipe
+        .adapter
+        .as_ref()
+        .and_then(|e| e.param("beta"))
+        .and_then(keyword_pir_recipe::Value::as_int);
+    let canonical = expand_is_canonical(&es, recipe_beta, &run);
+    let table = study_table(common.dev, m, recipe.store.m, canonical).to_string();
     let list = expand::jobs_for(&run.lanes, &run.seeds, &run.variants);
     println!(
         "expand: m = {m}, beta = {beta}, eta = {}, {} jobs on {} workers",
@@ -527,6 +591,8 @@ pub fn expand_cmd(
         list.len(),
         run.jobs
     );
+    csv::check_meta(&meta, &table)?;
+    csv::preflight(&common.results(), Kind::Bench(Bench::Expansion))?;
     let outcomes = expand::run(&list, &run.study, run.jobs)?;
     let rows: Vec<RowBuilder> = outcomes
         .iter()
@@ -539,10 +605,53 @@ pub fn expand_cmd(
     Ok(rows)
 }
 
-/// The `table` tag of a sweep row (`expand`, `appb`): `dev` iff `--dev` or the key count differs from the
-/// recipe's, else `exp`. Passing `--m` equal to the recipe's `store.m` (as the paper step does) stays `exp`.
-fn study_table(dev: bool, m: u64, recipe_m: u64) -> &'static str {
-    if dev || m != recipe_m { "dev" } else { "exp" }
+/// The `table` tag of a sweep row (`expand`, `appb`): `exp` only for the sweep recipe's own study, `dev` for
+/// everything else. A study is the recipe's when `--dev` is off, the key count is the recipe's (passing `--m`
+/// equal to `store.m`, as the paper step does, stays `exp`) and every study parameter (`canonical`) is the
+/// recipe's. The report keeps only the latest `exp` run per group, so a study with another beta, eta, arity,
+/// lane grid, seed set or layout set must never carry the tag (F-BENA-03).
+fn study_table(dev: bool, m: u64, recipe_m: u64, canonical: bool) -> &'static str {
+    if dev || m != recipe_m || !canonical {
+        "dev"
+    } else {
+        "exp"
+    }
+}
+
+/// True if `a` and `b` hold the same values, whatever their order or repeats.
+fn same_set<T: Ord + Clone>(a: &[T], b: &[T]) -> bool {
+    let norm = |x: &[T]| {
+        let mut v = x.to_vec();
+        v.sort();
+        v.dedup();
+        v
+    };
+    norm(a) == norm(b)
+}
+
+/// True if `run` is the expansion recipe's own study: its band width, window, lane grid, seeds and layouts.
+/// `single` is implied at `L = 1` (D70) and is not a layout choice.
+fn expand_is_canonical(
+    es: &keyword_pir_recipe::recipe::ExpandSweep,
+    beta: Option<i64>,
+    run: &ExpandRun,
+) -> bool {
+    let layouts = |v: &[expand::Variant]| -> Vec<&'static str> {
+        v.iter()
+            .filter(|v| **v != expand::Variant::Single)
+            .map(|v| v.name())
+            .collect()
+    };
+    let recipe_layouts: Vec<expand::Variant> = es
+        .policies
+        .iter()
+        .filter_map(|p| expand::Variant::parse(p).ok())
+        .collect();
+    beta == Some(i64::from(run.study.beta))
+        && run.study.eta == es.eta
+        && same_set(&run.lanes, &es.lanes)
+        && same_set(&run.seeds, &es.seeds)
+        && same_set(&layouts(&run.variants), &layouts(&recipe_layouts))
 }
 
 /// The `appb` subcommand.
@@ -588,7 +697,17 @@ pub fn appb_cmd(
             .unwrap_or(3),
     };
     let meta = RunMeta::from_env();
-    let table = study_table(common.dev, m, recipe.store.m);
+    let recipe_arity = recipe
+        .adapter
+        .as_ref()
+        .and_then(|e| e.param("arity"))
+        .and_then(keyword_pir_recipe::Value::as_int)
+        .and_then(|a| u32::try_from(a).ok());
+    let canonical =
+        recipe_arity == Some(arity) && same_set(&lanes, &ap.lanes) && same_set(&seeds, &ap.seeds);
+    let table = study_table(common.dev, m, recipe.store.m, canonical);
+    csv::check_meta(&meta, table)?;
+    csv::preflight(&common.results(), Kind::Appb)?;
     let rows = appb::run(m, arity, &lanes, &seeds, &meta, &recipe, table)?;
     let mut sink = PlainSink::open(&common.results(), Kind::Appb)?;
     for r in &rows {
@@ -608,14 +727,15 @@ pub fn appb_cmd(
 /// Any [`BenchError`]; [`BenchError::InvalidArgs`] for a recipe that is not a linear construction.
 pub fn kernel_parity(a: &ParityArgs) -> Result<(), BenchError> {
     guard::refuse_debug_build(a.common.allow_debug)?;
-    let catalog = catalog_of(&a.common)?;
-    let variant = catalog.find(&a.recipe)?;
-    let r = a.common.scale().apply(&variant.resolved)?;
     let knobs = ContractKnobs {
         sample_size: a.knobs.samples,
         warmup_secs: a.knobs.warmup_secs,
         measurement_secs: a.knobs.measurement_secs,
     };
+    knobs.validate()?;
+    let catalog = catalog_of(&a.common)?;
+    let variant = catalog.find(&a.recipe)?;
+    let r = a.common.scale().apply(&variant.resolved)?;
     let max_mem_gb = max_mem(&a.common)?;
     let out = dispatch_or_err(
         &r,
@@ -641,8 +761,9 @@ mod tests {
 
     #[test]
     fn a_sweep_at_the_recipe_key_count_is_exp_even_when_m_is_passed() {
-        assert_eq!(study_table(false, 1_000_000, 1_000_000), "exp");
-        assert_eq!(study_table(false, 16_384, 1_000_000), "dev");
-        assert_eq!(study_table(true, 1_000_000, 1_000_000), "dev");
+        assert_eq!(study_table(false, 1_000_000, 1_000_000, true), "exp");
+        assert_eq!(study_table(false, 16_384, 1_000_000, true), "dev");
+        assert_eq!(study_table(true, 1_000_000, 1_000_000, true), "dev");
+        assert_eq!(study_table(false, 1_000_000, 1_000_000, false), "dev");
     }
 }

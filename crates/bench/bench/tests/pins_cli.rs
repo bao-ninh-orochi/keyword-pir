@@ -104,7 +104,12 @@ fn list_sh_is_evaluable_bash_with_the_counts_of_the_paper_run() {
          \"${{#KWPIR_SETUP_VARIANTS[@]}}\" \"${{KWPIR_T2_VARIANTS[0]}}\""
     );
     let Ok(b) = Command::new("bash").arg("-c").arg(script).output() else {
-        return; // no bash on this machine
+        // Linux CI has bash (scripts/lib.sh needs it): a missing one is a failure there, not a pass.
+        assert!(
+            !cfg!(target_os = "linux"),
+            "bash is missing on Linux: this test would pass vacuously"
+        );
+        return;
     };
     assert!(b.status.success(), "{}", String::from_utf8_lossy(&b.stderr));
     assert_eq!(
@@ -198,4 +203,105 @@ fn paper_scale_pins_patch_the_recipe_text_and_keep_its_comments() {
         store.apply(&v, &r, &drifted, PinMode::WriteMissing).unwrap(),
         PinStatus::Drift(d) if d.len() == 1
     ));
+}
+
+/// F-BENA-01: a rescaled run at `m = 10^6` (a value size alone, or `--dev --m 1000000`) is not the recipe: it
+/// has no recipe pins, and `WriteMissing` writes the dev cache and leaves every recipe file byte for byte.
+#[test]
+fn a_rescale_at_the_paper_m_never_reads_or_patches_the_recipe_pins() {
+    let dir = tempfile::tempdir().unwrap();
+    let recipes = dir.path().join("recipes");
+    std::fs::create_dir_all(&recipes).unwrap();
+    for base in ["lanepir-s", "chalamet-f"] {
+        let mut text = keyword_pir_zoo::embedded_text(base).unwrap().to_string();
+        if base == "chalamet-f" {
+            for key in ["256", "1024"] {
+                text = write_pins(&text, key, &PinTable::new()).unwrap();
+            }
+        }
+        std::fs::write(recipes.join(format!("{base}.toml")), text).unwrap();
+    }
+    let before: Vec<String> = ["lanepir-s", "chalamet-f"]
+        .iter()
+        .map(|b| std::fs::read_to_string(recipes.join(format!("{b}.toml"))).unwrap())
+        .collect();
+    let catalog = Catalog::load(Some(&recipes)).unwrap();
+    let results = dir.path().join("results");
+    let store = PinStore::new(&catalog, &results);
+    let facts = PinFacts {
+        n_cells: 1_010_000,
+        rho: Some(33),
+        lanes: Some(33),
+        map_bytes: 0,
+        expansion: 1.01,
+    };
+
+    // The pinned recipe: the recipe as written has pins, a value-size rescale has none (it used to drift).
+    let lane = catalog.find("lanepir-s@256").unwrap();
+    let as_written = Scale::default().apply(&lane.resolved).unwrap();
+    assert!(PinStore::in_recipe(&lane, &as_written));
+    assert!(store.lookup(&lane, &as_written).unwrap().is_some());
+    for scale in [
+        Scale {
+            value_bytes: Some(1024),
+            ..Scale::default()
+        },
+        Scale {
+            dev: true,
+            m: Some(1_000_000),
+            ..Scale::default()
+        },
+    ] {
+        let r = scale.apply(&lane.resolved).unwrap();
+        assert!(r.is_paper_scale(), "m stays 10^6: the old test passed");
+        assert!(!PinStore::in_recipe(&lane, &r), "{scale:?}");
+        assert_eq!(store.lookup(&lane, &r).unwrap(), None, "{scale:?}");
+        assert_eq!(
+            store.apply(&lane, &r, &facts, PinMode::VerifyOnly).unwrap(),
+            PinStatus::Unpinned
+        );
+    }
+
+    // The unpinned recipe: WriteMissing writes the dev cache, not the recipe file.
+    let chal = catalog.find("chalamet-f@256").unwrap();
+    let r = Scale {
+        value_bytes: Some(1024),
+        ..Scale::default()
+    }
+    .apply(&chal.resolved)
+    .unwrap();
+    assert_eq!(
+        store
+            .apply(&chal, &r, &facts, PinMode::WriteMissing)
+            .unwrap(),
+        PinStatus::Written
+    );
+    let cache = std::fs::read_to_string(results.join("pins.dev.toml")).unwrap();
+    assert!(
+        cache.contains("chalamet-f@256#m=1000000#vb=1024#seed="),
+        "{cache}"
+    );
+    let after: Vec<String> = ["lanepir-s", "chalamet-f"]
+        .iter()
+        .map(|b| std::fs::read_to_string(recipes.join(format!("{b}.toml"))).unwrap())
+        .collect();
+    assert_eq!(before, after, "no recipe file was patched");
+    // The same variant as written is still unpinned in the recipe.
+    let as_written = Scale::default().apply(&chal.resolved).unwrap();
+    assert_eq!(store.lookup(&chal, &as_written).unwrap(), None);
+}
+
+/// F-BENA-02 at the paper scale: a seed override is not the recipe either, whatever `m` is.
+#[test]
+fn a_seed_override_at_the_paper_scale_does_not_consult_the_recipe_pins() {
+    let catalog = Catalog::load(None).unwrap();
+    let lane = catalog.find("lanepir-s@256").unwrap();
+    let mut r = lane.resolved.clone();
+    r.seed = keyword_pir_core::Seed::from_u64(7);
+    r.seed_source = "u64:7".into();
+    assert!(r.is_paper_scale());
+    assert!(!PinStore::in_recipe(&lane, &r));
+    let dir = tempfile::tempdir().unwrap();
+    let store = PinStore::new(&catalog, dir.path());
+    assert_eq!(store.lookup(&lane, &r).unwrap(), None);
 }

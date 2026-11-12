@@ -3,8 +3,12 @@
 //! The facts are those of the built cost report that an `answer` row carries (`cells_total`, `rho`, `lanes`,
 //! `map_bytes`, `expansion`); `keyword-pir-bench pins` finds them without a PIR through `probe_shape`. At the
 //! paper scale they live in the recipe's `[expect."<variant>"]` block, written by a text-preserving patch; at the
-//! dev and tiny scales they live in `pins.dev.toml` of the results directory (keyed by variant and `m`), so
-//! pipeline runs never dirty the working tree.
+//! dev and tiny scales they live in `pins.dev.toml` of the results directory (keyed by variant, `m`, value size
+//! and seed), so pipeline runs never dirty the working tree.
+//!
+//! The recipe's block holds the facts of the recipe exactly as written. A run that changes anything the recipe
+//! hash covers (`m`, the value size, the seed) is a rescaled run: it reads and writes the dev cache only, so it
+//! can neither fail on the recipe's pins nor overwrite them (F-BENA-01, F-BENA-02).
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -63,11 +67,20 @@ impl<'a> PinStore<'a> {
 
     fn cache_key(v: &Variant, r: &ResolvedRecipe) -> String {
         format!(
-            "{}#m={}#vb={}",
+            "{}#m={}#vb={}#seed={}",
             v.id,
             r.store.m,
-            r.store.value_bytes.unwrap_or(0)
+            r.store.value_bytes.unwrap_or(0),
+            r.seed_source
         )
+    }
+
+    /// True if the pins of `r` live in the recipe file: `r` is the variant exactly as the recipe resolves it
+    /// (the recipe hash, which covers `m`, the value size and the seed, is unchanged) and it is at the paper
+    /// scale. A rescaled run or a seed override is never pinned in the recipe.
+    #[must_use]
+    pub fn in_recipe(v: &Variant, r: &ResolvedRecipe) -> bool {
+        r.is_paper_scale() && r.hash() == v.resolved.hash()
     }
 
     fn read_cache(&self) -> Result<toml::Table, BenchError> {
@@ -80,12 +93,12 @@ impl<'a> PinStore<'a> {
         }
     }
 
-    /// The pins of a variant at the scale of `r`, if any.
+    /// The pins of a variant at the scale and seed of `r`, if any.
     ///
     /// # Errors
     /// [`BenchError::Io`] or [`BenchError::Recipe`] for an unreadable cache.
     pub fn lookup(&self, v: &Variant, r: &ResolvedRecipe) -> Result<Option<PinTable>, BenchError> {
-        if r.is_paper_scale() {
+        if Self::in_recipe(v, r) {
             let t = self.catalog.entries()[v.entry].recipe.pins(&v.id);
             return Ok(t.filter(|t| !t.is_empty()).cloned());
         }
@@ -107,8 +120,8 @@ impl<'a> PinStore<'a> {
         Ok((!out.is_empty()).then_some(out))
     }
 
-    /// Write (overwrite) the pins of a variant at the scale of `r`: into the recipe file at paper scale, into
-    /// the dev cache otherwise.
+    /// Write (overwrite) the pins of a variant at the scale and seed of `r`: into the recipe file when `r` is
+    /// the recipe as written at the paper scale ([`in_recipe`](Self::in_recipe)), into the dev cache otherwise.
     ///
     /// # Errors
     /// [`BenchError::InvalidArgs`] when a paper-scale pin has no recipe file to go into;
@@ -120,7 +133,7 @@ impl<'a> PinStore<'a> {
         facts: &PinFacts,
     ) -> Result<(), BenchError> {
         let table = facts.to_table();
-        if r.is_paper_scale() {
+        if Self::in_recipe(v, r) {
             let entry = &self.catalog.entries()[v.entry];
             let path = entry.path.as_ref().ok_or_else(|| BenchError::InvalidArgs {
                 what: "paper-scale pins are written into recipes/*.toml: pass --recipes-dir".into(),
