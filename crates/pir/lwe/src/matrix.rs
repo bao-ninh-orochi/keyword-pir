@@ -271,7 +271,7 @@ impl Database {
         if cells.len() as u64 != want {
             return Err(LweError::VectorLengthMismatch {
                 what: "database",
-                expected: want as usize,
+                expected: usize::try_from(want).unwrap_or(usize::MAX),
                 got: cells.len(),
             });
         }
@@ -409,7 +409,7 @@ impl Hint {
         if data.len() as u64 != want {
             return Err(LweError::VectorLengthMismatch {
                 what: "hint",
-                expected: want as usize,
+                expected: usize::try_from(want).unwrap_or(usize::MAX),
                 got: data.len(),
             });
         }
