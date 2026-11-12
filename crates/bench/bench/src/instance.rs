@@ -81,8 +81,14 @@ fn spaced(t: usize, n: usize, m: usize) -> usize {
     (t.saturating_mul((m / n.max(1)).max(1))).min(m.saturating_sub(1))
 }
 
-/// Query, answer and recover `n_present` present and `n_absent` absent keys end to end. Returns the payload
-/// bytes of the last query and answer.
+/// Query, answer and recover `n_present` present and `n_absent` absent keys end to end, and check the payload
+/// size of every query and of every answer, the absent ones too, against the built cost report (D51). Returns the
+/// number of messages whose size was checked (`2 * (n_present + n_absent)`).
+///
+/// # Errors
+/// [`BenchError::InvalidArgs`] for `n_present = 0` (nothing would be decoded or sized);
+/// [`BenchError::SelfCheckFailed`] for a wrong value; [`BenchError::SizeMismatch`] for a message whose size is
+/// not the planned one.
 #[allow(clippy::too_many_arguments)]
 fn self_check<K: BenchKeyword>(
     k: &K,
@@ -93,16 +99,22 @@ fn self_check<K: BenchKeyword>(
     rng: &mut ChaCha20Rng,
     n_present: usize,
     n_absent: usize,
-) -> Result<(u64, u64), BenchError> {
+    built: &keyword_pir_core::CostReport,
+) -> Result<usize, BenchError> {
+    if n_present == 0 {
+        return Err(BenchError::InvalidArgs {
+            what: "the self-check needs at least one present key".into(),
+        });
+    }
     let m = kv.len();
     let fail = |what: String| BenchError::SelfCheckFailed { what };
-    let (mut wq, mut wa) = (0, 0);
+    let mut sized = 0;
     for t in 0..n_present {
         let i = spaced(t, n_present, m);
         let (q, st) = k.query(pp, cpriv, &key_bytes(i as u64), rng)?;
-        wq = q.payload_len() as u64;
         let a = k.answer(pp, db, &q)?;
-        wa = a.payload_len() as u64;
+        check_message_sizes(built, q.payload_len() as u64, a.payload_len() as u64)?;
+        sized += 2;
         let got = k.recover(pp, cpriv, st, &a)?;
         let want = kv.value(i as u64);
         if got.as_deref() != Some(want.as_slice()) {
@@ -112,38 +124,47 @@ fn self_check<K: BenchKeyword>(
     for j in 0..n_absent {
         let (q, st) = k.query(pp, cpriv, &absent_key_bytes(m as u64, j as u64), rng)?;
         let a = k.answer(pp, db, &q)?;
+        check_message_sizes(built, q.payload_len() as u64, a.payload_len() as u64)?;
+        sized += 2;
         if k.recover(pp, cpriv, st, &a)?.is_some() {
             return Err(fail(format!("absent key {j}: decoded to a value")));
         }
     }
-    Ok((wq, wa))
+    Ok(sized)
 }
 
-/// D51: the payload bytes of the messages equal the analytic columns of the built cost report.
-fn check_sizes(
-    c: &keyword_pir_core::CostReport,
-    wire_query: u64,
-    wire_answer: u64,
-    wire_public: u64,
-) -> Result<(), BenchError> {
-    let mismatch = |column: &str, planned: u64, measured: u64| BenchError::SizeMismatch {
+fn size_mismatch(column: &str, planned: u64, measured: u64) -> BenchError {
+    BenchError::SizeMismatch {
         column: column.to_string(),
         planned,
         measured,
-    };
+    }
+}
+
+/// D51: the payload bytes of one query and of one answer equal the analytic columns of the built cost report.
+fn check_message_sizes(
+    c: &keyword_pir_core::CostReport,
+    wire_query: u64,
+    wire_answer: u64,
+) -> Result<(), BenchError> {
     if c.query_bytes != wire_query {
-        return Err(mismatch("query_bytes", c.query_bytes, wire_query));
+        return Err(size_mismatch("query_bytes", c.query_bytes, wire_query));
     }
     if c.answer_bytes != wire_answer {
-        return Err(mismatch("answer_bytes", c.answer_bytes, wire_answer));
+        return Err(size_mismatch("answer_bytes", c.answer_bytes, wire_answer));
     }
+    Ok(())
+}
+
+/// D51: the payload bytes of the public parameters equal the analytic columns of the built cost report.
+fn check_public_size(c: &keyword_pir_core::CostReport, wire_public: u64) -> Result<(), BenchError> {
     let public = c
         .hint_bytes
         .saturating_add(c.pir_public_bytes)
         .saturating_add(c.adapter_seed_bytes)
         .saturating_add(c.client_map_bytes);
     if public != wire_public {
-        return Err(mismatch("public_bytes", public, wire_public));
+        return Err(size_mismatch("public_bytes", public, wire_public));
     }
     Ok(())
 }
@@ -274,10 +295,11 @@ impl KeywordVisitor for AnswerVisitor {
         };
 
         let (n_present, n_absent) = spec.selfcheck;
-        let (wire_q, wire_a) =
-            self_check(&k, &pp, &mut cpriv, &db, &kv, &mut rng, n_present, n_absent)?;
+        self_check(
+            &k, &pp, &mut cpriv, &db, &kv, &mut rng, n_present, n_absent, &built,
+        )?;
         let public_bytes = pp.payload_len() as u64;
-        check_sizes(&built, wire_q, wire_a, public_bytes)?;
+        check_public_size(&built, public_bytes)?;
 
         let mut pool = Vec::with_capacity(POOL_SIZE);
         for t in 0..POOL_SIZE {
@@ -602,7 +624,9 @@ impl KeywordVisitor for SetupVisitor {
                 spec.selfcheck == "every" || (spec.selfcheck == "last" && trial == spec.trials);
             let mut cpriv = s.client;
             if check_now {
-                let _ = self_check(&k, &s.public, &mut cpriv, &s.server, &kv, &mut rng, 4, 4)?;
+                self_check(
+                    &k, &s.public, &mut cpriv, &s.server, &kv, &mut rng, 4, 4, &built,
+                )?;
             }
             let mut trial_overrides = overrides.clone();
             if watch.violated() {
@@ -892,10 +916,67 @@ mod tests {
             client_map_bytes: 0,
             server_storage_bytes: 0,
         };
-        assert!(check_sizes(&c, 8, 16, 192).is_ok());
-        let e = check_sizes(&c, 9, 16, 192).unwrap_err();
+        assert!(check_message_sizes(&c, 8, 16).is_ok());
+        assert!(check_public_size(&c, 192).is_ok());
+        let e = check_message_sizes(&c, 9, 16).unwrap_err();
         assert!(matches!(&e, BenchError::SizeMismatch { column, .. } if column == "query_bytes"));
-        let e = check_sizes(&c, 8, 16, 191).unwrap_err();
+        let e = check_message_sizes(&c, 8, 15).unwrap_err();
+        assert!(matches!(&e, BenchError::SizeMismatch { column, .. } if column == "answer_bytes"));
+        let e = check_public_size(&c, 191).unwrap_err();
         assert!(matches!(&e, BenchError::SizeMismatch { column, .. } if column == "public_bytes"));
+    }
+
+    /// Runs `self_check` on a real typed arm: once on the honest cost report, once on reports that are wrong in
+    /// one message size each.
+    struct SelfCheckProbe;
+
+    impl KeywordVisitor for SelfCheckProbe {
+        type Out = Result<(usize, [BenchError; 2], BenchError), BenchError>;
+
+        fn visit<K: BenchKeyword>(self, k: K, _arm: &ArmInfo, r: &ResolvedRecipe) -> Self::Out {
+            let (_, kv) = store_of(r)?;
+            let mut rng = rng_of(r);
+            let s = k.setup(
+                &kv as &dyn KvSource,
+                &mut BuildCtx::new(r.seed.clone()),
+                &mut rng,
+            )?;
+            let built = k.cost(&s.public)?;
+            let mut cpriv = s.client;
+            let mut run = |present: usize, absent: usize, c: &keyword_pir_core::CostReport| {
+                self_check(
+                    &k, &s.public, &mut cpriv, &s.server, &kv, &mut rng, present, absent, c,
+                )
+            };
+            let sized = run(2, 3, &built)?;
+            let (mut q, mut a) = (built.clone(), built.clone());
+            q.query_bytes += 1;
+            a.answer_bytes += 1;
+            let bad = [run(1, 0, &q).unwrap_err(), run(1, 0, &a).unwrap_err()];
+            let none = run(0, 2, &built).unwrap_err();
+            Ok((sized, bad, none))
+        }
+    }
+
+    #[test]
+    fn the_self_check_sizes_every_message_and_needs_a_present_key() {
+        let c = crate::catalog::Catalog::load(None).unwrap();
+        let r = c.find("dev-s@32").unwrap().resolved;
+        let (sized, bad, none) = keyword_pir_zoo::dispatch(&r, SelfCheckProbe)
+            .expect("a typed arm")
+            .expect("built")
+            .expect("ran");
+        assert_eq!(
+            sized,
+            2 * (2 + 3),
+            "a query and an answer per key, absent keys included"
+        );
+        assert!(
+            matches!(&bad[0], BenchError::SizeMismatch { column, .. } if column == "query_bytes")
+        );
+        assert!(
+            matches!(&bad[1], BenchError::SizeMismatch { column, .. } if column == "answer_bytes")
+        );
+        assert!(matches!(none, BenchError::InvalidArgs { .. }));
     }
 }

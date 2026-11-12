@@ -172,6 +172,11 @@ pub fn answer_with(
 ) -> Result<(), BenchError> {
     // Everything a row or a knob can be refused for is checked before the first allocation of the run.
     knobs.validate()?;
+    if selfcheck.0 == 0 {
+        return Err(BenchError::InvalidArgs {
+            what: "--selfcheck-keys must be at least 1".into(),
+        });
+    }
     let catalog = catalog_of(common)?;
     let variant = catalog.find(recipe)?;
     let scale = common.scale();

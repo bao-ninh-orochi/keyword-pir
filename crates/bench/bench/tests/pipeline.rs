@@ -242,6 +242,28 @@ fn bad_criterion_knobs_are_refused_before_any_setup() {
     );
 }
 
+/// F-BENA-21: `--selfcheck-keys 0` decodes and sizes nothing; it is a usage error before any setup.
+#[test]
+fn a_self_check_without_a_present_key_is_refused_before_any_setup() {
+    let dir = tempfile::tempdir().unwrap();
+    let err = run::answer_with(
+        &common(dir.path(), 1_500),
+        "dev-s",
+        tiny_knobs(),
+        None,
+        (0, 0),
+        vec!["selfcheck-keys"],
+        false,
+        false,
+    )
+    .unwrap_err();
+    assert!(
+        matches!(&err, BenchError::InvalidArgs { what } if what.contains("--selfcheck-keys")),
+        "{err}"
+    );
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+}
+
 /// F-BENA-09: a header of another schema, and a provenance value the CSV cannot hold, fail before the setup and
 /// write no pin.
 #[test]

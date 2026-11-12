@@ -139,8 +139,8 @@ pub struct AnswerArgs {
     #[arg(long)]
     pub seed: Option<u64>,
 
-    /// Present and absent keys of the self-check (clears `contract` unless 16).
-    #[arg(long)]
+    /// Present and absent keys of the self-check, at least 1 (clears `contract` unless 16).
+    #[arg(long, value_parser = parse_selfcheck_keys)]
     pub selfcheck_keys: Option<usize>,
 }
 
@@ -339,6 +339,14 @@ pub enum Cmd {
     },
 }
 
+/// The value of `--selfcheck-keys`: a count of at least 1, so that something is decoded and sized.
+fn parse_selfcheck_keys(s: &str) -> Result<usize, String> {
+    match s.parse::<usize>() {
+        Ok(n) if n >= 1 => Ok(n),
+        _ => Err(format!("`{s}` is not a number of keys, at least 1")),
+    }
+}
+
 /// Parse `1..5` (inclusive) or `1,2,3`.
 ///
 /// # Errors
@@ -385,6 +393,23 @@ mod tests {
         AnswerArgs::command().debug_assert();
         SetupArgs::command().debug_assert();
         ParityArgs::command().debug_assert();
+    }
+
+    #[test]
+    fn selfcheck_keys_must_be_at_least_one() {
+        let ok =
+            AnswerArgs::try_parse_from(["answer", "--recipe", "dev-s", "--selfcheck-keys", "4"]);
+        assert_eq!(ok.unwrap().selfcheck_keys, Some(4));
+        for bad in ["0", "-1", "x"] {
+            let e = AnswerArgs::try_parse_from([
+                "answer",
+                "--recipe",
+                "dev-s",
+                "--selfcheck-keys",
+                bad,
+            ]);
+            assert!(e.is_err(), "{bad}");
+        }
     }
 
     #[test]
