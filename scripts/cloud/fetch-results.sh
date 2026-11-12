@@ -52,14 +52,20 @@ REMOTE_DIR="~/keyword-pir/results"
 LOCAL_DIR=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --project) PROJECT="${2:-}"; shift 2 ;;
-    --remote-dir) REMOTE_DIR="${2:-}"; shift 2 ;;
-    --local-dir) LOCAL_DIR="${2:-}"; shift 2 ;;
+    --project) PROJECT="${2:?--project needs a PROJECT}"; shift 2 ;;
+    --remote-dir) REMOTE_DIR="${2:?--remote-dir needs a DIR}"; shift 2 ;;
+    --local-dir) LOCAL_DIR="${2:?--local-dir needs a DIR}"; shift 2 ;;
     *) die "unknown flag: $1 (see --help)" ;;
   esac
 done
 [ -n "$LOCAL_DIR" ] || LOCAL_DIR="results/$INSTANCE"
 LOCAL_DIR="${LOCAL_DIR%/}"
+# A relative --local-dir is under the repository, as --help says, not under the
+# directory the script is invoked from.
+case "$LOCAL_DIR" in
+  /*) : ;;
+  *) LOCAL_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)/$LOCAL_DIR" ;;
+esac
 REMOTE_DIR="${REMOTE_DIR%/}"
 
 case "$INSTANCE$PROJECT" in

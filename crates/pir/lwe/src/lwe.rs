@@ -254,9 +254,11 @@ impl<S: LweScheme> LwePir<S> {
     /// Largest `kappa` whose `delta_lin` (paper form, over `omega`) meets `target`, over the
     /// geometry closure; a port of `max_plaintext_bits`.
     ///
-    /// In recipes `kappa` is explicit (D50); this is the check that warns or fails when the chosen
-    /// `kappa` misses the recipe's `delta_target`. `kappa` and `w` are circular
-    /// (`w = ceil((f + 8l)/kappa)`), hence the closure.
+    /// In recipes `kappa` is explicit (D50) and no recipe path calls this method: it is an
+    /// analytic helper over `delta_lin` alone (no read count, no adapter term), so it does not
+    /// reproduce D118's largest-`p` rule on `delta_PIR`. The `delta_target` gate is
+    /// `keyword_pir_bench::rows::check_delta_target` on the composed `Bounds`. `kappa` and `w` are
+    /// circular (`w = ceil((f + 8l)/kappa)`), hence the closure.
     pub fn max_kappa(
         &self,
         target: Log2Prob,

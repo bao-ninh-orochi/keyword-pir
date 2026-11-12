@@ -3,8 +3,10 @@
 # x86_64 VM (Google Compute Engine or AWS EC2): system packages, the pinned
 # Rust toolchain, a clone of this repository and a release build. It never
 # creates, stops, resizes or deletes an instance (no cloud CLI call of any
-# kind) and stores no credential: it uses only what the operator's forwarded
-# SSH agent or own `gh auth login` already authorizes.
+# kind) and stores no credential. Delivering the repository needs none either
+# when --repo is a git bundle (below, the default way to put a private
+# repository on a VM); the other ways use only what the operator's SSH agent or
+# own `gh auth login` already authorizes.
 #
 # The AWS run (REPRODUCIBILITY.md, D115) uses two r7a.xlarge instances (AMD EPYC
 # 9R14, 4 vCPU, 32 GiB) in us-east-1, created by the author by hand.
@@ -20,14 +22,24 @@
 #   gcloud compute ssh kwpir-a --project risepir-poc --zone us-central1-c -- -A
 #
 # This script does not source lib.sh: it must run before the repository exists
-# on the VM. Run it ON the VM, as your login user, after connecting with a
-# forwarded SSH agent (`-A`, then the default git@ URL below works) or after
-# `gh auth login` on the VM (then pass an https:// --repo).
+# on the VM. Run it ON the VM, as your login user. Deliver the repository one of
+# three ways, in this order of preference:
+#   1. a git bundle, no credential on the VM (and no `ssh -A`: root or any
+#      compromised process on a VM can use a forwarded agent as you for as long
+#      as the session lasts). On the laptop:
+#        git bundle create kwpir.bundle --all
+#        scp kwpir.bundle <vm>:
+#      then on the VM: provision.sh --repo ~/kwpir.bundle --ref paper-run-1
+#   2. `gh auth login` on the VM, then an https:// --repo;
+#   3. a forwarded SSH agent (`-A`) and the default git@ URL below. GitHub's
+#      host key is checked against the fingerprints GitHub publishes
+#      (https://api.github.com/meta, ssh_key_fingerprints) instead of being
+#      accepted on first use.
 #
 # Usage:
 #   scripts/cloud/provision.sh [--repo URL] [--ref REF] [--dir DIR] [--verify]
 #
-#   --repo URL   Repository to clone
+#   --repo URL   Repository to clone: a URL, or the path of a git bundle file
 #                (default: git@github.com:bao-ninh-orochi/keyword-pir.git).
 #   --ref REF    Branch, tag or commit to check out. Default: none. An existing
 #                checkout keeps its HEAD (only the tags are fetched, so a VM
@@ -74,9 +86,9 @@ DIR="$HOME/keyword-pir"
 VERIFY=0
 while [ $# -gt 0 ]; do
   case "$1" in
-    --repo) REPO="${2:-}"; shift 2 ;;
-    --ref) REF="${2:-}"; shift 2 ;;
-    --dir) DIR="${2:-}"; shift 2 ;;
+    --repo) REPO="${2:?--repo needs a URL or a bundle path}"; shift 2 ;;
+    --ref) REF="${2:?--ref needs a branch, tag or commit}"; shift 2 ;;
+    --dir) DIR="${2:?--dir needs a DIR}"; shift 2 ;;
     --verify) VERIFY=1; shift ;;
     *) die "unknown flag: $1 (see --help)" ;;
   esac
@@ -123,6 +135,37 @@ check_machine() {
   if [ "$os_id" != "ubuntu" ] || [ "$os_version" != "24.04" ] || [ "$arch" != "x86_64" ]; then
     warn "OS reports $os_id $os_version ($arch), expected ubuntu 24.04 x86_64"
   fi
+}
+
+# pin_github_host_key: add github.com to known_hosts only with a key whose
+# fingerprint is one GitHub publishes (https://api.github.com/meta,
+# ssh_key_fingerprints, checked 2026-11-12), so the first connection is not
+# trust-on-first-use. A host that is already known is left alone.
+pin_github_host_key() {
+  local fp_ed="+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU"
+  local fp_rsa="uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s"
+  local fp_ecdsa="p2QAMXNIC1TJYWeIOttrVc98/R1BUFWu3/LiyKgUfQM"
+  local keys line fp added=0
+  mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"
+  if ssh-keygen -F github.com -f "$HOME/.ssh/known_hosts" >/dev/null 2>&1; then
+    log "github.com is already in known_hosts"
+    return 0
+  fi
+  keys=$(mktemp)
+  ssh-keyscan -t ed25519,rsa,ecdsa github.com >"$keys" 2>/dev/null || true
+  while IFS= read -r line; do
+    case "$line" in '' | '#'*) continue ;; esac
+    fp=$(printf '%s\n' "$line" | ssh-keygen -lf - 2>/dev/null | awk '{print $2}')
+    case "$fp" in
+      "SHA256:$fp_ed" | "SHA256:$fp_rsa" | "SHA256:$fp_ecdsa")
+        printf '%s\n' "$line" >>"$HOME/.ssh/known_hosts"
+        added=$((added + 1))
+        ;;
+    esac
+  done <"$keys"
+  rm -f "$keys"
+  [ "$added" -gt 0 ] || die "no github.com host key matched the fingerprints GitHub publishes; not adding any (check the network, or deliver a git bundle instead)"
+  log "pinned $added github.com host key(s) in known_hosts"
 }
 
 # ---------------------------------------------------------------------------
@@ -205,8 +248,11 @@ else
   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
     | sh -s -- --profile minimal --default-toolchain none -y
 fi
-# shellcheck disable=SC1091  # only present once the rustup installer above has run
-source "$HOME/.cargo/env"
+if [ -f "$HOME/.cargo/env" ]; then
+  # shellcheck disable=SC1091  # only present once the rustup installer above has run
+  source "$HOME/.cargo/env"
+fi
+command -v rustup >/dev/null 2>&1 || die "rustup is not on PATH (and $HOME/.cargo/env does not exist)"
 log "installing the pinned toolchain: 1.85.0"
 rustup toolchain install 1.85.0 --profile minimal
 rustup default 1.85.0
@@ -216,9 +262,17 @@ rustup default 1.85.0
 # ---------------------------------------------------------------------------
 
 log "repository: $REPO @ ${REF:-<keep HEAD / default branch>} -> $DIR"
-log "(private repo: connect with a forwarded SSH agent for the git@ URL, or run"
-log " 'gh auth login' on this VM and pass an https:// --repo; this script never"
-log " stores a credential of its own)"
+if [ -f "$REPO" ]; then
+  git bundle verify "$REPO" >/dev/null || die "$REPO is not a valid git bundle"
+  log "(a git bundle: no credential and no network needed to clone it)"
+else
+  log "(private repo: pass a git bundle, or run 'gh auth login' on this VM and pass an"
+  log " https:// --repo, or connect with a forwarded SSH agent for the git@ URL; this"
+  log " script never stores a credential of its own)"
+  case "$REPO" in
+    git@github.com:* | ssh://git@github.com/*) pin_github_host_key ;;
+  esac
+fi
 if [ -d "$DIR/.git" ]; then
   if [ -n "$REF" ]; then
     warn "$DIR is already a git checkout; fetching and checking out $REF instead of re-cloning"

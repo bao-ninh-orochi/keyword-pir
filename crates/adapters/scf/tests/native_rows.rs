@@ -21,6 +21,11 @@ keyword_pir_conformance!(
     counters = |r| r.pir().counters()
 );
 keyword_pir_conformance!(
+    risepir_mock_arity2_bucket4,
+    PartiteReduction::new(mock(), scf(2, 4, 32)),
+    counters = |r| r.pir().counters()
+);
+keyword_pir_conformance!(
     risepir_mock_arity3,
     PartiteReduction::new(mock(), scf(3, 1, 32)),
     counters = |r| r.pir().counters()
@@ -66,7 +71,7 @@ fn present_and_absent_keys_end_to_end_and_plan_sizes() {
 }
 
 #[test]
-fn paper_point_plan_is_table_iii() {
+fn paper_point_plan_is_the_d45_configuration() {
     let red = PartiteReduction::new(mock(), scf(4, 1, 64));
     let p = red
         .plan(&StoreShape {
@@ -77,7 +82,7 @@ fn paper_point_plan_is_table_iii() {
     assert_eq!(p.cost.n_cells, 4 * 262_144);
     assert!((p.cost.expansion - 1.048576).abs() < 1e-12);
     assert_eq!((p.cost.instances, p.cost.w), (4, 235));
-    // RisePIR-F: each of the d = 4 instances answers w elements of 4 bytes, 4 w 4 = 3 760 B in
+    // (4, 1): each of the d = 4 instances answers w elements of 4 bytes, 4 w 4 = 3 760 B in
     // payload bytes (RisePIR's own code adds a 12-byte header per wire object, D79).
     assert_eq!(
         u64::from(p.cost.instances) * u64::from(p.cost.w) * 4,
@@ -85,4 +90,41 @@ fn paper_point_plan_is_table_iii() {
     );
     assert_eq!(940u64 * 4, 3760);
     assert_eq!(p.bounds.d, 4);
+}
+
+/// The paper run's configuration (D110, the `risepir-s` and `risepir-f` recipes): arity 2, bucket 4.
+#[test]
+fn paper_run_configuration_plan() {
+    let red = PartiteReduction::new(mock(), scf(2, 4, 64));
+    let p = red
+        .plan(&StoreShape {
+            m: 1_000_000,
+            value_bytes: 256,
+        })
+        .unwrap();
+    assert_eq!(p.cost.n_cells, 2 * 131_072);
+    assert!((p.cost.expansion - 1.048576).abs() < 1e-12);
+    assert_eq!((p.cost.instances, p.cost.w), (2, 235));
+    assert_eq!(p.bounds.d, 2);
+}
+
+/// A store the segment rule cannot size is an unbuildable layout: the plan has empty parts and an infinite
+/// expansion, never a capped table with `e < 1` (F-ADPB-04), and the keyword-level plan is refused.
+#[test]
+fn plan_beyond_the_sizing_limit_is_refused() {
+    let shape = StoreShape {
+        m: 1 << 34,
+        value_bytes: 256,
+    };
+    let a = scf(2, 4, 64);
+    let c = PayloadCodec::new(64, 256, PlainSpace::pow2(9).unwrap()).unwrap();
+    let p = a.plan(shape, &c);
+    assert_eq!(p.parts, vec![0; 2]);
+    assert!(p.expansion >= 1.0, "e = {}", p.expansion);
+    for m in [1u64 << 30, 1 << 32, 1 << 34, u64::MAX] {
+        let p = a.plan(StoreShape { m, ..shape }, &c);
+        assert!(p.expansion >= 1.0, "m = {m}: e = {}", p.expansion);
+    }
+    let red = PartiteReduction::new(mock(), a);
+    assert!(red.plan(&shape).is_err());
 }

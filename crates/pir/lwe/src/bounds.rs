@@ -16,14 +16,15 @@
 // pinned next to them, and `kappa_10_fails_all_four_configs` is now `kappa_10_separates_the_shapes`
 // (the S shapes fail at 10, the centered F shapes pass at 10 and fail at 11).
 
-//! Appendix C: per-column failure-probability tails, the union bound over
+//! Per-column failure-probability tails (SimplePIR's Appendix C and the Bernstein
+//! form, D117), the union bound over
 //! `ω` columns, and plaintext-bit selection.
 //!
 //! # Purpose
 //!
-//! Lemma 1's correctness clause holds "whenever every entry of `eᵀD` lies
-//! in `(−Δ/2, Δ/2)`" (`04-geometry.tex`), an event whose failure
-//! probability `δ_Π` Appendix C bounds per column and then unions over
+//! The correctness clause of `prop:lin` holds "whenever every entry of `eᵀD` lies
+//! in `(−Δ/2, Δ/2)`", an event whose failure
+//! probability `δ_Π` is bounded per column and then unions over
 //! all `ω = Lw` columns (not just the `w` columns of one record — an
 //! LA-PIR must decode the whole answer vector). This module is that
 //! bound, evaluated in log2 throughout so it never calls `exp()`
@@ -42,7 +43,7 @@
 //! - `log2_lapir_failure` unions the per-column bound over `cols` columns
 //!   (`log2 cols + log2_column_failure`, capped at `0` since a probability
 //!   cannot exceed `1`): `cols = w` gives `δ_Π` of one record, `cols = ω`
-//!   gives `δ_lin`, Lemma 1's whole-vector failure probability.
+//!   gives `δ_lin`, the whole-vector failure probability of `prop:lin`.
 //! - `log2_merged_failure` is `δ_hom` of a homomorphic merge (Prop. 3): one
 //!   query on the stacked `Σ_j ρ_j` rows, over the slot's `w` columns.
 //! - The `*_alt` functions are the labelled sub-Gaussian form reported next
@@ -80,8 +81,8 @@
 //!
 //! `scheme.rs` (`ErrorDist`, `LweScheme::ERROR`/`DEFAULT_CENTERING` feed
 //! these functions' `err`/`centering` arguments), `params.rs`
-//! (`MAX_PLAINTEXT_BITS`), `tests/lemma_1.rs` and `tests/noise_margin.rs`
-//! (empirical cross-checks against these bounds), `docs/math/lemma-1.md`.
+//! (`MAX_PLAINTEXT_BITS`), `src/engine_tests/lemma_1.rs` and `tests/noise_margin.rs`
+//! (empirical cross-checks against these bounds), `docs/math/prop-lin.md`.
 
 use crate::params::{Centering, MAX_PLAINTEXT_BITS, Q_BITS};
 use crate::scheme::ErrorDist;
@@ -395,8 +396,8 @@ pub fn max_kappa(
 #[cfg(test)]
 mod tests {
     //! `appendix_c_numbers_match_paper` pins the four `\est` values
-    //! Appendix C computes for the paper's `m = 10^6`
-    //! geometry (`appendix-c-params.tex`); `kappa_10_separates_the_shapes`
+    //! the LanePIR paper's parameter appendix computes for its `m = 10^6`
+    //! geometry; `kappa_10_separates_the_shapes`
     //! pins that one plaintext bit further misses the `2^-41` target for the S shapes and for
     //! LanePIR's own Hoeffding form, while the Bernstein form (D117) on centered cells (D116) passes
     //! the F shapes at `κ = 10` and fails them at `κ = 11`;
@@ -411,7 +412,7 @@ mod tests {
     use crate::scheme::{Frodo, LweScheme, Simple};
 
     /// LanePIR's own ternary column tail (the form its `bounds.rs` proved, kept here only to
-    /// pin the ported Appendix C numbers): Hoeffding, `E = Δ²/(8ρp²)` canonical and
+    /// pin the ported LanePIR-appendix numbers): Hoeffding, `E = Δ²/(8ρp²)` canonical and
     /// `Δ²/(2ρp²)` centered, unioned over `cols` columns.
     fn lanepir_hoeffding(centering: Centering, rho: u64, cols: u32, kappa: u32) -> f64 {
         let (delta, p) = delta_and_p(kappa);
@@ -424,7 +425,7 @@ mod tests {
     }
 
     /// (ρ, ω) for the four paper shapes at `m = 10^6`, `κ = 9`
-    /// (`appendix-c-params.tex` Table "Parameters of LanePIR").
+    /// (the LanePIR paper's parameter table; these are its `κ = 9` widths).
     const S_256: (u64, u32) = (15_500, 15_510);
     const S_1024: (u64, u32) = (30_600, 30_294);
     const F_256: (u64, u32) = (255_000, 940);
@@ -466,7 +467,7 @@ mod tests {
         }
     }
 
-    /// At `κ = 10` the S shapes miss the `δ ≤ 2^{-41}` target Appendix C sets, and so does
+    /// At `κ = 10` the S shapes miss the `δ ≤ 2^{-41}` target SimplePIR's Appendix C sets, and so does
     /// LanePIR's own Hoeffding form on the F shapes (canonical cells). The paper form for Frodo
     /// (Bernstein, D117) on the centered default cells (D116) passes the F shapes at `κ = 10`
     /// (about -59.7 and -57.8) and fails them at `κ = 11`; on canonical cells it fails at 10.
@@ -699,7 +700,7 @@ mod tests {
     }
 
     /// LanePIR-F: delta_lin over omega = 3672 and delta over w = 918 at rho = 255 000, kappa = 9.
-    /// LanePIR's canonical Hoeffding values (the ported Appendix C numbers), then the Bernstein
+    /// LanePIR's canonical Hoeffding values (the ported LanePIR-appendix numbers), then the Bernstein
     /// values of the crate's paper form on canonical and on centered cells.
     #[test]
     fn lanepir_f_values() {

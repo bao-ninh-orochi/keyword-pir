@@ -1,0 +1,476 @@
+[machine] swap before: used=0MiB total=0MiB
+	Command being timed: "bash -c "$1" --markdown >"$2" bash /home/ubuntu/keyword-pir/scripts/cloud/../machine-info.sh /home/ubuntu/keyword-pir/results/aws-setup-1024/machine.md"
+	User time (seconds): 0.06
+	System time (seconds): 0.08
+	Percent of CPU this job got: 113%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:00.13
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 84624
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 31326
+	Voluntary context switches: 221
+	Involuntary context switches: 11
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 8
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[machine] peak RSS: 82 MiB
+[machine] major page faults: 0
+[machine] swap after: used=0MiB total=0MiB
+[machine] vm_stat decompressions: +unknown (before=unknown after=unknown)
+[machine] wall clock: 0m00s
+[toolchain] swap before: used=0MiB total=0MiB
+    Finished `release` profile [optimized] target(s) in 0.06s
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.06s
+  Executable benches/answer.rs (target/release/deps/answer-424ca75e123ec220)
+  Executable benches/kernel_parity.rs (target/release/deps/kernel_parity-75538e080bf4d168)
+  Executable benches/setup.rs (target/release/deps/setup-b10e70e9c2c7521d)
+	Command being timed: "bash -c out="$1"
+{
+  rustc -vV
+  cargo -V
+  printf "Cargo.lock sha256: "
+  (shasum -a 256 Cargo.lock 2>/dev/null || sha256sum Cargo.lock) | cut -d" " -f1
+  printf "git describe: "
+  git describe --tags --always --dirty 2>/dev/null || echo unknown
+} >"$out"
+cargo build --release --locked -p keyword-pir-bench
+cargo bench --no-run --locked -p keyword-pir-bench bash /home/ubuntu/keyword-pir/results/aws-setup-1024/toolchain.txt"
+	User time (seconds): 0.15
+	System time (seconds): 0.12
+	Percent of CPU this job got: 98%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:00.28
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 79496
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 1
+	Minor (reclaiming a frame) page faults: 40899
+	Voluntary context switches: 76
+	Involuntary context switches: 7
+	Swaps: 0
+	File system inputs: 192
+	File system outputs: 64
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[toolchain] peak RSS: 77 MiB
+[toolchain] major page faults: 1
+[toolchain] swap after: used=0MiB total=0MiB
+[toolchain] vm_stat decompressions: +unknown (before=unknown after=unknown)
+[toolchain] wall clock: 0m00s
+[setup-1024] swap before: used=0MiB total=0MiB
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.06s
+     Running benches/setup.rs (target/release/deps/setup-b10e70e9c2c7521d)
+	Command being timed: "cargo bench --locked -p keyword-pir-bench --bench setup -- --recipe ibff-s@1024,d3 --trials 3"
+	User time (seconds): 1368.46
+	System time (seconds): 16.86
+	Percent of CPU this job got: 99%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 23:05.54
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 5196868
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 9789040
+	Voluntary context switches: 14
+	Involuntary context switches: 7223
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 24
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[setup-1024] peak RSS: 5075 MiB
+[setup-1024] major page faults: 0
+[setup-1024] swap after: used=0MiB total=0MiB
+[setup-1024] vm_stat decompressions: +unknown (before=unknown after=unknown)
+[setup-1024] wall clock: 23m06s
+[setup-1024] swap before: used=0MiB total=0MiB
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.07s
+     Running benches/setup.rs (target/release/deps/setup-b10e70e9c2c7521d)
+	Command being timed: "cargo bench --locked -p keyword-pir-bench --bench setup -- --recipe ibff-f@1024,d3 --trials 3"
+	User time (seconds): 778.91
+	System time (seconds): 22.90
+	Percent of CPU this job got: 99%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 13:21.87
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 11066216
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 14147227
+	Voluntary context switches: 32
+	Involuntary context switches: 4084
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 136
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[setup-1024] peak RSS: 10806 MiB
+[setup-1024] major page faults: 0
+[setup-1024] swap after: used=0MiB total=0MiB
+[setup-1024] vm_stat decompressions: +unknown (before=unknown after=unknown)
+[setup-1024] wall clock: 13m22s
+[setup-1024] swap before: used=0MiB total=0MiB
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.08s
+     Running benches/setup.rs (target/release/deps/setup-b10e70e9c2c7521d)
+	Command being timed: "cargo bench --locked -p keyword-pir-bench --bench setup -- --recipe ibff-hom-f@1024,d3 --trials 3"
+	User time (seconds): 778.08
+	System time (seconds): 22.80
+	Percent of CPU this job got: 99%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 13:20.94
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 11066316
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 14147410
+	Voluntary context switches: 27
+	Involuntary context switches: 3572
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 144
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[setup-1024] peak RSS: 10806 MiB
+[setup-1024] major page faults: 0
+[setup-1024] swap after: used=0MiB total=0MiB
+[setup-1024] vm_stat decompressions: +unknown (before=unknown after=unknown)
+[setup-1024] wall clock: 13m21s
+[setup-1024] swap before: used=0MiB total=0MiB
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.08s
+     Running benches/setup.rs (target/release/deps/setup-b10e70e9c2c7521d)
+	Command being timed: "cargo bench --locked -p keyword-pir-bench --bench setup -- --recipe kpir-kvs-s@1024,d3 --trials 3"
+	User time (seconds): 1403.07
+	System time (seconds): 12.68
+	Percent of CPU this job got: 99%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 23:35.90
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 6165960
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 7413822
+	Voluntary context switches: 29
+	Involuntary context switches: 6671
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 136
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[setup-1024] peak RSS: 6021 MiB
+[setup-1024] major page faults: 0
+[setup-1024] swap after: used=0MiB total=0MiB
+[setup-1024] vm_stat decompressions: +unknown (before=unknown after=unknown)
+[setup-1024] wall clock: 23m36s
+[setup-1024] swap before: used=0MiB total=0MiB
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.08s
+     Running benches/setup.rs (target/release/deps/setup-b10e70e9c2c7521d)
+	Command being timed: "cargo bench --locked -p keyword-pir-bench --bench setup -- --recipe kpir-kvs-f@1024,d3 --trials 3"
+	User time (seconds): 782.19
+	System time (seconds): 19.28
+	Percent of CPU this job got: 99%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 13:21.54
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 11066124
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 12120792
+	Voluntary context switches: 28
+	Involuntary context switches: 3852
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 144
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[setup-1024] peak RSS: 10806 MiB
+[setup-1024] major page faults: 0
+[setup-1024] swap after: used=0MiB total=0MiB
+[setup-1024] vm_stat decompressions: +unknown (before=unknown after=unknown)
+[setup-1024] wall clock: 13m21s
+[setup-1024] swap before: used=0MiB total=0MiB
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.08s
+     Running benches/setup.rs (target/release/deps/setup-b10e70e9c2c7521d)
+	Command being timed: "cargo bench --locked -p keyword-pir-bench --bench setup -- --recipe kpir-hash-s@1024 --trials 3"
+	User time (seconds): 2141.93
+	System time (seconds): 12.77
+	Percent of CPU this job got: 99%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 35:54.90
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 8377128
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 8820000
+	Voluntary context switches: 31
+	Involuntary context switches: 10028
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 144
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[setup-1024] peak RSS: 8180 MiB
+[setup-1024] major page faults: 0
+[setup-1024] swap after: used=0MiB total=0MiB
+[setup-1024] vm_stat decompressions: +unknown (before=unknown after=unknown)
+[setup-1024] wall clock: 35m55s
+[setup-1024] swap before: used=0MiB total=0MiB
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.08s
+     Running benches/setup.rs (target/release/deps/setup-b10e70e9c2c7521d)
+	Command being timed: "cargo bench --locked -p keyword-pir-bench --bench setup -- --recipe kpir-hash-f@1024 --trials 3"
+	User time (seconds): 2282.45
+	System time (seconds): 11.68
+	Percent of CPU this job got: 99%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 38:14.34
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 7457600
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 7969074
+	Voluntary context switches: 34
+	Involuntary context switches: 11627
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 152
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[setup-1024] peak RSS: 7282 MiB
+[setup-1024] major page faults: 0
+[setup-1024] swap after: used=0MiB total=0MiB
+[setup-1024] vm_stat decompressions: +unknown (before=unknown after=unknown)
+[setup-1024] wall clock: 38m15s
+[setup-1024] swap before: used=0MiB total=0MiB
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.08s
+     Running benches/setup.rs (target/release/deps/setup-b10e70e9c2c7521d)
+	Command being timed: "cargo bench --locked -p keyword-pir-bench --bench setup -- --recipe risepir-s@1024 --trials 3"
+	User time (seconds): 1242.59
+	System time (seconds): 12.49
+	Percent of CPU this job got: 99%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 20:55.22
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 4962604
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 7316072
+	Voluntary context switches: 31
+	Involuntary context switches: 6217
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 144
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[setup-1024] peak RSS: 4846 MiB
+[setup-1024] major page faults: 0
+[setup-1024] swap after: used=0MiB total=0MiB
+[setup-1024] vm_stat decompressions: +unknown (before=unknown after=unknown)
+[setup-1024] wall clock: 20m55s
+[setup-1024] swap before: used=0MiB total=0MiB
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.08s
+     Running benches/setup.rs (target/release/deps/setup-b10e70e9c2c7521d)
+	Command being timed: "cargo bench --locked -p keyword-pir-bench --bench setup -- --recipe risepir-f@1024 --trials 3"
+	User time (seconds): 629.93
+	System time (seconds): 12.23
+	Percent of CPU this job got: 99%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 10:42.22
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 5103152
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 7286260
+	Voluntary context switches: 30
+	Involuntary context switches: 3295
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 144
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[setup-1024] peak RSS: 4983 MiB
+[setup-1024] major page faults: 0
+[setup-1024] swap after: used=0MiB total=0MiB
+[setup-1024] vm_stat decompressions: +unknown (before=unknown after=unknown)
+[setup-1024] wall clock: 10m42s
+[setup-1024] swap before: used=0MiB total=0MiB
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.08s
+     Running benches/setup.rs (target/release/deps/setup-b10e70e9c2c7521d)
+	Command being timed: "cargo bench --locked -p keyword-pir-bench --bench setup -- --recipe chalamet-layout-f@1024 --trials 3"
+	User time (seconds): 776.62
+	System time (seconds): 19.28
+	Percent of CPU this job got: 99%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 13:15.97
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 11066244
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 12146700
+	Voluntary context switches: 36
+	Involuntary context switches: 3826
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 152
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[setup-1024] peak RSS: 10806 MiB
+[setup-1024] major page faults: 0
+[setup-1024] swap after: used=0MiB total=0MiB
+[setup-1024] vm_stat decompressions: +unknown (before=unknown after=unknown)
+[setup-1024] wall clock: 13m16s
+[setup-1024] swap before: used=0MiB total=0MiB
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.08s
+     Running benches/setup.rs (target/release/deps/setup-b10e70e9c2c7521d)
+	Command being timed: "cargo bench --locked -p keyword-pir-bench --bench setup -- --recipe kpir-index-s@1024 --trials 3"
+	User time (seconds): 1655.33
+	System time (seconds): 13.96
+	Percent of CPU this job got: 99%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 27:49.45
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 7327700
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 8566939
+	Voluntary context switches: 30
+	Involuntary context switches: 9257
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 144
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[setup-1024] peak RSS: 7155 MiB
+[setup-1024] major page faults: 0
+[setup-1024] swap after: used=0MiB total=0MiB
+[setup-1024] vm_stat decompressions: +unknown (before=unknown after=unknown)
+[setup-1024] wall clock: 27m50s
+[setup-1024] swap before: used=0MiB total=0MiB
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.08s
+     Running benches/setup.rs (target/release/deps/setup-b10e70e9c2c7521d)
+	Command being timed: "cargo bench --locked -p keyword-pir-bench --bench setup -- --recipe lanepir-s@1024 --trials 3"
+	User time (seconds): 1441.21
+	System time (seconds): 19.76
+	Percent of CPU this job got: 99%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 24:21.15
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 6666092
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 12151012
+	Voluntary context switches: 28
+	Involuntary context switches: 8490
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 152
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[setup-1024] peak RSS: 6509 MiB
+[setup-1024] major page faults: 0
+[setup-1024] swap after: used=0MiB total=0MiB
+[setup-1024] vm_stat decompressions: +unknown (before=unknown after=unknown)
+[setup-1024] wall clock: 24m21s
+[setup-1024] swap before: used=0MiB total=0MiB
+    Finished `bench` profile [optimized + debuginfo] target(s) in 0.08s
+     Running benches/setup.rs (target/release/deps/setup-b10e70e9c2c7521d)
+	Command being timed: "cargo bench --locked -p keyword-pir-bench --bench setup -- --recipe lanepir-f@1024 --trials 3"
+	User time (seconds): 1111.01
+	System time (seconds): 19.73
+	Percent of CPU this job got: 99%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 18:50.85
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 6124548
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 12378105
+	Voluntary context switches: 28
+	Involuntary context switches: 6155
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 152
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+[setup-1024] peak RSS: 5981 MiB
+[setup-1024] major page faults: 0
+[setup-1024] swap after: used=0MiB total=0MiB
+[setup-1024] vm_stat decompressions: +unknown (before=unknown after=unknown)
+[setup-1024] wall clock: 18m51s
