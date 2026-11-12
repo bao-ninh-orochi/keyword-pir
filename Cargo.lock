@@ -673,6 +673,7 @@ dependencies = [
  "keyword-pir-hash",
  "keyword-pir-testkit",
  "ph",
+ "sha2",
 ]
 
 [[package]]

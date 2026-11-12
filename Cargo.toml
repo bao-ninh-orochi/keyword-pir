@@ -62,8 +62,12 @@ toml        = "1"
 clap        = { version = "4", features = ["derive"] }
 
 # --- MPHF adapter (F1, D47); default features off. MPL-2.0 `ptr_hash` is ----
-# rejected; `boomphf` 0.6 is the fallback.
-ph          = { version = "0.11", default-features = false }
+# rejected; `boomphf` 0.6 is the fallback. Pinned exactly: the client evaluates `ph`
+# on server-supplied bytes, and `crates/adapters/mphf/src/validate.rs` mirrors the
+# byte layout and the index arithmetic of this exact version. Bump it only together
+# with a review of `ph`'s diff and `validate.rs`; `tests/ph_layout_kat.rs` fails on a
+# layout change.
+ph          = { version = "=0.11.0", default-features = false }
 
 # --- bench: pinned exactly, not "latest" -------------------------------------
 # The shared measurement contract with the baselines (RisePIR/IKPIR,
