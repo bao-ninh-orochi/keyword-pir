@@ -7,7 +7,7 @@
 //!
 //! # Purpose
 //!
-//! Every fallible entry point in `lanepir-lwe` returns `Result<_, LweError>`
+//! Every fallible entry point in `keyword-pir-lwe` returns `Result<_, LweError>`
 //! rather than panicking, because a query, a database, or a hint may cross a
 //! trust boundary (chosen by a network peer, or loaded from untrusted
 //! storage) before it reaches this crate. Internal invariants that a caller
@@ -30,7 +30,7 @@ use std::fmt;
 
 use keyword_pir_core::Error;
 
-/// Errors returned by `lanepir-lwe`'s fallible entry points.
+/// Errors returned by `keyword-pir-lwe`'s fallible entry points.
 ///
 /// All variants are recoverable in the sense that they leave no partial
 /// state: every function that can return an `LweError` validates its

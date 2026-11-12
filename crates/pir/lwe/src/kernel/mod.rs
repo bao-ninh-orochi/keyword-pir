@@ -1,7 +1,7 @@
 //! The Answer kernel (design 04 section 10.3): `matvec.rs` is LanePIR's kernel byte for byte.
 //!
 //! No other module touches kernel internals; `engine` makes exactly one `matvec_accumulate` call
-//! per `answer`, cold `recover` and `prepare`.
+//! per `answer`, cold `recover` and `prepare` (`recover_sum` makes one per merged instance).
 
 #[cfg(feature = "fast-kernel")]
 pub(crate) mod fast;

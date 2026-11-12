@@ -40,7 +40,7 @@
 //!   cell accumulates the same terms in the same order as the
 //!   single-threaded reference — nothing order-sensitive, no floating
 //!   point, no reduction tree. This is what lets `*_parallel` promise
-//!   bit-identical results (tested in `tests/parallel_equivalence.rs`).
+//!   bit-identical results (tested in `engine_tests/parallel_equivalence.rs`).
 //! - **Public shapes only.** Thread count and chunk length derive from
 //!   `(rows, width, lwe_dim)` and the requested worker count — never from
 //!   database contents or any secret.
@@ -57,7 +57,7 @@
 //! # Related files
 //!
 //! `sampler.rs` (`sample_public_matrix_parallel*`), `matrix.rs`
-//! (`compute_hint_parallel*`), `pir.rs` (`setup_parallel*`).
+//! (`compute_hint_parallel_with_threads`), `engine.rs` (`setup_parallel_with_threads`).
 
 use std::sync::{Mutex, PoisonError};
 use std::thread::Scope;
@@ -69,7 +69,7 @@ use std::thread::Scope;
 /// The fan-out spawns one thread per chunk, and chunk count follows the
 /// requested worker count, not the machine. Without a ceiling, a
 /// mistyped `BuildCtx::with_threads(1_000_000)` would ask for a million
-/// chunks of, e.g., a 64-word ChaCha20 ChaCha buffer partition and issue
+/// chunks of, e.g., a 64-word ChaCha20 buffer partition and issue
 /// ~10⁵ `spawn` calls before the first join, failing on thread
 /// exhaustion rather than on anything the caller could diagnose. The
 /// value is far above any real core count, so it constrains typos and
@@ -111,7 +111,7 @@ pub(crate) const CHACHA_BUFFER_WORDS: usize = 64;
 ///
 /// # Returns
 ///
-/// The chunk length in elements, at least `unit`. The actual chunk count
+/// The chunk length in elements, at least `unit` (`0` for `total = 0`). The actual chunk count
 /// is `total.div_ceil(len) ≤ parts`.
 pub(crate) const fn balanced_chunk_len(total: usize, unit: usize, parts: usize) -> usize {
     let unit = if unit == 0 { 1 } else { unit };

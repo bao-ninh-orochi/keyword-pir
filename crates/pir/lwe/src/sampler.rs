@@ -50,7 +50,7 @@
 //!   modeled on the canonical SimplePIR reference (`ahenzinger/simplepir`,
 //!   `pir/gauss.go`), generalized to a runtime `σ`.
 //! - Every sampler is bound on `R: rand_core::CryptoRng + ?Sized` (not merely
-//!   `RngCore`): the security argument (`03-prelim.tex`, "Security")
+//!   `RngCore`): the security argument (Fig. `fig:lwe` of the CSF paper)
 //!   needs the secret and error to come from an unpredictable source, and
 //!   the bound documents that requirement at every call site rather than
 //!   only in prose.
@@ -211,7 +211,7 @@ pub(crate) fn sample_uniform_zq_into<R: rand_core::CryptoRng + ?Sized>(
 
 /// Fill `dst` with true discrete-Gaussian samples `D_σ` over `ℤ`,
 /// `P(X = x) ∝ exp(−x²/(2σ²))`, encoded as two's-complement `u32`
-/// (SimplePIR's error distribution, `03-prelim.tex`).
+/// (SimplePIR's error distribution, Fig. `fig:lwe` of the CSF paper).
 ///
 /// # Algorithm
 ///

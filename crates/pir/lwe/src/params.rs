@@ -24,8 +24,8 @@
 //!   (`Q_BITS` exists only for documentation and shift arithmetic).
 //! - `LweParams::new`/`from_bits` are the only place `p | q` is enforced —
 //!   every other module receives an already-validated `LweParams` and
-//!   trusts it (Lemma 1 needs `p = 2^κ`; see `04-geometry.tex`, "Why p
-//!   divides q").
+//!   trusts it (`prop:lin` needs `p = 2^κ`; see `app:pq` of the CSF paper
+//!   and `docs/math/app-pq.md`).
 //! - `check_limit` is the single allocation gate every fallible
 //!   constructor in this crate calls before allocating a `Vec` sized from
 //!   caller-supplied dimensions — checked against the real allocation
@@ -34,7 +34,7 @@
 //! # Related files
 //!
 //! `error.rs` (the `LweError` variants constructed here), `matrix.rs` and
-//! `pir.rs` (every `Shape`/`LweParams` consumer), `scheme.rs`
+//! `engine.rs` (every `Shape`/`LweParams` consumer), `scheme.rs`
 //! (`LweScheme::DEFAULT_LWE_DIM`/`DEFAULT_CENTERING` feed
 //! `LweParams::for_scheme`).
 
@@ -55,8 +55,8 @@ pub(crate) const Q_BITS: u32 = 32;
 ///
 /// # Rationale
 ///
-/// Downstream record widths are packed into `u16` cells (`lanepir-keyword`
-/// codec), which caps the useful range of `κ` well below the `1..=31`
+/// Downstream record widths are packed into `u16` cells (the
+/// `keyword-pir-core` cell codec), which caps the useful range of `κ` well below the `1..=31`
 /// range `p | q` alone would allow.
 pub(crate) const MAX_PLAINTEXT_BITS: u32 = 16;
 
@@ -64,7 +64,7 @@ pub(crate) const MAX_PLAINTEXT_BITS: u32 = 16;
 ///
 /// # Rationale
 ///
-/// The paper's deployed shapes use `n ∈ {1275, 1566}` (Appendix C); this
+/// The paper's deployed shapes use `n ∈ {1275, 1566}`; this
 /// ceiling is a generous multiple of that, chosen so `LweParams`
 /// construction rejects a clearly-wrong dimension before it can drive an
 /// oversized allocation elsewhere.
@@ -75,10 +75,10 @@ pub(crate) const MAX_LWE_DIM: u32 = 8192;
 ///
 /// # Purpose
 ///
-/// Lemma 1's correctness argument bounds the noise term `eᵀD`, whose
+/// The `prop:lin` correctness argument bounds the noise term `eᵀD`, whose
 /// magnitude depends on how large `D`'s entries are once lifted from
 /// `Z_p` into the integers — `Centered` halves the worst-case magnitude
-/// relative to `Canonical` (Appendix C), at no cost to correctness of the
+/// relative to `Canonical`, at no cost to correctness of the
 /// recovered value, since the two representations agree modulo `p`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Centering {
@@ -114,7 +114,7 @@ pub(crate) fn check_limit(limits: &Limits, what: &'static str, words: u64) -> Re
 ///
 /// # Purpose
 ///
-/// The one place `p | q` (Lemma 1's hypothesis) is checked; every other
+/// The one place `p | q` (`prop:lin`'s hypothesis, `app:pq`) is checked; every other
 /// function in this crate that needs `p`, `κ`, or `Δ` reads it from an
 /// already-validated `LweParams` rather than re-deriving or re-checking
 /// it.
@@ -131,7 +131,7 @@ impl LweParams {
     /// # Errors
     ///
     /// - [`LweError::PlaintextModulusNotPowerOfTwo`] if `p` is not a power
-    ///   of two (Lemma 1 needs `p | q`, and `q = 2^32`, so `p` must be
+    ///   of two (`prop:lin` needs `p | q`, and `q = 2^32`, so `p` must be
     ///   `2^κ`).
     /// - Everything [`LweParams::from_bits`] can return, for the derived
     ///   `κ = log2(p)`.
@@ -264,7 +264,7 @@ impl Shape {
 #[cfg(test)]
 mod tests {
     //! Unit tests for the validated constructors: every rejection this
-    //! module is responsible for (Lemma 1's `p | q` hypothesis, the
+    //! module is responsible for (`prop:lin`'s `p | q` hypothesis, the
     //! shared dimension ceilings, and the shape's zero-dimension guard),
     //! plus the arithmetic identity `delta() * plaintext_modulus() == q`
     //! that everything downstream relies on.

@@ -24,13 +24,13 @@
 // explicit via `Database`/`LweParams` rather than assumed canonical; there is no SimplePIR
 // reshape (LanePIR chooses ρ, ω directly, so `reshape_dims`/`translate` do not apply).
 
-//! Setup, Query, Answer, and Recover: the LA-PIR protocol (`04-geometry.tex`
-//! Lemma 1, `03-prelim.tex` "LWE-Based Index PIR").
+//! Setup, Query, Answer, and Recover: the LA-PIR protocol (`prop:lin` and Fig. `fig:lwe`
+//! of the CSF paper).
 //!
 //! # Purpose
 //!
 //! The engine every other module in this crate builds toward: `setup`
-//! (and its bit-identical `setup_parallel` twin) run the offline phase;
+//! (and its bit-identical `setup_parallel_with_threads` twin) run the offline phase;
 //! `query`/`prepare`+`query_prepared` build a query, cold or via
 //! the offline/online split IKPIR's benches call "warm"; `answer` is
 //! the one-kernel-call Answer the paper times; `recover`/
@@ -38,9 +38,9 @@
 //!
 //! # Design / architecture
 //!
-//! - **Arbitrary query vectors (Lemma 1).** Unlike a one-hot index PIR,
+//! - **Arbitrary query vectors (`prop:lin`).** Unlike a one-hot index PIR,
 //!   `QueryVector` accepts `Dense`, `Sparse`, or `Unit` — the LA-PIR
-//!   property any-lane placement (`lanepir-keyword`) relies on: `qᵀD` for
+//!   property any-lane placement (the Ribbon adapter) relies on: `qᵀD` for
 //!   an arbitrary public `q`, not just `D[i]` for an index `i`.
 //! - **Query lifting.** `Δ·q[i]` is `q[i] << (32 − κ)`
 //!   (`arith::lift_p_to_q`); any representative of `q[i] mod p` gives the
@@ -67,7 +67,7 @@
 //!
 //! # Related files
 //!
-//! `matvec.rs` (the kernel every hot loop here calls exactly once),
+//! `kernel/matvec.rs` (the kernel every hot loop here calls exactly once),
 //! `arith.rs` (`lift_p_to_q`, `round_q_to_p`), `matrix.rs`
 //! (`PublicMatrix`, `Database`, `Hint`, `compute_hint*`), `scheme.rs`
 //! (`LweScheme::sample_secret`/`sample_error`), `params.rs`
@@ -191,9 +191,10 @@ pub struct Setup<S> {
 ///
 /// # Purpose
 ///
-/// The timed reference Setup path, methodologically comparable to the
-/// baselines' reported rebuild costs. Returns `A` so an in-process
-/// client can reuse it without a second expansion; a server drops it.
+/// A reference Setup pipeline (expand, then hint) that the golden digests of
+/// `engine_tests/golden.rs` pin. Production `LwePir::build` runs the same phases
+/// inline (`lift`, `expand`, `hint`) rather than calling this function. Returns `A`
+/// so an in-process client can reuse it without a second expansion; a server drops it.
 ///
 /// # Errors
 ///
@@ -780,7 +781,7 @@ pub fn answer_rows_per_pass(width: usize) -> usize {
 #[cfg(test)]
 mod tests {
     //! Round-trip tests exercising every path this module exposes,
-    //! independent of `tests/lemma_1.rs`'s broader coverage: this module's
+    //! independent of `engine_tests/lemma_1.rs`'s broader coverage: this module's
     //! own tests pin the plumbing (params/hint mismatch rejection, vector
     //! length checks, cold vs warm agreement) at small, fast shapes.
 
