@@ -113,7 +113,7 @@ pub struct RunMeta {
     /// The operating system: `std::env::consts::OS`, with the release (`PRETTY_NAME` of `/etc/os-release`) in
     /// parentheses when the process reads it (`linux (Ubuntu 24.04.5 LTS)`).
     pub os: String,
-    /// UTC time of the process start, `YYYY-MM-DDTHH:MM:SSZ`.
+    /// UTC time at which the run metadata was read (`from_env`), early in the process, `YYYY-MM-DDTHH:MM:SSZ`.
     pub utc: String,
     /// The version of this crate (the framework version).
     pub framework_version: String,

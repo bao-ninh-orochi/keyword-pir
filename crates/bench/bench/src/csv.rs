@@ -31,7 +31,8 @@ use crate::measure::Measured;
 pub enum Kind {
     /// `answer.csv`, `setup.csv`, `params.csv` or `expansion.csv`.
     Bench(Bench),
-    /// `appb.csv` (the count of Appendix B; a fifth schema, S4 Q3).
+    /// `appb.csv` (the count of Appendix B). Its columns, schema id and `schema/appb.v1.toml` come from
+    /// `keyword_pir_recipe::result::appb_columns`, like the other four.
     Appb,
 }
 
@@ -41,14 +42,17 @@ impl Kind {
     pub fn name(self) -> &'static str {
         match self {
             Kind::Bench(b) => b.as_str(),
-            Kind::Appb => "appb",
+            Kind::Appb => result::APPB,
         }
     }
 
     /// The value of the `schema` column.
     #[must_use]
     pub fn schema_id(self) -> String {
-        format!("keyword-pir/{}/v1", self.name())
+        match self {
+            Kind::Bench(_) => format!("keyword-pir/{}/v1", self.name()),
+            Kind::Appb => result::appb_schema_id(),
+        }
     }
 
     /// The columns in header order.
@@ -56,7 +60,7 @@ impl Kind {
     pub fn columns(self) -> Vec<Column> {
         match self {
             Kind::Bench(b) => result::columns(b),
-            Kind::Appb => appb_columns(),
+            Kind::Appb => result::appb_columns(),
         }
     }
 
@@ -69,49 +73,6 @@ impl Kind {
             .collect::<Vec<_>>()
             .join(",")
     }
-}
-
-/// The columns of `appb.csv`: the 16 provenance columns of 09 section 5, then the count.
-fn appb_columns() -> Vec<Column> {
-    let mut cols: Vec<Column> = result::columns(Bench::Expansion)
-        .into_iter()
-        .filter(|c| c.group == "provenance")
-        .collect();
-    let extra: [(&'static str, ColType, &'static str); 12] = [
-        ("m", ColType::Int, "number of keys"),
-        ("arity", ColType::Int, "BFF arity"),
-        ("seed", ColType::Int, "seed"),
-        ("array_len", ColType::Int, "cells of the BFF"),
-        ("w", ColType::Int, "record width in Z_p elements"),
-        ("lanes", ColType::Int, "lanes L of the row-major layout"),
-        (
-            "same_lane",
-            ColType::Int,
-            "keys whose probes share one lane",
-        ),
-        (
-            "expected_same_lane",
-            ColType::Float,
-            "m times the probability that the probes share a lane",
-        ),
-        ("same_row", ColType::Int, "keys whose probes share one row"),
-        (
-            "lane_or_row",
-            ColType::Int,
-            "keys with a shared lane or a shared row",
-        ),
-        ("wall_s", ColType::Float, "wall-clock seconds"),
-        ("jobs", ColType::Int, "parallel workers"),
-    ];
-    for (name, ty, doc) in extra {
-        cols.push(Column {
-            name,
-            group: "appb",
-            ty,
-            doc,
-        });
-    }
-    cols
 }
 
 /// A row under construction: values are set by column name.
@@ -819,6 +780,15 @@ mod tests {
         )
         .unwrap();
         preflight(dir.path(), answer).unwrap();
+    }
+
+    /// F-TOOLB-14: the columns of `appb.csv` are the recipe crate's, not a second list kept here.
+    #[test]
+    fn the_appb_columns_are_the_recipe_crates() {
+        assert_eq!(Kind::Appb.header(), result::appb_header());
+        assert_eq!(Kind::Appb.columns().len(), 28);
+        assert_eq!(Kind::Appb.schema_id(), result::appb_schema_id());
+        assert_eq!(Kind::Appb.name(), result::APPB);
     }
 
     #[test]

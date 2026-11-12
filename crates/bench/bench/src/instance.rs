@@ -852,7 +852,10 @@ impl KeywordVisitor for ParamsVisitor {
             )
         });
         row.set_opt("p", p.map(|x| x.0))?;
-        row.set_opt("sigma", p.filter(|x| x.1).map(|_| 6.4f64))?;
+        row.set_opt(
+            "sigma",
+            p.filter(|x| x.1).map(|_| keyword_pir_lwe::Simple::SIGMA),
+        )?;
         row.set("log2_fp_present", rows::fin(bc.log2_delta_r)?)?;
         row.set("log2_fp_absent", rows::fin(bc.log2_xi_r)?)?;
         row.blank("log2_delta_col")?;

@@ -2,8 +2,8 @@
 // Changed: the default memory ceiling is 90 percent of RAM (09 section 3; LanePIR used 85); `memory_estimate` (the four phases of ibff's analytic model) feeds `preflight_memory` from plan sizes; `lanepir` strings renamed; the default-refusal unit test exists in a debug and a release twin; `assert_single_threaded` re-reads the thread count for a bounded grace period (`settle_thread_count`) before failing, because a joined thread can stay visible in `/proc` briefly after `join` returns.
 
 //! Pre-flight guards: [`crate::guard::refuse_debug_build`], [`crate::guard::assert_single_threaded`],
-//! [`crate::guard::preflight_memory`], [`crate::guard::physical_memory`] (`docs/paper-numbers.md`
-//! §2.7). Every check here runs before (or, for
+//! [`crate::guard::preflight_memory`], [`crate::guard::physical_memory`] (`docs/bench.md`, "The measurement
+//! contract"). Every check here runs before (or, for
 //! [`crate::guard::assert_single_threaded`], immediately before) a timed region starts,
 //! and returns [`crate::error::BenchError`] rather than exiting the process itself — the
 //! caller (a bench or binary `main`) decides how to report the failure and
@@ -25,7 +25,8 @@ use crate::error::BenchError;
 
 /// Refuse to proceed if this binary was built without `--release`
 /// (`cfg!(debug_assertions)`), unless `allow_debug` is set. A debug build's
-/// timings are not contract-conforming (`docs/paper-numbers.md` §1.1) —
+/// timings are not contract-conforming (`docs/bench.md`, "The measurement
+/// contract") —
 /// missing inlining and overflow/bounds checks the release profile turns
 /// off make every number meaningless for the paper, so the default is to
 /// refuse outright rather than merely warn.
@@ -57,7 +58,7 @@ pub enum ThreadCheck {
     Single,
     /// This platform has no way to check (not Linux); the caller proceeds
     /// on trust, as the paper's own methodology notes
-    /// (`docs/paper-numbers.md` §2.7).
+    /// (`docs/bench.md`, "The measurement contract").
     Unchecked,
 }
 
@@ -119,7 +120,7 @@ fn settle_thread_count(
 
 /// Require exactly one OS thread in this process, read from
 /// `/proc/self/status`'s `Threads:` line, right before a timed region
-/// starts (`docs/paper-numbers.md` §2.7: a stray parallel path leaking
+/// starts (`docs/bench.md`, "The measurement contract": a stray parallel path leaking
 /// into a timed region). On a non-Linux platform (there is no `/proc`)
 /// this cannot be checked and always succeeds as [`ThreadCheck::Unchecked`].
 ///
@@ -380,7 +381,7 @@ impl MachineState {
 /// Bytes in one GiB (2^30). A soft memory ceiling is this crate's own
 /// operational safety margin, not a paper-printed size, so
 /// [`preflight_memory`] and [`physical_memory`] use binary units
-/// throughout — matching `CommonArgs::max_mem_gb`'s own doc comment
+/// throughout — matching `Common::max_mem_gb`'s own doc comment
 /// (`cli.rs`: "in GiB"), despite its `_gb`-suffixed name. This is distinct
 /// from `fmt.rs`'s decimal-SI kB/MB, which format sizes the paper prints.
 const GIB: f64 = 1_073_741_824.0;
@@ -484,8 +485,8 @@ pub fn physical_memory() -> Result<u64, BenchError> {
     })
 }
 
-/// The default `--max-mem-gb` ceiling when the flag is not given: 0.85 ×
-/// [`physical_memory`], in GiB (`docs/paper-numbers.md` §2.7).
+/// The default `--max-mem-gb` ceiling when the flag is not given: 0.90 ×
+/// [`physical_memory`], in GiB ([`DEFAULT_MEM_FRACTION`]).
 ///
 /// # Errors
 ///

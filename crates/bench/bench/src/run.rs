@@ -27,16 +27,26 @@ use crate::sidecar::{self, RunRecord};
 
 /// Threads of the untimed preamble: `$KWPIR_SETUP_THREADS`, else the cores up to 8 (output is identical for any
 /// value, D13; `setup_mode` records which regime ran).
-fn setup_threads() -> usize {
-    std::env::var("KWPIR_SETUP_THREADS")
-        .ok()
-        .and_then(|v| v.parse::<usize>().ok())
-        .filter(|&n| n >= 1)
-        .unwrap_or_else(|| {
-            std::thread::available_parallelism()
-                .map_or(1, std::num::NonZeroUsize::get)
-                .min(8)
-        })
+///
+/// # Errors
+/// [`BenchError::InvalidArgs`] for a `KWPIR_SETUP_THREADS` that is not a whole number of at least 1: a typo
+/// would otherwise silently run with the default regime and record `setup_mode = parallel` (F-BENA-30).
+fn setup_threads() -> Result<usize, BenchError> {
+    parse_setup_threads(std::env::var("KWPIR_SETUP_THREADS").ok().as_deref())
+}
+
+fn parse_setup_threads(value: Option<&str>) -> Result<usize, BenchError> {
+    match value {
+        None | Some("") => Ok(std::thread::available_parallelism()
+            .map_or(1, std::num::NonZeroUsize::get)
+            .min(8)),
+        Some(v) => match v.trim().parse::<usize>() {
+            Ok(n) if n >= 1 => Ok(n),
+            _ => Err(BenchError::InvalidArgs {
+                what: format!("KWPIR_SETUP_THREADS={v:?} is not a whole number of at least 1"),
+            }),
+        },
+    }
 }
 
 fn max_mem(c: &Common) -> Result<f64, BenchError> {
@@ -213,7 +223,7 @@ pub fn answer_with(
         });
     }
     let meta = RunMeta::from_env();
-    let table = table_tag(&meta.table, &r, scaled);
+    let table = table_tag(&meta.table, &r, scaled)?;
     csv::check_meta(&meta, &table)?;
     csv::preflight(&results, Kind::Bench(Bench::Answer))?;
     let spec = AnswerSpec {
@@ -226,7 +236,7 @@ pub fn answer_with(
         pins: existing.clone(),
         pins_in_recipe: in_recipe,
         max_mem_gb: max_mem(common)?,
-        setup_threads: setup_threads(),
+        setup_threads: setup_threads()?,
         require_single_thread,
         dry_run,
     };
@@ -311,7 +321,7 @@ pub fn setup_with(a: &SetupArgs, check_threads: bool) -> Result<(), BenchError> 
         overrides.push("allow-debug");
     }
     let meta = RunMeta::from_env();
-    let table = table_tag(&meta.table, &r, scaled);
+    let table = table_tag(&meta.table, &r, scaled)?;
     csv::check_meta(&meta, &table)?;
     csv::preflight(&results, Kind::Bench(Bench::Setup))?;
     let spec = SetupSpec {
@@ -450,7 +460,7 @@ pub fn params(common: &Common, select: &Select) -> Result<(), BenchError> {
         let pins = store.lookup(&v, &r)?;
         let visitor = ParamsVisitor {
             meta: meta.clone(),
-            table: table_tag(&meta.table, &r, scaled),
+            table: table_tag(&meta.table, &r, scaled)?,
             dev: scaled,
             pins,
         };
@@ -799,7 +809,7 @@ pub fn kernel_parity(a: &ParityArgs) -> Result<(), BenchError> {
         crate::parity::ParityVisitor {
             knobs,
             max_mem_gb,
-            setup_threads: setup_threads(),
+            setup_threads: setup_threads()?,
         },
     )??;
     println!("{out}");
@@ -814,7 +824,19 @@ pub fn csv_path(dir: &Path, kind: Kind) -> std::path::PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use super::study_table;
+    use super::{parse_setup_threads, study_table};
+
+    #[test]
+    fn the_setup_thread_variable_is_a_count_or_an_error() {
+        assert_eq!(parse_setup_threads(Some("1")).unwrap(), 1);
+        assert_eq!(parse_setup_threads(Some(" 4 ")).unwrap(), 4);
+        let default = parse_setup_threads(None).unwrap();
+        assert!((1..=8).contains(&default));
+        assert_eq!(parse_setup_threads(Some("")).unwrap(), default);
+        for bad in ["0", "-1", "two", "1.5"] {
+            assert!(parse_setup_threads(Some(bad)).is_err(), "{bad}");
+        }
+    }
 
     #[test]
     fn a_sweep_at_the_recipe_key_count_is_exp_even_when_m_is_passed() {

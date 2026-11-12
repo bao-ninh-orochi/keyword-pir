@@ -92,9 +92,10 @@ fn answer_writes_one_well_formed_row_the_pin_cache_and_the_sidecar() {
             .unwrap()
             .starts_with("sha256:")
     );
-    // The run record (the same run twice is one record) carries what the CSV has no column for.
+    // The run record carries what the CSV has no column for. The two runs above have one run id (a manual id is
+    // the second and the pid) and so one record, or two when a second boundary fell between them.
     let runs = doc["runs"].as_array().unwrap();
-    assert_eq!(runs.len(), 1, "{runs:?}");
+    assert!((1..=2).contains(&runs.len()), "{runs:?}");
     let run = &runs[0];
     assert_eq!(run["bench"], "answer");
     assert_eq!(
