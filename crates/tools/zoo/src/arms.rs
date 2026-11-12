@@ -175,7 +175,9 @@ pub trait BenchKeyword: KeywordPir {
 
     /// Sigma_lane only: the PIR's own `Answer` on the same database and query, without the reduction layer, so
     /// `kernel_parity` can compare it with the typed `answer` (the construction must add no work). The call
-    /// returns the payload length of the answer.
+    /// returns the payload length of the answer; the answer itself is passed through [`std::hint::black_box`]
+    /// inside the call, as the typed side's caller does with the whole answer it gets, so the compiler cannot
+    /// reduce the PIR's work to the length.
     fn pir_answer<'a>(
         &'a self,
         _pp: &'a Self::Public,
@@ -199,6 +201,11 @@ pub trait BenchKeyword: KeywordPir {
 
 /// The two halves of an aggregation measurement: `prepare` computes the `d` partial answers (untimed), `run`
 /// aggregates them (timed) and returns the payload length of the aggregate.
+///
+/// `prepare` recomputes the partial answers for every input on purpose: the published `Agg` time (the paper's
+/// 0.80 us, `agg_mean_ns`) was measured on inputs that a full `Answer` had just produced. Cloning one set of
+/// partials instead would leave the timed `run` unchanged but warm its caches differently, which changes the
+/// number (F-BENA-20, `docs/paper-numbers.md` `HOM-AGG`), so it is not done.
 pub struct AggProbe<'a> {
     /// Builds a fresh input for one timed call.
     pub prepare: Box<dyn FnMut() -> Result<Box<dyn Any + Send>> + 'a>,
@@ -227,8 +234,11 @@ impl<P: LinearAnswerPir, A: LinearAdapter> BenchKeyword for LinearReduction<P, A
     ) -> Option<Box<dyn FnMut() -> Result<usize> + 'a>> {
         let pir = self.pir();
         Some(Box::new(move || {
-            pir.answer(&pp.pir, &db.pir, q)
-                .map(|a| keyword_pir_core::Wire::payload_len(&a))
+            pir.answer(&pp.pir, &db.pir, q).map(|a| {
+                let len = keyword_pir_core::Wire::payload_len(&a);
+                std::hint::black_box(a);
+                len
+            })
         }))
     }
 
