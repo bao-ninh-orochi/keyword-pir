@@ -93,7 +93,8 @@ $ scp kwpir.bundle <instance>:
 $ scripts/cloud/provision.sh --repo ~/kwpir.bundle --ref aws-run-1
 $ source ~/.cargo/env && scripts/cloud/provision.sh --verify
 
-# 2. a rehearsal (minutes): the same driver at dev scale, nothing it writes is a paper number
+# 2. rehearsals (minutes): the driver's dry run, and the dev-scale pipeline of section 11;
+#    nothing they write is a paper number
 $ scripts/cloud/run-set.sh --set answer --results-dir /tmp/aws-dry --dry-run
 $ scripts/reproduce-paper.sh --dev --results-dir results/dev-rehearsal
 
