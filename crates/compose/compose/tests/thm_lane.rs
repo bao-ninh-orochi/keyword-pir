@@ -1,4 +1,4 @@
-//! Theorem 4 (`thm:lane`, Sigma_lane) and Proposition 4 on MockPir: one query, one answer, one run of `Answer` on
+//! Theorem 4 (`thm:lane`, Sigma_lane) and the any-lane proposition (Prop. 5 of the final paper, labelled `Prop. 4` in the code and the claim page) on MockPir: one query, one answer, one run of `Answer` on
 //! `rho * L` cells; `Locate(k)` is forwarded; the bounds are `delta_R + delta_lin` over all `omega` columns.
 #![allow(clippy::err_expect)]
 mod support;

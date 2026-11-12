@@ -186,7 +186,7 @@ fn capabilities_pass_through() {
 }
 
 #[test]
-fn a_malformed_public_gives_no_probes_instead_of_a_panic() {
+fn a_malformed_public_gives_out_of_range_probes_instead_of_a_panic() {
     let a = Interleave::new(ToyBff::new(3, 32));
     let k = Knobs::new("prop_interleave/malformed", Tier::Tiny);
     let kv = SyntheticKv::new(50, 16, "mal");

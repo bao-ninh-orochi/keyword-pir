@@ -1,6 +1,6 @@
 //! The matrix test (design `08` section 6): every valid (construction, PIR, adapter expression) combination
 //! that the capability bounds allow, on MockPir, under `keyword_pir_conformance!`. The excluded combinations are
-//! the compile-fail cases CF1-CF12. The LWE column and the catalogue iteration arrive with the LWE port and F2.
+//! the compile-fail cases CF1-CF12. The LWE PIRs and the catalogue are exercised in their own crates' tests.
 mod support;
 use keyword_pir_compose::*;
 use keyword_pir_core::lane::RhoPolicy;

@@ -38,6 +38,6 @@ built `pp` (`bounds`, `cost`), so planned and built byte columns agree exactly o
 
 `tests/`: `thm_generic`, `thm_partite`, `prop_interleave`, `thm_hom`, `thm_lane` (claim tests, pages in
 `docs/math/`), `bounds_formula` (the composition grid with the Q-budget clauses), `alignment_rules` (golden
-`Misaligned` text), `paper_tables` (Table II rows), `compilers` and `matrix` (every compiler and every valid
+`Misaligned` text), `paper_tables` (the thirteen Table II rows, from the recipes' `kappa` and pins), `compilers` and `matrix` (every compiler and every valid
 construction on MockPir under the testkit macros), `negative_controls` (compiler, reduction and keyword mutants),
-`compile_fail` (trybuild, one binary, a passing control per case; `.stderr` from rustc 1.85.0).
+`security_smoke` (the client paths and wire hardening of every reduction and compiler `Public`), `review_compose_*` (the regression tests of the review rounds), `compile_fail` (trybuild, one binary, a passing control per case; `.stderr` from rustc 1.85.0).

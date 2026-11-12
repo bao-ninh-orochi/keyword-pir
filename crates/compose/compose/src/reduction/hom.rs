@@ -9,8 +9,9 @@ use zeroize::Zeroizing;
 /// the aggregate of the partial answers; the client recovers the merged cell with `Recover*` and runs `Chk`.
 ///
 /// Independent per-instance secrets, one hint per instance, is the only v1 mode (the shared-secret variant is
-/// the deferred `SharedHom`, D17). `aggregate` accepts only `Partial`s, so Rust enforces "sum before the final
-/// switch". The alignment rules A1-A3 are in [`HomomorphicReduction::new`], `setup` and `query`.
+/// the deferred `SharedHom`, D17). `aggregate` accepts only `Partial`s, so for a PIR whose `Partial` is a type of its
+/// own (an RLWE PIR) Rust enforces "sum before the final switch"; for a PIR with `Partial = Answer` (FrodoPir, by
+/// design) there is no final switch to misplace and the guarantee is the PIR's own. The alignment rules A1-A3 are in [`HomomorphicReduction::new`], `setup` and `query`.
 #[derive(Clone, Debug)]
 pub struct HomomorphicReduction<P, A> {
     pir: P,
