@@ -242,7 +242,9 @@ declare_adapter! {
     params: RIBBON_PARAMS,
     build: ribbon_build,
     ctor: Ribbon::<u128>::new(16).unwrap(),
+    // The sum decode runs in the ribbon crate's own conformance tests (it needs the crate's lane digest and sizes).
     conformance: [windowed_conformance as ribbon_windowed, unit_windowed_conformance as ribbon_unit],
+    covered_elsewhere: [SumDecode => "keyword-pir-ribbon: tests/conformance.rs (sum_decode_conformance!)"],
 }
 
 declare_adapter! {
@@ -331,6 +333,8 @@ declare_adapter! {
     // sum_decode and mergeable are checked by hand in the bins crate (the merged cell is b_max * w wide, D92/D98).
     conformance: [partite_conformance as bins_partite, windowed_conformance as bins_windowed,
                   unit_windowed_conformance as bins_unit, pick_decode_conformance as bins_pick],
+    covered_elsewhere: [SumDecode => "keyword-pir-bins: tests/conformance.rs (sum_decode_conformance!)",
+                        Mergeable => "keyword-pir-bins: checked by hand, the merged cell is b_max * w wide (D92/D98)"],
 }
 
 declare_adapter! {

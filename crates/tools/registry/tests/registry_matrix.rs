@@ -11,6 +11,8 @@ use keyword_pir_testkit::*;
 
 const NOCITE: &[Cite] = &[];
 const TESTKIT: &str = "keyword-pir-testkit";
+/// Where the toy types of these declarations run their conformance suites.
+const TESTKIT_CONF: &str = "keyword-pir-testkit: tests/conformance.rs";
 const COMPOSE: &str = "keyword-pir-compose";
 
 const fn int(name: &'static str, default: i64, lo: i64, hi: i64) -> ParamSpec {
@@ -78,6 +80,7 @@ declare_index_pir! {
     build: Some(|_| Ok(erase(MockPir::new(8).with_lanes(4)).additive().linear().finish())),
     ctor: MockPir::new(8).with_lanes(4),
     conformance: [],
+    covered_elsewhere: [IndexPir => TESTKIT_CONF, Additive => TESTKIT_CONF, LinearAnswer => TESTKIT_CONF],
 }
 
 declare_index_pir! {
@@ -89,6 +92,7 @@ declare_index_pir! {
     build: Some(|_| Ok(erase(MockIndexOnly::new(8)).finish())),
     ctor: MockIndexOnly::new(8),
     conformance: [],
+    covered_elsewhere: [IndexPir => TESTKIT_CONF],
 }
 
 // ---- leaf adapters ----
@@ -111,6 +115,7 @@ declare_adapter! {
     },
     ctor: ToyBff::new(3, 32),
     conformance: [mergeable_conformance as bff_merge],
+    covered_elsewhere: [Windowed => TESTKIT_CONF, SumDecode => TESTKIT_CONF],
 }
 
 declare_adapter! {
@@ -128,6 +133,7 @@ declare_adapter! {
     )),
     ctor: ToyRibbon::new(32),
     conformance: [],
+    covered_elsewhere: [Windowed => TESTKIT_CONF, UnitWindowed => TESTKIT_CONF, SumDecode => TESTKIT_CONF],
 }
 
 declare_adapter! {
@@ -146,6 +152,7 @@ declare_adapter! {
     },
     ctor: ToyCuckoo::new(3, 32),
     conformance: [],
+    covered_elsewhere: [Partite => TESTKIT_CONF, PickDecode => TESTKIT_CONF],
 }
 
 declare_adapter! {
@@ -167,6 +174,7 @@ declare_adapter! {
     },
     ctor: ToyUnitPick::new(4, 32),
     conformance: [],
+    covered_elsewhere: [Windowed => TESTKIT_CONF, UnitWindowed => TESTKIT_CONF, PickDecode => TESTKIT_CONF],
 }
 
 declare_adapter! {

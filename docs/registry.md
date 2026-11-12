@@ -27,7 +27,12 @@ either). `NeedsMap` is metadata only.
    functor rule is checked on every witness pair. Generated tests also check `info().caps` and that
    `build` produces an object with the declared capabilities.
 3. **Layer 3, behaviour.** `conformance: [index_pir_conformance as suite, ..]` calls the named testkit
-   macros at the declaration site (the registry does not depend on the testkit).
+   macros at the declaration site (the registry does not depend on the testkit). The generated test
+   `conformance_covers_declared_caps` asks that every declared capability has its suite in that list
+   (`sum_decode_conformance` for `SumDecode`, `additive_conformance` for `Additive`, ...), or is named in
+   `covered_elsewhere: [SumDecode => "where it runs"]`. For an adapter, `build_matches_declared` also checks
+   the `ProbeRule` against the built adapter's `probes()` and the `DecodeKind` against its flags. An unknown
+   capability name is a `compile_error!` that lists the valid names.
 4. Layer 4 (`matrix_agrees_with_erased_build`) belongs to the catalogue.
 
 ## Matrix and why-not

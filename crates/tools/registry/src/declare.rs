@@ -40,6 +40,26 @@
 //! fn main() {}
 //! ```
 //!
+//! A capability name the macro does not know is a clear error, not "no rules expected the token":
+//!
+//! ```compile_fail
+//! use keyword_pir_registry::*;
+//! use keyword_pir_testkit::MockIndexOnly;
+//! declare_index_pir! {
+//!     module: bad_decl, ty: MockIndexOnly,
+//!     id: "x", name: "x", maturity: Maturity::InsecureTest, cites: &[], summary: "", notes: "", crate_name: "x",
+//!     caps: [Foo], flags: keyword_pir_registry::kp_core::Caps::NONE, serves: ShapeSupport::ALL,
+//!     params: &[], plan: |_, _| Err(keyword_pir_registry::kp_core::Error::unsupported("plan")), build: None,
+//!     ctor: MockIndexOnly::new(8),
+//!     conformance: [],
+//! }
+//! fn main() {}
+//! ```
+//!
+//! Layer 3 is checked too: the generated test `conformance_covers_declared_caps` asks that every declared
+//! capability has its suite in `conformance: [..]` (`partite_conformance`, `sum_decode_conformance`,
+//! `additive_conformance`, ..), or is named in the optional `covered_elsewhere: [Cap => "where it runs"]`.
+//!
 //! The over-claim control for the language rule behind it compiles when the declaration is right and must fail when it is not:
 //!
 //! ```
@@ -78,6 +98,40 @@ macro_rules! __kp_acap {
     (Mergeable) => {
         $crate::AdapterCaps::MERGEABLE
     };
+    ($other:tt) => {
+        compile_error!(concat!(
+            "unknown adapter capability `",
+            stringify!($other),
+            "`; expected one of Partite, Windowed, UnitWindowed, PickDecode, SumDecode, Mergeable"
+        ))
+    };
+}
+
+/// The testkit suite that covers an adapter capability (layer 3).
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __kp_asuite {
+    (Partite) => {
+        "partite_conformance"
+    };
+    (Windowed) => {
+        "windowed_conformance"
+    };
+    (UnitWindowed) => {
+        "unit_windowed_conformance"
+    };
+    (PickDecode) => {
+        "pick_decode_conformance"
+    };
+    (SumDecode) => {
+        "sum_decode_conformance"
+    };
+    (Mergeable) => {
+        "mergeable_conformance"
+    };
+    ($other:tt) => {
+        ""
+    };
 }
 
 #[doc(hidden)]
@@ -113,6 +167,13 @@ macro_rules! __kp_acap_bound {
         fn need<T: $crate::kp_core::Mergeable>() {}
         need::<$ty>();
     }};
+    ($ty:ty, $other:tt) => {
+        compile_error!(concat!(
+            "unknown adapter capability `",
+            stringify!($other),
+            "`; expected one of Partite, Windowed, UnitWindowed, PickDecode, SumDecode, Mergeable"
+        ));
+    };
 }
 
 #[doc(hidden)]
@@ -136,6 +197,28 @@ macro_rules! __kp_pcap {
     (LinearAnswer) => {
         $crate::kp_core::Caps::LINEAR_ANSWER
     };
+    ($other:tt) => {
+        compile_error!(concat!(
+            "unknown PIR capability `",
+            stringify!($other),
+            "`; expected one of Additive, LinearAnswer"
+        ))
+    };
+}
+
+/// The testkit suite that covers a PIR capability (layer 3).
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __kp_psuite {
+    (Additive) => {
+        "additive_conformance"
+    };
+    (LinearAnswer) => {
+        "linear_answer_conformance"
+    };
+    ($other:tt) => {
+        ""
+    };
 }
 
 #[doc(hidden)]
@@ -149,6 +232,13 @@ macro_rules! __kp_pcap_bound {
         fn need<T: $crate::kp_core::LinearAnswerPir>() {}
         need::<$ty>();
     }};
+    ($ty:ty, $other:tt) => {
+        compile_error!(concat!(
+            "unknown PIR capability `",
+            stringify!($other),
+            "`; expected one of Additive, LinearAnswer"
+        ));
+    };
 }
 
 #[doc(hidden)]
@@ -162,6 +252,13 @@ macro_rules! __kp_shape {
     };
     (LaneStructure) => {
         $crate::AdapterShape::LaneStructure
+    };
+    ($other:tt) => {
+        compile_error!(concat!(
+            "unknown adapter shape `",
+            stringify!($other),
+            "`; expected one of Probe, Linear, LaneStructure"
+        ))
     };
 }
 
@@ -179,6 +276,40 @@ macro_rules! __kp_shape_bound {
     ($ty:ty, LaneStructure) => {{
         fn need<T: $crate::kp_core::lane::LaneStructure>() {}
         need::<$ty>();
+    }};
+    ($ty:ty, $other:tt) => {
+        compile_error!(concat!(
+            "unknown adapter shape `",
+            stringify!($other),
+            "`; expected one of Probe, Linear, LaneStructure"
+        ));
+    };
+}
+
+/// Layer 3, enforced: every declared capability has its conformance suite in the `conformance` list, or is named in
+/// `covered_elsewhere` with the place that runs it. `need` holds `(capability, suite)` pairs.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __kp_conformance_covers {
+    ($id:expr, listed: [$($conf:ident),*], elsewhere: [$($ecap:ident => $ewhere:expr),*], need: [$(($cap:expr, $suite:expr)),*]) => {{
+        let listed: &[&str] = &[$(stringify!($conf)),*];
+        let elsewhere: &[(&str, &str)] = &[$((stringify!($ecap), $ewhere)),*];
+        let need: &[(&str, &str)] = &[$(($cap, $suite)),*];
+        for &(cap, suite) in need {
+            assert!(
+                listed.contains(&suite) || elsewhere.iter().any(|(c, w)| *c == cap && !w.is_empty()),
+                "`{}` declares `{}` but its conformance list lacks `{}`: add the suite, or name the test that runs \
+                 it in `covered_elsewhere: [{} => \"..\"]`",
+                $id, cap, suite, cap
+            );
+        }
+        let declared: &[&str] = &[$($cap),*];
+        for (cap, _) in elsewhere {
+            assert!(
+                declared.contains(cap),
+                "`{}` lists `{}` in `covered_elsewhere` but does not declare it", $id, cap
+            );
+        }
     }};
 }
 
@@ -205,7 +336,8 @@ macro_rules! declare_index_pir {
         caps: [$($cap:ident),* $(,)?], flags: $flags:expr, serves: $serves:expr,
         params: $params:expr, plan: $plan:expr, build: $build:expr,
         ctor: $ctor:expr,
-        conformance: [$($conf:ident as $suite:ident),* $(,)?] $(,)?
+        conformance: [$($conf:ident as $suite:ident),* $(,)?]
+        $(, covered_elsewhere: [$($ecap:ident => $ewhere:expr),* $(,)?])? $(,)?
     ) => {
         #[doc = concat!("The declaration of `", $id, "`.")]
         #[allow(unused_imports, dead_code)]
@@ -246,6 +378,16 @@ macro_rules! declare_index_pir {
                     if let Err(e) = $crate::check::pir_caps_agree($id, entry().caps, $crate::probe_pir_caps!($ty)) {
                         panic!("{e}");
                     }
+                }
+
+                #[test]
+                fn conformance_covers_declared_caps() {
+                    $crate::__kp_conformance_covers!(
+                        $id,
+                        listed: [$($conf),*],
+                        elsewhere: [$($($ecap => $ewhere),*)?],
+                        need: [("IndexPir", "index_pir_conformance") $(, (stringify!($cap), $crate::__kp_psuite!($cap)))*]
+                    );
                 }
 
                 #[test]
@@ -293,7 +435,8 @@ macro_rules! declare_adapter {
         decode: $decode:expr, typical_e: $te:expr, pp_r: $pp:expr, probes: $probes:expr, tau: $tau:expr,
         params: $params:expr, build: $build:expr,
         ctor: $ctor:expr,
-        conformance: [$($conf:ident as $suite:ident),* $(,)?] $(,)?
+        conformance: [$($conf:ident as $suite:ident),* $(,)?]
+        $(, covered_elsewhere: [$($ecap:ident => $ewhere:expr),* $(,)?])? $(,)?
     ) => {
         #[doc = concat!("The declaration of `", $id, "`.")]
         #[allow(unused_imports, dead_code)]
@@ -342,6 +485,16 @@ macro_rules! declare_adapter {
                 }
 
                 #[test]
+                fn conformance_covers_declared_caps() {
+                    $crate::__kp_conformance_covers!(
+                        $id,
+                        listed: [$($conf),*],
+                        elsewhere: [$($($ecap => $ewhere),*)?],
+                        need: [$((stringify!($cap), $crate::__kp_asuite!($cap))),*]
+                    );
+                }
+
+                #[test]
                 fn declared_shape_equals_probed_shape() {
                     assert_eq!(Some(entry().shape), $crate::probe_adapter_shape!($ty), "{}", $id);
                 }
@@ -355,6 +508,13 @@ macro_rules! declare_adapter {
                         $crate::kp_erased::DynAdapterAny::Probe(a) => {
                             assert_eq!(e.shape, $crate::AdapterShape::Probe);
                             assert_eq!(a.caps().difference($crate::AdapterCaps::NEEDS_MAP), e.caps.difference($crate::AdapterCaps::NEEDS_MAP), "{}", $id);
+                            // the declared probe rule and decode kind describe the built adapter
+                            assert_eq!(e.probes.eval(&p).map(|d| d as usize), Some(a.erased().probes()), "{}: ProbeRule", $id);
+                            match e.decode {
+                                $crate::DecodeKind::Pick => assert!(a.caps().contains($crate::AdapterCaps::PICK_DECODE), "{}: DecodeKind::Pick", $id),
+                                $crate::DecodeKind::Sum => assert!(a.caps().contains($crate::AdapterCaps::SUM_DECODE), "{}: DecodeKind::Sum", $id),
+                                $crate::DecodeKind::LaneSumPick => {}
+                            }
                         }
                         $crate::kp_erased::DynAdapterAny::Linear(_) => assert_eq!(e.shape, $crate::AdapterShape::Linear),
                         $crate::kp_erased::DynAdapterAny::Lane(_) => assert_eq!(e.shape, $crate::AdapterShape::LaneStructure),

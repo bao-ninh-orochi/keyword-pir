@@ -58,6 +58,11 @@ declare_index_pir! {
     build: Some(|p| Ok(erase(mock_pir(p)?).additive().linear().finish())),
     ctor: MockPir::new(9),
     conformance: [],
+    covered_elsewhere: [
+        IndexPir => "keyword-pir-testkit: tests/conformance.rs (index_pir_conformance! on MockPir)",
+        Additive => "keyword-pir-testkit: tests/conformance.rs (additive_conformance! on MockPir)",
+        LinearAnswer => "keyword-pir-testkit: tests/conformance.rs (linear_answer_conformance! on MockPir)",
+    ],
 }
 
 declare_adapter! {
@@ -77,6 +82,11 @@ declare_adapter! {
     )),
     ctor: ToyBff::new(3, 32),
     conformance: [],
+    covered_elsewhere: [
+        Windowed => "keyword-pir-testkit: tests/conformance.rs (windowed_conformance! on ToyBff)",
+        SumDecode => "keyword-pir-testkit: tests/conformance.rs (adapter_conformance! on ToyBff)",
+        Mergeable => "keyword-pir-testkit: tests/conformance.rs (adapter_conformance! on ToyBff)",
+    ],
 }
 
 declare_adapter! {
