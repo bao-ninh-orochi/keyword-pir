@@ -38,6 +38,7 @@ use crate::size;
 
 /// How `N` cells are arranged into `rho` rows and `L` lanes of width `w` (design 04 10.1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ShapePolicy {
     /// `(rho, L) = (N, 1)`: one cell per row (ChalametPIR, FrodoPIR).
     OnePerRow,
@@ -103,6 +104,7 @@ impl ShapePolicy {
 /// Which Answer kernel runs (design 04 10.3). The match sits outside the kernel, once per
 /// `answer`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum KernelProfile {
     /// The verbatim LanePIR kernel (default); what the paper times.
     Reference,
@@ -219,7 +221,9 @@ impl<S: LweScheme> LwePir<S> {
         self
     }
 
-    /// Replace the LWE dimension (validated when a plan or a setup uses it).
+    /// Replace the LWE dimension. Not validated here: a dimension of zero or beyond the supported range is refused
+    /// with [`Error::InvalidParams`] by the first plan, setup or `client_init` that uses it, before anything is
+    /// allocated.
     #[must_use]
     pub fn with_lwe_dim(mut self, lwe_dim: u32) -> Self {
         self.cfg.lwe_dim = lwe_dim;

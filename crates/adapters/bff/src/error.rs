@@ -1,5 +1,5 @@
 // PORTED-FROM: LanePIR crates/lanepir-bff/src/error.rs @ 13b6a5a4cc3f17970893baf998638be9bd0509ad (Apache-2.0)
-// Changed: the variants for record shapes, plaintext bits and cell range are removed (the codec and `PlainSpace` validate them in core); `InvalidGeometry` is added for a geometry rebuilt from a `Public`; `From<BffError> for Error` is added (D9); the Display text and the other variants are unchanged.
+// Changed: the variants for record shapes, plaintext bits and cell range are removed (the codec and `PlainSpace` validate them in core); `InvalidGeometry` is added for a geometry rebuilt from a `Public`; `From<BffError> for Error` is added (D9); the Display text and the other variants are unchanged; `BffError` is `#[non_exhaustive]`.
 
 //! `BffError`: this crate's private-style error enum (D9). The framework traits return
 //! [`keyword_pir_core::Error`]; this `Copy` type keeps the geometry and peeling layers testable
@@ -11,6 +11,7 @@ use keyword_pir_hash::HashError;
 
 /// Errors returned by the geometry and peeling layers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum BffError {
     /// A filter arity outside the supported set (`3` or `4`).
     ArityUnsupported {
