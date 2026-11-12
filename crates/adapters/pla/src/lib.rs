@@ -13,7 +13,7 @@
 //! KPIR-index; interleaved it is a `d`-partite adapter.
 //!
 //! `Public` carries the segments (24 bytes each, about `0.013 m` of them at `eps = 4`, 311 kB
-//! at `m = 10^6`). Fingerprints live in `[1, 2^f - 1]`, so zeroed (padding) cells never match.
+//! at `m = 10^6`; [`PlaPublic::map_bytes`] is the built size). Fingerprints live in `[1, 2^f - 1]`, so zeroed (padding) cells never match.
 //! After the build every key's position error is checked to be at most `eps + 1`, and the
 //! build reseeds on a violation (f64 key collisions, D79). Stores with fewer than `d` keys
 //! are rejected.
@@ -46,8 +46,9 @@ pub const PUBLIC_HEADER_BYTES: usize = 60;
 /// baseline at `m = 10^6` (12 959 segments, 311 016 B) and by an independent model of the
 /// learner (mean 12 970, sigma 45, over eight seeds). The plan scales it as `(4 / eps)^2`,
 /// the random-walk law of the PGM segment length; the constant is checked at `eps = 4` only,
-/// so [`Adapter::plan`] is `Fitted` (the cells are exact, the map bytes a fit) and the built map
-/// reports the true count.
+/// so [`Adapter::plan`] is `Fitted` (the cells are exact, the map bytes a fit). [`PlaPublic::map_bytes`] is the
+/// built map's true size; the compose cost report of a built instance still takes the plan's modelled size
+/// (D96).
 pub const SEGMENTS_PER_KEY_AT_EPS_4: f64 = 0.01297;
 
 /// Hash domain of the key digest `D(k)`.
@@ -129,7 +130,7 @@ impl PlaPublic {
         self.map.num_segments()
     }
 
-    /// Bytes of the map: `num_segments * 24` (the "map" column of Table III).
+    /// Bytes of the map: `num_segments * 24` (the "map" column of the paper's comparison).
     pub fn map_bytes(&self) -> usize {
         self.map.wire_byte_size()
     }
@@ -246,9 +247,12 @@ impl Adapter for Pla {
         if m < self.d() {
             return Err(Error::invalid("pla needs at least 2 * eps + 3 keys"));
         }
-        reject_duplicates(kv)?;
+        // Sizes are validated before anything is allocated: the sorted rows and cells, the
+        // duplicate set (D106), then the duplicate pass.
         let m64 = u64::try_from(m).unwrap_or(u64::MAX);
         check_alloc(ctx.limits(), m64, codec.width())?;
+        check_dup_set(ctx.limits(), m64)?;
+        ctx.phase("place", || reject_duplicates(kv))?;
 
         for attempt in 0..MAX_ATTEMPTS {
             let seed = ctx.seed().derive_indexed(LABEL_ATTEMPT, u64::from(attempt));
@@ -328,18 +332,22 @@ impl Adapter for Pla {
             return None;
         }
         let fp = fp_of(&derive_seed(&pp.seed, LABEL_FINGERPRINT), key, self.f);
-        // read every cell: which one matched must not shorten the work
-        let mut found: Option<&[u16]> = None;
+        // Every cell is read and decoded, and the first match is selected with masks (no branch
+        // on the comparison): which one matched must not shorten the work.
+        let value_bytes = codec.value_bytes() as usize;
+        let mut found = 0u64;
+        let mut out = vec![0u8; value_bytes];
+        let mut tmp = vec![0u8; value_bytes];
         for cell in cells {
             let hit = ct_eq_u64_mask(codec.fingerprint(cell), fp);
-            if found.is_none() && hit != 0 {
-                found = Some(cell);
+            let take_it = u8::try_from(hit & !found & 0xFF).unwrap_or(0);
+            codec.value_into(cell, &mut tmp);
+            for (o, t) in out.iter_mut().zip(&tmp) {
+                *o |= *t & take_it;
             }
+            found |= hit;
         }
-        let cell = found?;
-        let mut value = vec![0u8; codec.value_bytes() as usize];
-        codec.value_into(cell, &mut value);
-        Some(value)
+        (found != 0).then_some(out)
     }
 
     fn bounds(&self, pp: &PlaPublic) -> AdapterBounds {
@@ -475,6 +483,15 @@ fn reject_duplicates(kv: &dyn KvSource) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Check the duplicate-key set against the allocation ceiling before allocating it: about
+/// eight `u32` words per key (a `Vec<u8>` header plus table overhead), as `HashBins` counts it.
+fn check_dup_set(limits: &Limits, m: u64) -> Result<()> {
+    limits.check(
+        "pla duplicate-key set",
+        u64::try_from(8 * u128::from(m)).unwrap_or(u64::MAX),
+    )
 }
 
 /// Check the cell array and the working rows against the allocation ceiling before

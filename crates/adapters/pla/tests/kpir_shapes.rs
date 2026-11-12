@@ -35,7 +35,8 @@ fn kpir_index_shape_pins() {
     let (rows, stride, lanes, e) = shape(9, 256);
     assert_eq!((rows, stride, lanes), (15_330, 66, 77));
     assert_eq!(format!("{e:.4}"), "1.1804");
-    // 1 kB needs kappa = 8 (the baseline's noise rule); kappa 9 would silently give w = 918, L = 45
+    // 1 kB at kappa = 9 (D111) has w = 918, L = 45; kappa 8 is the CANS-era override (the baseline's own noise
+    // rule, which D111 dropped), pinned here only as the baseline's geometry
     let (rows, stride, lanes, e) = shape(8, 1024);
     assert_eq!((rows, stride, lanes), (32_125, 32, 43));
     assert_eq!(format!("{e:.4}"), "1.3814");
@@ -82,7 +83,7 @@ keyword_pir_conformance!(
 );
 // eps = 8 as well as 4. Not eps = 1: `built_linear_plan` (compose) takes the map size from the
 // adapter's *model* and derives the seed bytes by subtraction, which saturates when the model
-// overshoots the learned map (eps = 1: model 0.2 m segments, learned fewer).
+// overshoots the learned map (eps = 1: model 0.2 m segments, learned fewer; D96, #30).
 keyword_pir_conformance!(
     kpir_index_mock_eps8,
     LinearReduction::new(mock(), kpir(8, 32)).unwrap(),
@@ -118,12 +119,13 @@ fn native_row_present_and_absent_and_plan_sizes() {
     assert_eq!((plan.cost.queries, plan.cost.answers), (1, 1));
     assert_eq!(plan.cost.query_bytes, built.query_bytes);
     assert_eq!(plan.cost.answer_bytes, built.answer_bytes);
-    // the planned map is the model (0.01297 m segments); the built one is the learner's count
+    // the planned map is the model (0.01297 m segments). The built cost report takes the model too, not the
+    // learner's count (D96, #30), so only positivity is asserted here, not equality with `PlaPublic::map_bytes`
     assert!(built.client_map_bytes > 0 && plan.cost.client_map_bytes > 0);
 }
 
 #[test]
-fn paper_point_plan_is_table_iii() {
+fn paper_point_plan_is_the_kpir_index_row() {
     let red = LinearReduction::new(mock(), kpir(4, 64)).unwrap();
     let p = red
         .plan(&StoreShape {
@@ -136,7 +138,7 @@ fn paper_point_plan_is_table_iii() {
         (Some(15_330), Some(77), 235)
     );
     assert_eq!((p.cost.queries, p.cost.answers), (1, 1));
-    assert_eq!(p.cost.client_map_bytes, 12_970 * 24); // 311 kB, the model constant
+    assert_eq!(p.cost.client_map_bytes, 12_970 * 24); // 311.3 kB, the model constant
     // Public header 60 + WholeRows layout 12 + the store size m (8)
     assert_eq!(p.cost.adapter_seed_bytes, 60 + 12 + 8);
 }
