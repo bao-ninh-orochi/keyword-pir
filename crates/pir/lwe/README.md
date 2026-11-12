@@ -12,7 +12,7 @@ arithmetic (`src/arith.rs`) are verbatim.
 | catalogue id | `frodo` | `simple` |
 | LWE dimension `n` | 1566 | 1275 |
 | secret / error | ternary / ternary | uniform over `Z_q` / discrete Gaussian, sigma = 6.4 |
-| database cells | centered in `[-p/2, p/2)` (D116; LanePIR: canonical in `[0, p)`) | centered in `[-p/2, p/2)` |
+| database cells | centered in `[-p/2, p/2)` (D116; the LanePIR repository stored them canonical in `[0, p)`) | centered in `[-p/2, p/2)` |
 | default shape policy | `OnePerRow` | `Square` |
 
 `q = 2^32` is native `u32` wrapping arithmetic, `p = 2^kappa` with `kappa` in 1..=16
@@ -34,7 +34,7 @@ Shape policies resolve `N` cells of width `w` into `rho` rows and `L` lanes
 | query | `4 rho` (`encoded_len = 4 + 4 rho`) |
 | answer = partial | `4 omega` |
 | hint `H` | `4 n omega` |
-| public | `4 n omega + 52` (20-byte header, 32-byte matrix seed, hint) |
+| public | `4 n omega + 52` (20-byte header, 32-byte matrix seed, hint); `encoded_len = 56 + 4 n omega` |
 | server resident | `4 rho omega` |
 | client resident | `4 rho n + 4 n omega` while `A` is resident |
 
@@ -66,8 +66,9 @@ Sigma_hom at kappa = 8, w = 1032: `-3985.7`; LanePIR-F: delta_lin `-1090.74`, de
 `-55.2` / `-55.4`, `-53.2` / `-53.4`, `-1002.4`, and `-267.41` / `-269.41`. LanePIR's
 Hoeffding values for those canonical cells (`-34.0`, `-32.0`, `-176.996` /
 `-178.996`) are pinned as a test-local reference in `src/bounds.rs`. At LanePIR's paper
-geometry (rho = 255 000) the centered Bernstein form reaches `-59.7` (omega = 940) and
-`-57.8` (omega = 3672) at kappa = 10, so the Frodo shapes pass the `2^-41` target there and
+geometry (rho = 255 000, omega = 940 and 3672, which are the kappa = 9 widths) the centered
+Bernstein form reaches `-59.7` and `-57.8` at kappa = 10 (at the kappa = 10 widths of the
+AWS run, omega = 848 and 3304, it reaches `-60.6` and `-58.6`), so the Frodo shapes pass the `2^-41` target there and
 fail at kappa = 11; the SimplePIR shapes fail at kappa = 10.
 
 ## Setup
