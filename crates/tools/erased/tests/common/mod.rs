@@ -1,6 +1,7 @@
-//! Test-only stand-ins for the testkit (MockPir, toy adapters), which is not on `main` yet: a plaintext PIR that
-//! is an `IndexPir`, `AdditivePir` and `LinearAnswerPir`; a probe adapter with every marker; a linear adapter; a
-//! lane structure; and a keyword PIR. Phase 2 of PR 7 replaces them with the testkit's.
+//! Test-only fixtures of the erased crate, kept local so that the erased layer is tested on its own: a plaintext
+//! PIR that is an `IndexPir`, `AdditivePir` and `LinearAnswerPir`; a probe adapter with every marker; a linear
+//! adapter; a lane structure; and a keyword PIR. The testkit's `MockPir` and toys serve the tests that need a
+//! deliberate flaw or a second structure (`negative.rs`).
 #![allow(dead_code, clippy::unit_arg, clippy::type_complexity)]
 use keyword_pir_core::lane::*;
 use keyword_pir_core::rand_core::CryptoRng;

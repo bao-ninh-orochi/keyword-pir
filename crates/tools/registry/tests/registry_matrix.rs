@@ -11,6 +11,8 @@ use keyword_pir_testkit::*;
 
 const NOCITE: &[Cite] = &[];
 const TESTKIT: &str = "keyword-pir-testkit";
+/// Where the toy types of these declarations run their conformance suites.
+const TESTKIT_CONF: &str = "keyword-pir-testkit: tests/conformance.rs";
 const COMPOSE: &str = "keyword-pir-compose";
 
 const fn int(name: &'static str, default: i64, lo: i64, hi: i64) -> ParamSpec {
@@ -20,6 +22,7 @@ const fn int(name: &'static str, default: i64, lo: i64, hi: i64) -> ParamSpec {
         default: ParamDefault::Int(default),
         range: Some((lo, hi)),
         doc: "an integer",
+        suggest: &[],
     }
 }
 const ARITY: &[ParamSpec] = &[int("arity", 3, 2, 8)];
@@ -35,6 +38,7 @@ const ANYLANE: &[ParamSpec] = &[
         default: ParamDefault::Str("fit_square(0.99)"),
         range: None,
         doc: "rho policy",
+        suggest: &[],
     },
 ];
 const HASHLANE: &[ParamSpec] = &[int("lanes", 64, 1, 4096)];
@@ -44,6 +48,7 @@ const ROWS: &[ParamSpec] = &[ParamSpec {
     default: ParamDefault::Str("kpir"),
     range: None,
     doc: "row shape",
+    suggest: &[],
 }];
 
 fn mock_plan(_: &ParamMap, s: &DbShape) -> Result<Plan> {
@@ -75,6 +80,7 @@ declare_index_pir! {
     build: Some(|_| Ok(erase(MockPir::new(8).with_lanes(4)).additive().linear().finish())),
     ctor: MockPir::new(8).with_lanes(4),
     conformance: [],
+    covered_elsewhere: [IndexPir => TESTKIT_CONF, Additive => TESTKIT_CONF, LinearAnswer => TESTKIT_CONF],
 }
 
 declare_index_pir! {
@@ -86,6 +92,7 @@ declare_index_pir! {
     build: Some(|_| Ok(erase(MockIndexOnly::new(8)).finish())),
     ctor: MockIndexOnly::new(8),
     conformance: [],
+    covered_elsewhere: [IndexPir => TESTKIT_CONF],
 }
 
 // ---- leaf adapters ----
@@ -108,6 +115,7 @@ declare_adapter! {
     },
     ctor: ToyBff::new(3, 32),
     conformance: [mergeable_conformance as bff_merge],
+    covered_elsewhere: [Windowed => TESTKIT_CONF, SumDecode => TESTKIT_CONF],
 }
 
 declare_adapter! {
@@ -125,6 +133,7 @@ declare_adapter! {
     )),
     ctor: ToyRibbon::new(32),
     conformance: [],
+    covered_elsewhere: [Windowed => TESTKIT_CONF, UnitWindowed => TESTKIT_CONF, SumDecode => TESTKIT_CONF],
 }
 
 declare_adapter! {
@@ -143,6 +152,7 @@ declare_adapter! {
     },
     ctor: ToyCuckoo::new(3, 32),
     conformance: [],
+    covered_elsewhere: [Partite => TESTKIT_CONF, PickDecode => TESTKIT_CONF],
 }
 
 declare_adapter! {
@@ -164,6 +174,7 @@ declare_adapter! {
     },
     ctor: ToyUnitPick::new(4, 32),
     conformance: [],
+    covered_elsewhere: [Windowed => TESTKIT_CONF, UnitWindowed => TESTKIT_CONF, PickDecode => TESTKIT_CONF],
 }
 
 declare_adapter! {
@@ -326,7 +337,7 @@ fn registry() -> Registry {
             "hashlane{lanes=64}(ribbon{beta=128})",
         ),
     ] {
-        r.register_zoo(recipe, k, pir, e);
+        r.register_zoo(recipe, k, pir, e).unwrap();
     }
     r
 }
@@ -520,6 +531,45 @@ fn error_texts_and_the_golden_align_text() {
             .code,
         Some(Code::Tau)
     );
+    // E-PROBE-NEEDED names what needs a probe adapter and what it got
+    let lanes = leaf("ribbon", "beta", 128).wrap("anylane", ParamMap::new());
+    let v = r
+        .evaluate(ConstructionKind::Generic, "mock", &lanes, 1_000_000)
+        .unwrap();
+    assert_eq!(v.code, Some(Code::ProbeNeeded));
+    assert!(
+        v.detail
+            .starts_with("the `generic` construction needs a probe adapter;")
+            && v.detail.ends_with("is a linear adapter"),
+        "{}",
+        v.detail
+    );
+    let under_compiler = lanes.clone().wrap("interleave", ParamMap::new());
+    let v = r
+        .evaluate(
+            ConstructionKind::Partite,
+            "mock",
+            &under_compiler,
+            1_000_000,
+        )
+        .unwrap();
+    assert_eq!(v.code, Some(Code::ProbeNeeded));
+    assert!(
+        v.detail.starts_with("`interleave` needs a probe adapter;")
+            && v.detail.ends_with("is a linear adapter"),
+        "{}",
+        v.detail
+    );
+    let lane_leaf = leaf("ribbon-lane", "beta", 128).wrap("interleave", ParamMap::new());
+    let v = r
+        .evaluate(ConstructionKind::Partite, "mock", &lane_leaf, 1_000_000)
+        .unwrap();
+    assert_eq!(v.code, Some(Code::ProbeNeeded));
+    assert!(v.detail.ends_with("is a lane structure"), "{}", v.detail);
+    // one rule for the merge codes: pick decode is E-MERGE-PICK, any other decode E-MERGE-COEF
+    assert_eq!(code_for_missing("mergeable", true), Code::MergePick);
+    assert_eq!(code_for_missing("mergeable", false), Code::MergeCoef);
+    assert_eq!(code_for_missing("sum-decode", true), Code::SumDecode);
     // a PIR without the capability
     let hom = r
         .evaluate(ConstructionKind::Homomorphic, "mock-index", ibff, 1_000_000)
@@ -687,6 +737,36 @@ fn registry_rejects_duplicates_and_sorts_listings() {
     assert!(r.zoo().iter().any(|z| z.recipe == "lanepir-f"));
 }
 
+/// `register_zoo` checks what it is given, like every other `register_*`.
+#[test]
+fn register_zoo_rejects_an_unknown_pir_an_empty_expression_and_a_duplicate() {
+    let mut r = registry();
+    let n = r.zoo().len();
+    assert!(
+        r.register_zoo(
+            "x",
+            ConstructionKind::Linear,
+            "nope",
+            "anylane{eta=4,l0=0}(ribbon{beta=128})"
+        )
+        .is_err()
+    );
+    assert!(
+        r.register_zoo("x", ConstructionKind::Linear, "mock", " ")
+            .is_err()
+    );
+    // the triple that "lanepir-f-full" registered already
+    let dup = "anylane{eta=4,l0=0,rho=fit_square(0.99)}(ribbon{beta=128,f=64})";
+    assert!(
+        r.register_zoo("again", ConstructionKind::Linear, "mock", dup)
+            .is_err()
+    );
+    assert_eq!(r.zoo().len(), n, "a refused triple is not added");
+    r.register_zoo("new", ConstructionKind::Linear, "mock", "bff{arity=3}")
+        .unwrap();
+    assert_eq!(r.zoo().len(), n + 1);
+}
+
 #[test]
 fn params_validate_and_default() {
     let p = ParamMap::new().with("arity", 4).resolve(ARITY).unwrap();
@@ -701,9 +781,25 @@ fn params_validate_and_default() {
         default: ParamDefault::Required,
         range: None,
         doc: "",
+        suggest: &[],
     }];
     assert!(ParamMap::new().resolve(&required).is_err());
     assert!(ParamMap::defaults(&required).is_none());
+    // a required parameter without suggestions: no map; with suggestions: one map per value
+    assert!(ParamMap::suggestions(&required).is_empty());
+    let suggested = [ParamSpec {
+        suggest: &[ParamChoice::Int(4), ParamChoice::Int(66)],
+        ..required[0]
+    }];
+    let maps = ParamMap::suggestions(&suggested);
+    assert_eq!(
+        maps.iter().map(|m| m.int("n")).collect::<Vec<_>>(),
+        [Some(4), Some(66)]
+    );
+    assert_eq!(
+        ParamMap::suggestions(ARITY),
+        [ParamMap::defaults(ARITY).unwrap()]
+    );
     assert_eq!(
         ParamMap::new().with("b", 2).with("a", 1).to_string(),
         "a=1,b=2"

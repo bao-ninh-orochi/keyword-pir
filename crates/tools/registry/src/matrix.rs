@@ -210,7 +210,9 @@ impl fmt::Display for Verdict {
 /// A compiler requirement the input does not meet: the code and its text.
 type Failure = (Code, String);
 
-fn detail_for(code: Code, d: &AdapterDesc) -> String {
+/// The text of a refusal. `who` names what imposes the requirement, in the words of the sentence: a compiler
+/// (`` `interleave` ``) or a construction (``the `generic` construction``); only `E-PROBE-NEEDED` uses it.
+fn detail_for(code: Code, d: &AdapterDesc, who: &str) -> String {
     let s = &d.spelling;
     match code {
         Code::PartiteNeeded => {
@@ -220,7 +222,12 @@ fn detail_for(code: Code, d: &AdapterDesc) -> String {
         }
         Code::LinearNeeded => format!("Sigma_lane needs a LinearAdapter; `{s}` is not one"),
         Code::ProbeNeeded => {
-            format!("the construction needs a probe adapter; `{s}` is a linear adapter")
+            let what = match d.shape {
+                AdapterShape::Probe => "a probe adapter",
+                AdapterShape::Linear => "a linear adapter",
+                AdapterShape::LaneStructure => "a lane structure",
+            };
+            format!("{who} needs a probe adapter; `{s}` is {what}")
         }
         Code::AdditiveNeeded => "Sigma_hom needs an additive PIR (Agg and Recover*)".to_string(),
         Code::MergePick => format!("Sigma_hom needs a key-free Merge; `{s}` decodes by a pick"),
@@ -242,18 +249,23 @@ fn detail_for(code: Code, d: &AdapterDesc) -> String {
     }
 }
 
-fn code_for_missing(name: &str, d: &AdapterDesc) -> Code {
+/// The code of a missing adapter capability (`name` as `AdapterCaps::first_missing` spells it). `pick_decode` is
+/// true when the adapter decodes by a pick: a missing `mergeable` is then `E-MERGE-PICK`, else `E-MERGE-COEF`. The
+/// matrix reads it from the entry's `DecodeKind`, the erased build from the adapter's `PICK_DECODE` flag; this is
+/// the one rule both apply.
+pub fn code_for_missing(name: &str, pick_decode: bool) -> Code {
     match name {
         "partite" => Code::PartiteNeeded,
         "windowed" | "unit-windowed" => Code::Tau,
         "sum-decode" => Code::SumDecode,
-        "mergeable" if d.decode == DecodeKind::Pick => Code::MergePick,
+        "mergeable" if pick_decode => Code::MergePick,
         "mergeable" => Code::MergeCoef,
         _ => Code::Unservable,
     }
 }
 
-fn shape_code(wanted: AdapterShape) -> Code {
+/// The code of an input that is not of the shape a compiler or construction wants.
+pub fn shape_code(wanted: AdapterShape) -> Code {
     match wanted {
         AdapterShape::Probe => Code::ProbeNeeded,
         AdapterShape::Linear => Code::LinearNeeded,
@@ -314,7 +326,8 @@ impl Registry {
             Ok(d) => d,
             Err(f) => return Ok(Err(f)),
         };
-        let fail = |code: Code, d: &AdapterDesc| Ok(Err((code, detail_for(code, d))));
+        let who = format!("`{}`", expr.id);
+        let fail = |code: Code, d: &AdapterDesc| Ok(Err((code, detail_for(code, d, &who))));
         if d.shape != c.sig.input {
             if c.sig.input == AdapterShape::LaneStructure {
                 let detail = format!(
@@ -326,7 +339,7 @@ impl Registry {
             return fail(shape_code(c.sig.input), &d);
         }
         if let Some(name) = d.caps.first_missing(c.sig.requires) {
-            return fail(code_for_missing(name, &d), &d);
+            return fail(code_for_missing(name, d.decode == DecodeKind::Pick), &d);
         }
         for pr in c.sig.predicates {
             let holds = match pr {
@@ -366,7 +379,8 @@ impl Registry {
             Ok(d) => d,
             Err((code, detail)) => return Ok(Verdict::no(code, detail)),
         };
-        let no = |code: Code| Ok(Verdict::no(code, detail_for(code, &d)));
+        let who = format!("the `{}` construction", cons.meta.id);
+        let no = |code: Code| Ok(Verdict::no(code, detail_for(code, &d, &who)));
         if !pir_e.caps.contains(cons.pir_requires) {
             return no(
                 if cons.pir_requires.contains(Caps::ADDITIVE)
@@ -382,7 +396,7 @@ impl Registry {
             return no(shape_code(cons.adapter_requires.shape));
         }
         if let Some(name) = d.caps.first_missing(cons.adapter_requires.caps) {
-            return no(code_for_missing(name, &d));
+            return no(code_for_missing(name, d.decode == DecodeKind::Pick));
         }
         if kind == ConstructionKind::Homomorphic
             && pir_e.caps.contains(Caps::SAME_SLOT_MERGE)
@@ -397,7 +411,7 @@ impl Registry {
                     return Ok(Verdict {
                         cell: Cell::Cond,
                         code: Some(Code::Shape),
-                        detail: detail_for(Code::Shape, &d),
+                        detail: detail_for(Code::Shape, &d, &who),
                         recipe: None,
                         degenerate,
                     });

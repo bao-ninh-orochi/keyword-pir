@@ -84,19 +84,43 @@ impl Registry {
     }
 
     /// Add a zoo triple. The expression is given in its canonical spelling.
+    ///
+    /// # Errors
+    /// [`Error::InvalidParams`] for a PIR id that is not registered, an empty expression, or a triple that is
+    /// already there.
     pub fn register_zoo(
         &mut self,
         recipe: &str,
         construction: ConstructionKind,
         pir: &str,
         expr: &str,
-    ) {
+    ) -> Result<()> {
+        if self.pir(pir).is_none() {
+            return Err(Error::invalid(format!(
+                "zoo recipe `{recipe}` names the unregistered PIR `{pir}`"
+            )));
+        }
+        if expr.trim().is_empty() {
+            return Err(Error::invalid(format!(
+                "zoo recipe `{recipe}` has an empty adapter expression"
+            )));
+        }
+        if self
+            .zoo
+            .iter()
+            .any(|z| z.construction == construction && z.pir == pir && z.expr == expr)
+        {
+            return Err(Error::invalid(format!(
+                "duplicate zoo triple ({construction:?}, `{pir}`, `{expr}`) of recipe `{recipe}`"
+            )));
+        }
         self.zoo.push(ZooEntry {
             recipe: recipe.to_string(),
             construction,
             pir: pir.to_string(),
             expr: expr.to_string(),
         });
+        Ok(())
     }
 
     /// A PIR by id.
