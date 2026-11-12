@@ -124,6 +124,14 @@ impl Caps {
         Caps(self.0 | o.0)
     }
 
+    /// The flags of `self` that are not in `o`, usable in `const` context. A wrapper that overrides some flags
+    /// keeps every other flag of the wrapped value, including ones added later:
+    /// `inner.difference(mine).union(declared)`.
+    #[must_use]
+    pub const fn difference(self, o: Caps) -> Caps {
+        Caps(self.0 & !o.0)
+    }
+
     /// True if no flag is set.
     #[must_use]
     pub const fn is_empty(self) -> bool {
@@ -310,6 +318,12 @@ mod tests {
         let mut d = Caps::NONE;
         d |= Caps::HINTLESS;
         assert!(d.contains(Caps::HINTLESS));
+        // `difference` drops exactly the named flags and keeps the rest, and ignores flags that are not set
+        let e = (Caps::ADDITIVE | Caps::HINTLESS | Caps::MULTI_SERVER)
+            .difference(Caps::ADDITIVE | Caps::LINEAR_ANSWER);
+        assert_eq!(e, Caps::HINTLESS | Caps::MULTI_SERVER);
+        assert_eq!(c.difference(c), Caps::NONE);
+        assert_eq!(c.difference(Caps::NONE), c);
         let s = Sizes {
             query: 1,
             answer: 2,
