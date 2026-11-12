@@ -67,6 +67,42 @@ fn grammar_and_registry_agree_on_every_parameter() {
     }
 }
 
+/// F-TOOLB-09: the recipe validates `pir.kappa` and `pir.n` itself (the recipe layer knows no registry), so the
+/// ranges it states must be the ones the registry states for the LWE PIRs, or a recipe could parse and not build.
+#[test]
+fn the_recipe_and_the_registry_agree_on_the_pir_ranges() {
+    use keyword_pir_recipe::recipe::{PIR_KAPPA_RANGE, PIR_N_MAX};
+    let r = registry();
+    let lwe: Vec<_> = r
+        .pirs()
+        .into_iter()
+        .filter(|e| ["frodo", "simple"].contains(&e.meta.id))
+        .collect();
+    assert_eq!(lwe.len(), 2);
+    for e in lwe {
+        let range = |name: &str| {
+            e.params
+                .iter()
+                .find(|p| p.name == name)
+                .unwrap_or_else(|| panic!("`{}` has no `{name}`", e.meta.id))
+                .range
+        };
+        assert_eq!(
+            range("kappa"),
+            Some((i64::from(PIR_KAPPA_RANGE.0), i64::from(PIR_KAPPA_RANGE.1))),
+            "`{}.kappa`",
+            e.meta.id
+        );
+        // the registry's 0 is "the scheme default", which the recipe spells "auto"
+        assert_eq!(
+            range("n"),
+            Some((0, i64::from(PIR_N_MAX))),
+            "`{}.n`",
+            e.meta.id
+        );
+    }
+}
+
 #[test]
 fn the_registry_build_refuses_what_the_grammar_refuses() {
     let r = registry();

@@ -1,5 +1,7 @@
 //! Pass-through adapters that change one fact about the adapter they wrap.
 use super::*;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 fn pass_encode<A: Adapter, W: Adapter<Public = A::Public, Private = A::Private>>(
     inner: &A,
@@ -23,12 +25,32 @@ fn pass_encode<A: Adapter, W: Adapter<Public = A::Public, Private = A::Private>>
 pub struct Lossy<A> {
     inner: A,
     delta: f64,
+    claim: f64,
+    encodes: Arc<AtomicU64>,
 }
 
 impl<A> Lossy<A> {
-    /// Wrap `inner`; a present key is lost with probability `delta`.
+    /// Wrap `inner`; a present key is lost with probability `delta`, and `bounds` says so.
     pub fn new(inner: A, delta: f64) -> Self {
-        Lossy { inner, delta }
+        Lossy {
+            inner,
+            delta,
+            claim: delta,
+            encodes: Arc::new(AtomicU64::new(0)),
+        }
+    }
+
+    /// The same adapter reporting `claim` as its `delta_R` while still losing keys at the injected rate: an
+    /// adapter whose bound is too optimistic (negative control of `present_decode`).
+    #[doc(hidden)]
+    pub fn claiming(mut self, claim: f64) -> Self {
+        self.claim = claim;
+        self
+    }
+
+    /// Calls of `encode` so far (clones share the count): how many setups a check built.
+    pub fn encodes(&self) -> u64 {
+        self.encodes.load(Ordering::Relaxed)
     }
 
     /// The wrapped adapter.
@@ -67,6 +89,7 @@ impl<A: Adapter> Adapter for Lossy<A> {
         codec: &PayloadCodec,
         ctx: &mut BuildCtx,
     ) -> Result<Encoded<Self>> {
+        self.encodes.fetch_add(1, Ordering::Relaxed);
         pass_encode(&self.inner, kv, codec, ctx)
     }
 
@@ -80,8 +103,8 @@ impl<A: Adapter> Adapter for Lossy<A> {
 
     fn bounds(&self, pp: &Self::Public) -> AdapterBounds {
         let b = self.inner.bounds(pp);
-        let extra = if self.delta > 0.0 {
-            log2_prob(self.delta.log2())
+        let extra = if self.claim > 0.0 {
+            log2_prob(self.claim.log2())
         } else {
             Log2Prob::ZERO
         };

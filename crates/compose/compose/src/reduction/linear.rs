@@ -197,6 +197,13 @@ impl<P: LinearAnswerPir, A: LinearAdapter> KeywordPir for LinearReduction<P, A> 
     }
 
     fn client_init(&self, pp: &Self::Public) -> Result<Self::ClientPriv> {
+        let g = self.adapter.geometry(&pp.adapter);
+        let s = self.pir.matrix_shape(&pp.pir)?;
+        if (s.rows, s.lanes, s.width) != (g.rows, g.lanes, g.cell_width) {
+            return Err(Error::Mismatch {
+                what: "adapter geometry and PIR shape",
+            });
+        }
         self.pir.client_init(&pp.pir)
     }
 

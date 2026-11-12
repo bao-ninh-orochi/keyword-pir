@@ -258,8 +258,13 @@ impl Adapter for HashBins {
                 "codec fingerprint bits differ from the adapter's",
             ));
         }
-        if kv.value_len() != codec.value_bytes() as usize {
-            return Err(Error::invalid("codec value bytes differ from the store's"));
+        let value_len = u64::try_from(kv.value_len()).unwrap_or(u64::MAX);
+        if u64::from(codec.value_bytes()) != value_len {
+            return Err(Error::ShapeMismatch {
+                what: "value length",
+                expected: u64::from(codec.value_bytes()),
+                got: value_len,
+            });
         }
         let m = kv.len();
         let n_bins = self.n_bins(u64::try_from(m).unwrap_or(u64::MAX));

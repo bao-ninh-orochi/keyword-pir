@@ -58,13 +58,13 @@ pub fn compose_costs(i: &ComponentInputs) -> Result<CostReport> {
             one("Sigma_gen runs one PIR instance")?;
             queries = d;
             answers = d;
-            query_bytes = dd * first.sizes.query;
-            answer_bytes = dd * first.sizes.answer;
+            query_bytes = dd.saturating_mul(first.sizes.query);
+            answer_bytes = dd.saturating_mul(first.sizes.answer);
             hint = first.sizes.hint;
             public = first.sizes.public.saturating_sub(first.sizes.hint);
             key = first.sizes.client_resident;
             storage = first.sizes.server_resident;
-            cells = dd * first.work.cells_processed;
+            cells = dd.saturating_mul(first.work.cells_processed);
             extra = 0;
         }
         ConstructionKind::Partite | ConstructionKind::Homomorphic => {
@@ -81,9 +81,22 @@ pub fn compose_costs(i: &ComponentInputs) -> Result<CostReport> {
                 answer_bytes = sum(&|p| p.sizes.answer);
                 extra = 0;
             } else {
+                // One merged answer: as large as the largest instance's, and the aggregation adds as many
+                // columns as the widest instance has (equal for Frodo, where every instance answers alike).
                 answers = 1;
-                answer_bytes = first.sizes.answer;
-                extra = (dd - 1).saturating_mul(first.arrangement.omega());
+                answer_bytes = i
+                    .instances
+                    .iter()
+                    .map(|p| p.sizes.answer)
+                    .max()
+                    .unwrap_or(0);
+                let omega = i
+                    .instances
+                    .iter()
+                    .map(|p| p.arrangement.omega())
+                    .max()
+                    .unwrap_or(0);
+                extra = dd.saturating_sub(1).saturating_mul(omega);
             }
         }
         ConstructionKind::Linear => {

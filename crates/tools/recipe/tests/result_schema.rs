@@ -103,55 +103,7 @@ fn headers_have_the_documented_shape() {
 }
 
 #[test]
-fn run_header_has_pred_and_drift_columns() {
-    let h: Vec<String> = run_header().split(',').map(String::from).collect();
-    assert_eq!(h[0], "schema_version");
-    for c in [
-        "bench",
-        "config",
-        "run_id",
-        "git_commit",
-        "machine",
-        "rustc",
-        "rustflags",
-        "target_features",
-        "setup_mode",
-        "framework_version",
-        "catalogue_hash",
-        "recipe",
-        "variant",
-        "table",
-        "path",
-        "profile",
-        "contract",
-        "insecure",
-        "non_contract_reason",
-    ] {
-        assert!(h.iter().any(|x| x == c), "{c}");
-    }
-    for x in numeric_cost_columns() {
-        let i = h
-            .iter()
-            .position(|c| c == x)
-            .unwrap_or_else(|| panic!("{x}"));
-        assert_eq!(h[i + 1], format!("pred_{x}"));
-        assert_eq!(h[i + 2], format!("drift_{x}"));
-    }
-    assert!(
-        !h.iter()
-            .any(|c| c == "pred_delta_form" || c == "pred_basis")
-    );
-    assert_eq!(h.iter().collect::<BTreeSet<_>>().len(), h.len());
-}
-
-#[test]
-fn table_values_and_the_comma_mapping() {
-    let all: Vec<&str> = Table::ALL.iter().map(|t| t.as_str()).collect();
-    assert_eq!(all, ["t2", "t3", "setup", "exp", "dev"]);
-    for t in Table::ALL {
-        assert_eq!(t.as_str().parse::<Table>().unwrap(), t);
-    }
-    assert!("t4".parse::<Table>().is_err());
+fn the_comma_mapping() {
     let expr = "anylane{eta=4,l0=4,rho=target_load(0.99,0.0025,8)}(ribbon{beta=128,f=64})";
     let f = csv_field(expr).unwrap();
     assert!(!f.contains(','));

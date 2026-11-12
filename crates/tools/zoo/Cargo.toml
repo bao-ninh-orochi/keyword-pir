@@ -18,6 +18,7 @@ mock = ["dep:keyword-pir-testkit"]
 
 [dependencies]
 keyword-pir-core = { workspace = true }
+keyword-pir-hash = { workspace = true }
 keyword-pir-lwe = { workspace = true }
 keyword-pir-bff = { workspace = true }
 keyword-pir-ribbon = { workspace = true }

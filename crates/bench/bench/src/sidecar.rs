@@ -94,13 +94,13 @@ pub fn record(
         .recipes
         .entry(r.variant.to_string())
         .or_insert_with(|| RecipeEntry {
-            hash: r.hash.to_string(),
+            hash: r.hash().to_string(),
             resolved: r.canonical_text(),
             pins: pins.to_string(),
             table: table.to_string(),
             contract,
         });
-    entry.hash = r.hash.to_string();
+    entry.hash = r.hash().to_string();
     entry.resolved = r.canonical_text();
     entry.pins = pins.to_string();
     entry.table = table.to_string();

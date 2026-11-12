@@ -256,6 +256,34 @@ fn linear_adapter_controls() {
         linear_adapter::plan_matches_build(&flawed(LinearFlaw::BadPlan), &k),
         FailureKind::PlanMismatch,
     );
+    // config_mismatch: an adapter configured with another arity must refuse the Public of the first one; one
+    // that ignores the arity stored in Public decodes it. Linear `deterministic`, the master-seed half: a Public
+    // that holds the build seed.
+    let bff = |d: u32, f: Option<BffFlaw>| {
+        let b = ToyBff::new(d, 32);
+        OneLane::new(f.map_or(b.clone(), |f| b.with_flaw(f)))
+    };
+    linear_adapter::config_mismatch(&bff(3, None), Some(&bff(4, None)), &k).unwrap();
+    trips(
+        linear_adapter::config_mismatch(
+            &bff(3, None),
+            Some(&bff(4, Some(BffFlaw::IgnoreArity))),
+            &k,
+        ),
+        FailureKind::ConfigMismatch,
+    );
+    linear_adapter::deterministic(&bff(3, None), &k).unwrap();
+    trips(
+        linear_adapter::deterministic(&bff(3, Some(BffFlaw::LeakMasterSeed)), &k),
+        FailureKind::PublicLeak,
+    );
+    // A claimed delta above 2^-30 is tested over many setups (D84 (7), review #205).
+    let lossy = |claim: f64| OneLane::new(Lossy::new(ToyBff::new(3, 32), 0.3).claiming(claim));
+    linear_adapter::present_decode(&lossy(0.3), &k).unwrap();
+    trips(
+        linear_adapter::present_decode(&lossy(0.01), &k),
+        FailureKind::LinearDecode,
+    );
     // The honest wrapper-free adapter passes the same checks.
     let good = OneLane::new(ToyBff::new(3, 32));
     linear_adapter::geometry_and_support(&good, &k).unwrap();
@@ -287,6 +315,21 @@ fn keyword_mutants_trip_their_checks() {
         keyword::transcript_deterministic(&m(KwFlaw::NondetQuery), &k),
         FailureKind::KwDeterminism,
     );
+    keyword::client_from_bytes(&part(), &k).unwrap();
+    trips(
+        keyword::client_from_bytes(&m(KwFlaw::ClientInitBroken), &k),
+        FailureKind::KwClient,
+    );
+    keyword::e2e(&part(), &k).unwrap();
+    trips(
+        keyword::e2e(&m(KwFlaw::AbsentAccepted), &k),
+        FailureKind::KwE2e,
+    );
+    keyword::setup_is_pure(&part(), &k).unwrap();
+    trips(
+        keyword::setup_is_pure(&m(KwFlaw::SetupSeedFromRng), &k),
+        FailureKind::SetupImpure,
+    );
     keyword::absent_never_panics(&part(), &k).unwrap();
     trips(
         keyword::absent_never_panics(&m(KwFlaw::PanicOnAbsent), &k),
@@ -296,6 +339,29 @@ fn keyword_mutants_trip_their_checks() {
     trips(
         keyword::query_shape_independent(&m(KwFlaw::LeakyShape), &k),
         FailureKind::KwShape,
+    );
+}
+
+#[test]
+fn a_pir_that_processes_fewer_cells_than_its_plan_claims_fails_costs() {
+    // The declared cells come from the plan, so only the cell probe can see this (review #202).
+    use keyword_pir_testkit::mock::Flaw;
+    use keyword_pir_testkit::wrappers::Counting;
+    let k = knobs("ctl-cells");
+    let red = |m: MockPir| {
+        PartiteReduction::new(
+            Counting::with_mock_probe(m),
+            Interleave::new(ToyBff::default()),
+        )
+    };
+    let honest = red(MockPir::new(8));
+    let c = honest.pir().counters();
+    keyword::costs_match_wire(&honest, &k, Some(c)).unwrap();
+    let flawed = red(MockPir::new(8).with_flaw(Flaw::ProcessesHalfRows));
+    let c = flawed.pir().counters();
+    trips(
+        keyword::costs_match_wire(&flawed, &k, Some(c)),
+        FailureKind::KwCosts,
     );
 }
 

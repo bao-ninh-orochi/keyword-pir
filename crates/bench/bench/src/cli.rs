@@ -144,6 +144,9 @@ pub struct AnswerArgs {
     pub selfcheck_keys: Option<usize>,
 }
 
+/// The wall-clock trials of the `setup` bench by default: the contract's three, which `setup-times` states.
+pub const DEFAULT_TRIALS: u32 = 3;
+
 /// Arguments of the `setup` bench target and subcommand.
 #[derive(Parser, Debug, Clone)]
 #[command(about = "Times Setup of one recipe variant: wall-clock trials with their phases")]
@@ -157,7 +160,7 @@ pub struct SetupArgs {
     pub recipe: String,
 
     /// Wall-clock trials (the contract is 3).
-    #[arg(long, default_value_t = 3)]
+    #[arg(long, default_value_t = DEFAULT_TRIALS)]
     pub trials: u32,
 
     /// End-to-end check after the `last` trial, after `every` trial, or `none`.

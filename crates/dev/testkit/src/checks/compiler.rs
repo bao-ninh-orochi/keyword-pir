@@ -2,7 +2,7 @@
 //! `LanePlacement`, written against core traits so that the testkit needs no compose types. The compose crate
 //! supplies the compiled and the inner adapter; negative controls that are compiler mutants live there too
 //! (D84 (2)).
-use super::adapter::{build, cells_of, lookup};
+use super::adapter::{build, lookup};
 use super::linear_adapter::{build as lbuild, run};
 use super::*;
 use crate::data::dense;
@@ -209,6 +209,5 @@ pub fn wholerows_window<L: LinearAdapter, A: Adapter>(
             }
         }
     }
-    let _ = cells_of;
     PASS
 }

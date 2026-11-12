@@ -1,5 +1,5 @@
 // PORTED-FROM: LanePIR crates/lanepir-ribbon/src/placement.rs @ 13b6a5a4cc3f17970893baf998638be9bd0509ad (Apache-2.0)
-// Changed: generic over `LaneStructure` instead of `Band<W>`/`Lane<W>`; the offer takes `(s, item, id, public_lane)` and no `shape` check (D80, prep S2 8.5); `Policy` becomes `PlacementPolicy` with `AnyLane{eta, l0}`, a separate `Single` variant and `RhoPolicy`; the placer keeps the accepted ids itself (lanes hold no key list or statistics, D80 (4)); `RibbonError` variants map to core `Error` (`LaneLimit` to `TooLarge`, public lane to `IndexOutOfRange`); `Placement` has no per-lane statistics; statistics, window semantics and offer outcomes are unchanged.
+// Changed: generic over `LaneStructure` instead of `Band<W>`/`Lane<W>`; the offer takes `(s, item, id, public_lane)` and no `shape` check (D80, prep S2 8.5); `Policy` becomes `PlacementPolicy` with `AnyLane{eta, l0}`, a separate `Single` variant and `RhoPolicy`; the placer keeps the accepted ids itself (lanes hold no key list or statistics, D80 (4)); `RibbonError` variants map to core `Error` (`LaneLimit` to `TooLarge`, public lane to `IndexOutOfRange`); `Placement` has no per-lane statistics; statistics, window semantics and offer outcomes are unchanged; `Placer::with_limits` checks the lanes' memory (`LaneStructure::lane_words`) against `Limits` before every lane is allocated, and `Placer::new` is `with_limits` under `Limits::DEFAULT`.
 
 //! The multi-lane [`Placer`] and its policies (`04` section 8, D61).
 //!
@@ -22,6 +22,7 @@
 //! - **Opening a lane cannot fail.** A fresh lane is empty, so its first offer is accepted; if it
 //!   is not, that is a bug in the structure and is reported as [`Error::Invariant`].
 use super::structure::{Insertion, LaneStructure};
+use crate::cells::Limits;
 use crate::error::{Error, Result};
 
 /// Which lane a key goes to.
@@ -143,6 +144,7 @@ pub struct Placer<S: LaneStructure> {
     policy: PlacementPolicy,
     rho: u32,
     max_lanes: u32,
+    limits: Limits,
     lanes: Vec<S::Lane>,
     ids: Vec<Vec<u32>>,
     stats: PlacementStats,
@@ -152,14 +154,37 @@ fn lane_index(i: usize) -> Result<u32> {
     u32::try_from(i).map_err(|_| Error::invariant("lane index exceeds u32"))
 }
 
+/// `lanes` lanes of `rho` rows must fit `limits` (checked, before anything is allocated).
+fn check_lane_memory<S: LaneStructure>(s: &S, rho: u32, lanes: u64, limits: &Limits) -> Result<()> {
+    let words = lanes.checked_mul(s.lane_words(rho)).unwrap_or(u64::MAX);
+    limits.check("lane state", words)
+}
+
 impl<S: LaneStructure> Placer<S> {
-    /// Pre-opens the lanes the policy calls for (`l0`, `lanes`, `cap`, or 1 for `Single`).
+    /// [`Placer::with_limits`] under [`Limits::DEFAULT`].
+    ///
+    /// # Errors
+    /// As [`Placer::with_limits`].
+    pub fn new(s: &S, policy: PlacementPolicy, rho: u32, max_lanes: u32) -> Result<Self> {
+        Self::with_limits(s, policy, rho, max_lanes, &Limits::DEFAULT)
+    }
+
+    /// Pre-opens the lanes the policy calls for (`l0`, `lanes`, `cap`, or 1 for `Single`). The memory of the lanes
+    /// (`s.lane_words(rho)` each) is checked against `limits` before any lane is allocated, here and whenever a
+    /// lane is opened later.
     ///
     /// # Errors
     /// - [`Error::InvalidParams`] if `rho` is zero or below `s.min_rows()`, if `AnyLane` has
     ///   `eta == 0`, `HashLane` has no lanes or `FirstFit` has `cap = Some(0)`.
-    /// - [`Error::TooLarge`] if the pre-opened lanes exceed `max_lanes`.
-    pub fn new(s: &S, policy: PlacementPolicy, rho: u32, max_lanes: u32) -> Result<Self> {
+    /// - [`Error::TooLarge`] if the pre-opened lanes exceed `max_lanes`, or if the lanes' memory exceeds
+    ///   `limits`.
+    pub fn with_limits(
+        s: &S,
+        policy: PlacementPolicy,
+        rho: u32,
+        max_lanes: u32,
+        limits: &Limits,
+    ) -> Result<Self> {
         if rho == 0 {
             return Err(Error::invalid("rho must be positive"));
         }
@@ -195,6 +220,7 @@ impl<S: LaneStructure> Placer<S> {
                 max: u64::from(max_lanes),
             });
         }
+        check_lane_memory(s, rho, u64::from(initial), limits)?;
         let lanes = (0..initial)
             .map(|_| s.new_lane(rho))
             .collect::<Result<Vec<_>>>()?;
@@ -203,6 +229,7 @@ impl<S: LaneStructure> Placer<S> {
             policy,
             rho,
             max_lanes,
+            limits: *limits,
             lanes,
             ids,
             stats: PlacementStats::default(),
@@ -238,6 +265,7 @@ impl<S: LaneStructure> Placer<S> {
                 max: u64::from(self.max_lanes),
             });
         }
+        check_lane_memory(s, self.rho, u64::from(next) + 1, &self.limits)?;
         self.lanes.push(s.new_lane(self.rho)?);
         self.ids.push(Vec::new());
         if !self.try_lane(s, self.lanes.len() - 1, item, id) {

@@ -1,6 +1,6 @@
 # KPIR^KVS (Sigma_gen) on the square (SimplePIR, n=1275) shape.
-# Paper: Table II row 'KPIR^KVS, Sigma_gen' (148.8 ms, 3.39 M cells, query 196.6 kB, answer 194.6 kB, hint 82.7 MB) at 256 B, d=3.
-# Also the 'eight settings' (value 256|1024 x d3|d4 x S|F) of P-STEPS GEN-OVER-PART / WITHIN5; 1 kB text: 583.4 ms (S).
+# Paper: Table II (tab:steps) row 'KPIR^KVS, Sigma_gen' at 256 B and 1 kB; the numbers are in results/aws-20261011.
+# Also the eight settings (value 256|1024 x d3|d4 x S|F) of P-STEPS GEN-OVER-PART / WITHIN5.
 # IDs: T2-S-GEN-*. 8 variants per file; Table II VM A runs all 8 (09 sec 11).
 # kappa = 9 (D118): the largest kappa with delta_PIR <= 2^-41 for this recipe (kappa = 10 fails). delta_target = -40 (D119): the bench refuses any row above the paper's 2^-40.
 schema = "keyword-pir/recipe/v1"
@@ -9,7 +9,7 @@ id = "kpir-kvs-s"
 title = "KPIR^KVS on SimplePIR"
 construction = "generic"
 tables = ["II"]
-paper = "Table II, Sigma_gen"
+paper = "Table II (tab:steps), Sigma_gen; Tables III-V (App. E)"
 tags = ["paper", "table2", "square"]
 [pir]
 id = "simple"

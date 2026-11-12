@@ -1,5 +1,5 @@
 # d-ary segmented cuckoo filter, arity 2, bucket 4 (CANS 2026 configuration, D110), explicit sizing pow2_load(0.96) (2 segments x 2^17 buckets x 4 slots = 2^20 slots, e = 1.0486 at m = 10^6; from_num_items would give 2.10), D45.
-# Paper: Table III 'RisePIR-F'. The numbers come from the AWS run (D115), not from earlier measurements. IDs: T3-RISE-F-*.
+# Paper: Table II (tab:steps) row 'RisePIR-F'. The numbers come from the AWS run (D115), not from earlier measurements. IDs: T3-RISE-F-*.
 # Drift pair RISE-F (the authors' code is the external twin; the AWS run has no drift step). Arity and bucket fixed: no arity axis.
 # kappa = 10 (D118): the largest kappa with delta_PIR <= 2^-41 under the Bernstein form on centered cells, -124.6 at 256 B and -122.7 at 1 kB (kappa = 11 fails). delta_target = -40 (D119): the bench refuses any row above the paper's 2^-40.
 schema = "keyword-pir/recipe/v1"
@@ -8,7 +8,7 @@ id = "risepir-f"
 title = "RisePIR (d-ary SCF) on FrodoPIR"
 construction = "partite"
 tables = ["III"]
-paper = "Table III, RisePIR"
+paper = "Table II (tab:steps), RisePIR; Tables III-V (App. E)"
 tags = ["paper", "table3", "tall"]
 [pir]
 id = "frodo"

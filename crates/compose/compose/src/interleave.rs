@@ -86,7 +86,16 @@ impl InterleaveMap {
             .ok()
             .and_then(|t| t.checked_mul(width as usize))
             .ok_or_else(|| Error::invalid("segment too large"))?;
-        let mut data: Vec<Vec<u16>> = vec![Vec::new(); self.d as usize];
+        // Part lengths are known, so no part is reallocated while it grows.
+        let mut data: Vec<Vec<u16>> = (0..self.d)
+            .map(|j| {
+                usize::try_from(self.part_len(j))
+                    .ok()
+                    .and_then(|c| c.checked_mul(width as usize))
+                    .map(Vec::with_capacity)
+                    .ok_or_else(|| Error::invalid("part too large"))
+            })
+            .collect::<Result<_>>()?;
         for (b, chunk) in src.as_slice().chunks(seg).enumerate() {
             data[b % self.d as usize].extend_from_slice(chunk);
         }
@@ -253,11 +262,11 @@ impl<A: Windowed> Adapter for Interleave<A> {
 
     fn plan(&self, shape: StoreShape, codec: &PayloadCodec) -> AdapterPlan {
         let mut plan = self.inner.plan(shape, codec);
-        let n: u64 = plan.parts.iter().sum();
-        let d = u64::from(plan.d.max(1));
+        // An unusable window (`S < d`, or none) is an unbuildable layout: an empty shape, which every PIR's
+        // `plan` refuses, so the keyword-level plan fails where `encode` does (D107).
         plan.parts = match plan.window.as_ref().and_then(InterleaveMap::of_window) {
             Some(m) => (0..m.d).map(|j| m.part_len(j)).collect(),
-            None => (0..d).map(|j| n / d + u64::from(j < n % d)).collect(),
+            None => vec![0; plan.d as usize],
         };
         plan.window = None;
         plan

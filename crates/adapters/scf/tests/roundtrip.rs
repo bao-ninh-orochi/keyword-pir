@@ -131,6 +131,29 @@ fn bad_inputs_are_errors() {
             .kind(),
         ErrorKind::TooLarge
     );
+    // ... and before the duplicate-key set: a store with a repeated key is refused for its size, never
+    // reaching the duplicate pass, so no phase has run (the set would be allocated first otherwise)
+    let mut tiny = BuildCtx::new(Seed::from_u64(1)).with_limits(Limits {
+        max_buffer_words: 8,
+    });
+    assert_eq!(
+        a.encode(&DupKv(store(100, 4), 3), &c, &mut tiny)
+            .err()
+            .unwrap()
+            .kind(),
+        ErrorKind::TooLarge
+    );
+    assert!(tiny.phases().is_empty(), "{:?}", tiny.phases());
+    // the set alone can exceed the ceiling while the table fits: 100 keys take 800 words of set
+    let mut tight = BuildCtx::new(Seed::from_u64(1)).with_limits(Limits {
+        max_buffer_words: 700,
+    });
+    let err = a
+        .encode(&DupKv(store(100, 4), 3), &c, &mut tight)
+        .err()
+        .unwrap();
+    assert_eq!(err.kind(), ErrorKind::TooLarge, "{err}");
+    assert!(tight.phases().is_empty(), "{:?}", tight.phases());
 }
 
 #[test]
@@ -142,8 +165,18 @@ fn constructor_validation() {
     assert!(Scf::new(4, 5, 32, r).is_err());
     assert!(Scf::new(4, 1, 0, r).is_err());
     assert!(Scf::new(4, 1, 65, r).is_err());
-    assert!(Scf::new(4, 1, 2, r).is_err()); // f must exceed log2(arity * bucket)
+    assert!(Scf::new(4, 1, 2, r).is_err()); // 4 * 6 / 16 = 1.5: no bound below one
     assert!(Scf::new(4, 1, 3, r).is_ok());
+    // the floor of log2(arity * bucket) + 1 is not enough when arity * bucket is not a power of two (F-ADPB-10)
+    assert_eq!(
+        Scf::new(3, 1, 2, r).err().unwrap().kind(),
+        ErrorKind::InvalidParams
+    ); // 3 * 6 / 16 = 1.125
+    assert!(Scf::new(3, 1, 3, r).is_ok());
+    assert!(Scf::new(7, 1, 3, r).is_err()); // 7 * 10 / 64 = 1.09
+    assert!(Scf::new(7, 1, 4, r).is_ok());
+    assert!(Scf::new(5, 3, 4, r).is_err()); // 15 * 18 / 256 = 1.05
+    assert!(Scf::new(5, 3, 5, r).is_ok());
     assert!(Scf::new(4, 1, 32, SegmentRule::Pow2AtMostLoad(1.5)).is_err());
     assert!(Scf::new(8, 4, 64, SegmentRule::FromNumItems).is_ok());
     let a = Scf::new(4, 1, 64, r).unwrap();
@@ -309,3 +342,105 @@ fn plan_matches_the_built_instance() {
 }
 
 use keyword_pir_core::PickDecode;
+
+/// Every accepted `(arity, bucket, f)` has a non-vacuous false-positive bound, for the smallest accepted `f`
+/// and above (F-ADPB-10): `xi_R` stays below one.
+#[test]
+fn every_accepted_fingerprint_width_keeps_xi_below_one() {
+    // a low load, so that every arity (including 2 with bucket 1) builds
+    let r = SegmentRule::Pow2AtMostLoad(0.3);
+    for arity in 2..=8 {
+        for bucket in 1..=4 {
+            let f_min = (1..=64)
+                .find(|&f| Scf::new(arity, bucket, f, r).is_ok())
+                .expect("f = 64 is always accepted");
+            for f in [f_min, f_min + 1, 64] {
+                let a = Scf::new(arity, bucket, f.min(64), r).unwrap();
+                let kv = store(40, 2);
+                let c = codec(f.min(64), 2);
+                let enc = a.encode(&kv, &c, &mut ctx(1)).unwrap();
+                let b = a.bounds(&enc.public);
+                assert!(b.log2_xi.log2() < 0.0, "({arity},{bucket},{f}) {b:?}");
+                assert!(b.log2_delta.log2() < 0.0, "({arity},{bucket},{f}) {b:?}");
+                let p = a.plan(
+                    StoreShape {
+                        m: 40,
+                        value_bytes: 2,
+                    },
+                    &c,
+                );
+                assert!(p.bounds.log2_xi.log2() < 0.0, "({arity},{bucket},{f})");
+            }
+        }
+    }
+}
+
+/// Decoding picks the first matching slot, in cell order and slot order (K1): the branch-free selection of
+/// F-SEC-06 returns what the first-match branch returned, also when later slots repeat the fingerprint.
+#[test]
+fn decode_returns_the_first_of_several_matching_slots() {
+    let (arity, bucket, vb) = (3usize, 2usize, 4usize);
+    let a = Scf::new(
+        arity as u32,
+        bucket as u32,
+        32,
+        SegmentRule::Pow2AtMostLoad(0.9),
+    )
+    .unwrap();
+    let c = codec(32, vb as u32);
+    let kv = store(300, vb);
+    let enc = a.encode(&kv, &c, &mut ctx(5)).unwrap();
+    let w = c.width() as usize;
+    let key = b"key-17".to_vec();
+    let mut probes = Vec::new();
+    a.locate(&enc.public, &key, &mut probes);
+    let cells: Vec<Vec<u16>> = probes
+        .iter()
+        .map(|p| enc.db.cell(p).unwrap().to_vec())
+        .collect();
+    // the fingerprint of the key, read from the slot that holds it
+    let (cell_i, slot_i) = (0..arity)
+        .flat_map(|ci| (0..bucket).map(move |si| (ci, si)))
+        .find(|&(ci, si)| {
+            let slot = &cells[ci][si * w..(si + 1) * w];
+            let mut v = vec![0u8; vb];
+            c.value_into(slot, &mut v);
+            v == value_of(&kv, 17)
+        })
+        .expect("the key is stored in one of its candidate slots");
+    let fp = c.fingerprint(&cells[cell_i][slot_i * w..(slot_i + 1) * w]);
+    let decode = |owned: &[Vec<u16>]| {
+        let refs: Vec<&[u16]> = owned.iter().map(Vec::as_slice).collect();
+        a.decode(&enc.public, &key, &refs)
+    };
+    assert_eq!(decode(&cells), Some(value_of(&kv, 17)));
+    // every slot of every cell gets the key's fingerprint and a distinct value: the first slot wins
+    let mut all = cells.clone();
+    for (ci, cell) in all.iter_mut().enumerate() {
+        for (si, slot) in cell.chunks_exact_mut(w).enumerate() {
+            let tag = u8::try_from(1 + ci * bucket + si).unwrap();
+            c.encode(fp, &[tag; 4], slot).unwrap();
+        }
+    }
+    assert_eq!(decode(&all), Some(vec![1u8; vb]));
+    // only the last slot of the last cell matches
+    let mut last = cells.clone();
+    for cell in &mut last {
+        for slot in cell.chunks_exact_mut(w) {
+            c.encode(fp ^ 1, &[9u8; 4], slot).unwrap();
+        }
+    }
+    let l = last.len() - 1;
+    c.encode(fp, &[7u8; 4], &mut last[l][(bucket - 1) * w..bucket * w])
+        .unwrap();
+    assert_eq!(decode(&last), Some(vec![7u8; vb]));
+    // no slot matches
+    for cell in &mut last {
+        for slot in cell.chunks_exact_mut(w) {
+            c.encode(fp ^ 1, &[9u8; 4], slot).unwrap();
+        }
+    }
+    assert_eq!(decode(&last), None);
+    // a cell count other than `arity` is refused
+    assert_eq!(decode(&cells[..arity - 1]), None);
+}

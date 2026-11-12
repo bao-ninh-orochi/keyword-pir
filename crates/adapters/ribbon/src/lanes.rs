@@ -37,9 +37,9 @@ pub const FREE_ROWS_LABEL: &str = "ribbon/free-rows";
 /// the 32 seed bytes (36 bytes, `payload_len == encoded_len`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RibbonLanesPublic {
-    /// The band width `beta` (`W::BITS`). Only [`RibbonLanes::solve`] compares it with `W::BITS`;
-    /// `item`, `lane_hash` and `query_of` use `W::BITS` and ignore it, so on the client a `beta` that
-    /// differs from the structure's width changes nothing (the plain `Ribbon` re-checks it, R1).
+    /// The band width `beta` (`W::BITS`). [`RibbonLanes::solve`] and [`RibbonLanes::check_public`] compare it
+    /// with `W::BITS`; `item`, `lane_hash` and `query_of` use `W::BITS` and ignore it, so a client calls
+    /// `check_public` first (`LanePlacement` does in `locate` and `decode`, R1).
     pub beta: u32,
     /// The seed of the band hash.
     pub band_seed: [u8; 32],
@@ -161,6 +161,15 @@ impl<W: BandWord> LaneStructure for RibbonLanes<W> {
 
     fn new_lane(&self, rho: u32) -> Result<Lane<W>> {
         Lane::new(rho).map_err(Error::from)
+    }
+
+    fn lane_words(&self, rho: u32) -> u64 {
+        // A pivot is one `W`: `beta / 32` words.
+        u64::from(rho) * u64::from((W::BITS / 32).max(1))
+    }
+
+    fn check_public(&self, pp: &RibbonLanesPublic) -> bool {
+        pp.beta == W::BITS
     }
 
     fn try_insert(&self, lane: &mut Lane<W>, item: &Band<W>, _id: u32) -> Insertion {
@@ -344,6 +353,52 @@ mod tests {
             }
         }
         assert!(rejected > 0 && s.is_full(&lane));
+    }
+
+    #[test]
+    fn check_public_accepts_only_this_width() {
+        let s = RibbonLanes::<u128>::new();
+        let mut p = pp(8);
+        assert!(s.check_public(&p));
+        for beta in [0, 32, 64, 256, u32::MAX] {
+            p.beta = beta;
+            assert!(!s.check_public(&p), "beta {beta}");
+        }
+        assert!(
+            RibbonLanes::<u64>::new()
+                .check_public(&RibbonLanes::<u64>::new().derive_public(&Seed::from_u64(8)))
+        );
+    }
+
+    #[test]
+    fn lane_words_counts_a_pivot_as_beta_over_32_words() {
+        assert_eq!(RibbonLanes::<u32>::new().lane_words(10), 10);
+        assert_eq!(RibbonLanes::<u64>::new().lane_words(10), 20);
+        assert_eq!(RibbonLanes::<u128>::new().lane_words(10), 40);
+        assert_eq!(RibbonLanes::<U256>::new().lane_words(10), 80);
+        assert_eq!(
+            RibbonLanes::<u128>::new().lane_words(u32::MAX),
+            4 * u64::from(u32::MAX)
+        );
+    }
+
+    /// The repro of issue 37: 4096 lanes of `u32::MAX` rows would be 64 GiB each; the placer refuses with a typed
+    /// error before it allocates anything.
+    #[test]
+    fn the_placer_checks_memory_before_it_opens_lanes() {
+        use keyword_pir_core::lane::{PlacementPolicy, Placer};
+        use keyword_pir_core::{ErrorKind, Limits};
+        let s = RibbonLanes::<u128>::new();
+        let policy = PlacementPolicy::AnyLane { eta: 4, l0: 4096 };
+        let e = Placer::new(&s, policy, u32::MAX, u32::MAX).err().unwrap();
+        assert_eq!(e.kind(), ErrorKind::TooLarge, "{e:?}");
+        // One lane that is just over the ceiling, then just under it.
+        let lim = Limits {
+            max_buffer_words: 4 * 1000,
+        };
+        let one = PlacementPolicy::FirstFit { cap: Some(1) };
+        assert!(Placer::with_limits(&s, one, 1001, 8, &lim).is_err());
+        assert!(Placer::with_limits(&s, one, 1000, 8, &lim).is_ok());
     }
 
     #[test]

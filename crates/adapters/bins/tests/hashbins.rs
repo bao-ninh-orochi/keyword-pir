@@ -447,3 +447,40 @@ fn limits_are_checked_before_any_working_array_is_allocated() {
     // The placement phase, which allocates `bins`, `fps`, `seen` and `loads`, never started.
     assert!(ctx.phases().is_empty(), "{:?}", ctx.phases());
 }
+
+/// `decode` takes exactly one cell (`probes() == 1`): two cells are `None`, even when the second is all zero or a
+/// copy of the first (F-ADPB-06).
+#[test]
+fn decode_rejects_a_cell_count_other_than_one() {
+    let a = HashBins::new(4.0, 32).unwrap();
+    let kv = store(500, 4);
+    let c = codec(32, 4, 9);
+    let enc = a
+        .encode(&kv, &c, &mut BuildCtx::new(Seed::from_u64(3)))
+        .unwrap();
+    let k = key(17);
+    let mut probes = Vec::new();
+    a.locate(&enc.public, &k, &mut probes);
+    let cell = enc.db.cell(&probes[0]).unwrap();
+    assert_eq!(a.decode(&enc.public, &k, &[cell]), Some(value(17, 4)));
+    let zeros = vec![0u16; cell.len()];
+    assert_eq!(a.decode(&enc.public, &k, &[cell, cell]), None);
+    assert_eq!(a.decode(&enc.public, &k, &[cell, &zeros]), None);
+    assert_eq!(a.decode(&enc.public, &k, &[&zeros, cell]), None);
+    assert_eq!(a.decode(&enc.public, &k, &[]), None);
+}
+
+/// A value length that differs from the codec's is a `ShapeMismatch`, as in Scf, Pla, Bff and Ribbon (F-ADPB-13).
+#[test]
+fn value_length_mismatch_is_a_shape_mismatch() {
+    let a = HashBins::new(4.0, 32).unwrap();
+    let err = a
+        .encode(
+            &store(10, 5),
+            &codec(32, 4, 9),
+            &mut BuildCtx::new(Seed::from_u64(1)),
+        )
+        .err()
+        .unwrap();
+    assert_eq!(err.kind(), ErrorKind::ShapeMismatch, "{err}");
+}

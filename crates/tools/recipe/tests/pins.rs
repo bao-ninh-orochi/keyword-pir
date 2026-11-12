@@ -139,7 +139,10 @@ fn every_recipe_file_round_trips_through_the_writer() {
             let again = Recipe::parse_named(&stem, &after).unwrap();
             assert_eq!(again.pins(v).unwrap(), &new);
             // resolving still gives the same hash: pins are not part of what is built
-            assert_eq!(again.resolve(v).unwrap().hash, r.resolve(v).unwrap().hash);
+            assert_eq!(
+                again.resolve(v).unwrap().hash(),
+                r.resolve(v).unwrap().hash()
+            );
             // and clearing restores the original text
             let cleared = write_pins(&after, &key, &PinTable::new()).unwrap();
             assert_eq!(cleared, text, "{v}");

@@ -43,6 +43,11 @@ pub enum Cmd {
     /// Plan the costs and bounds of a composition from plans alone (no Setup)
     Estimate(EstimateArgs),
     /// Build a recipe on a small store and check present and absent keys
+    ///
+    /// The store is the bench's synthetic one (present keys are the 8-byte little-endian indices, values come
+    /// from the recipe's seed). Exit 3 when a present key does not decode, an absent key does not give bottom,
+    /// the pins of a paper-scale run drift, the delta target is missed, the measured query or answer bytes
+    /// differ from the cost columns, or a recipe documented as refused (`expect_failure`) builds.
     Run(RunArgs),
     /// Show how one key travels through a composition
     Trace(TraceArgs),
@@ -281,7 +286,7 @@ pub struct DocsArgs {
     /// Regenerate the documents
     #[arg(long)]
     pub write: bool,
-    /// The repository root (default: the current directory)
+    /// The repository root, which holds `Cargo.toml` and `recipes/` (default: the current directory)
     #[arg(long, default_value = ".")]
     pub root: std::path::PathBuf,
 }

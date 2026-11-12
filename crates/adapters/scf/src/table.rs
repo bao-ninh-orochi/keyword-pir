@@ -13,14 +13,16 @@ use keyword_pir_core::rand_core::Rng;
 const EMPTY: u64 = 0;
 
 /// The table. Bucket `g = j * segment + local` holds slots `g * bucket .. (g + 1) * bucket`;
-/// slot `s` holds payload cells `s * w .. (s + 1) * w`.
+/// slot `s` holds payload cells `(s % per_part) * w .. (s % per_part + 1) * w` of segment
+/// vector `s / per_part`, where `per_part = segment * bucket`. The payload cells are kept as
+/// one vector per segment so that they become the parts of the database without a copy.
 pub(crate) struct Table {
     arity: usize,
     bucket: usize,
     segment: u32,
     w: usize,
     fps: Vec<u64>,
-    cells: Vec<u16>,
+    cells: Vec<Vec<u16>>,
     /// Kicks performed by successful and failed insertions since the last `reset`.
     pub(crate) kicks: u64,
 }
@@ -42,7 +44,9 @@ impl Table {
             segment,
             w,
             fps: vec![EMPTY; slots],
-            cells: vec![0; slots * w],
+            cells: (0..arity)
+                .map(|_| vec![0; usize::try_from(segment).unwrap_or(0) * bucket * w])
+                .collect(),
             kicks: 0,
         }
     }
@@ -50,12 +54,14 @@ impl Table {
     /// Empty the table, keeping the allocation.
     pub(crate) fn reset(&mut self) {
         self.fps.fill(EMPTY);
-        self.cells.fill(0);
+        for part in &mut self.cells {
+            part.fill(0);
+        }
         self.kicks = 0;
     }
 
-    /// The payload cells, `arity * segment` buckets of `bucket * w` elements in segment order.
-    pub(crate) fn into_cells(self) -> Vec<u16> {
+    /// The payload cells: one vector per segment, `segment` buckets of `bucket * w` elements each.
+    pub(crate) fn into_parts(self) -> Vec<Vec<u16>> {
         self.cells
     }
 
@@ -63,8 +69,19 @@ impl Table {
         position * usize::try_from(self.segment).unwrap_or(0) + usize::try_from(local).unwrap_or(0)
     }
 
-    fn payload_range(&self, slot: usize) -> std::ops::Range<usize> {
-        slot * self.w..(slot + 1) * self.w
+    /// The payload cells of `slot`.
+    fn payload_mut(&mut self, slot: usize) -> &mut [u16] {
+        let per_part = usize::try_from(self.segment).unwrap_or(0) * self.bucket;
+        let local = slot % per_part;
+        &mut self.cells[slot / per_part][local * self.w..(local + 1) * self.w]
+    }
+
+    /// The payload cells of `slot`, read-only.
+    #[cfg(test)]
+    fn payload(&self, slot: usize) -> &[u16] {
+        let per_part = usize::try_from(self.segment).unwrap_or(0) * self.bucket;
+        let local = slot % per_part;
+        &self.cells[slot / per_part][local * self.w..(local + 1) * self.w]
     }
 
     /// Put `(fp, payload)` into the first empty slot of bucket `g`.
@@ -73,8 +90,7 @@ impl Table {
             let slot = g * self.bucket + s;
             if self.fps[slot] == EMPTY {
                 self.fps[slot] = fp;
-                let r = self.payload_range(slot);
-                self.cells[r].copy_from_slice(payload);
+                self.payload_mut(slot).copy_from_slice(payload);
                 return true;
             }
         }
@@ -84,8 +100,7 @@ impl Table {
     /// Exchange the in-flight item with the occupant of `slot`.
     fn swap(&mut self, slot: usize, fp: &mut u64, payload: &mut [u16]) {
         std::mem::swap(&mut self.fps[slot], fp);
-        let r = self.payload_range(slot);
-        self.cells[r].swap_with_slice(payload);
+        self.payload_mut(slot).swap_with_slice(payload);
     }
 
     /// Insert `(fp, payload)` whose segment-local candidates are `cand`. On `false` (the kick
@@ -177,7 +192,7 @@ mod tests {
             let g = t.global(j, it.cand[j]);
             (0..t.bucket).any(|s| {
                 let slot = g * t.bucket + s;
-                t.fps[slot] == it.fp && t.cells[t.payload_range(slot)] == it.payload[..]
+                t.fps[slot] == it.fp && t.payload(slot) == &it.payload[..]
             })
         })
     }
@@ -253,7 +268,7 @@ mod tests {
                 let it = item(&h, i, 4);
                 t.insert(it.fp, &it.payload, &it.cand, 500, &mut rng);
             }
-            t.into_cells()
+            t.into_parts()
         };
         assert_eq!(run(1), run(1));
         assert_ne!(run(1), run(2));
