@@ -18,7 +18,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunMeta {
     /// `KWPIR_RUN_ID`: `YYYYmmddTHHMMSSZ-<hostshort>`, set once per script invocation. Falls back to
-    /// `manual-<unix-seconds>`.
+    /// `YYYYmmddTHHMMSSZ-manual-<pid>`: the same sortable timestamp prefix, because the report takes the latest
+    /// run of a group by comparing run ids as text, so a manual run sorts by its time among the script runs.
     pub run_id: String,
     /// `KWPIR_GIT_COMMIT`: 12 hex digits, `-dirty` suffixed for a dirty tree. Falls back to `unknown`.
     pub git_commit: String,
@@ -88,7 +89,11 @@ impl RunMeta {
     #[must_use]
     pub fn from_lookup(get: impl Fn(&str) -> Option<String>, now_unix_secs: u64) -> Self {
         Self {
-            run_id: resolve_run_id(get("KWPIR_RUN_ID").as_deref(), now_unix_secs),
+            run_id: resolve_run_id(
+                get("KWPIR_RUN_ID").as_deref(),
+                now_unix_secs,
+                std::process::id(),
+            ),
             git_commit: env_or(get("KWPIR_GIT_COMMIT").as_deref(), "unknown"),
             machine: env_or(get("KWPIR_MACHINE").as_deref(), "unknown").replace(',', ";"),
             cpu: env_or(get("KWPIR_CPU").as_deref(), "unknown"),
@@ -119,12 +124,18 @@ fn env_or(env_value: Option<&str>, fallback: &str) -> String {
     }
 }
 
-/// `run_id`: the environment value, else `manual-<now>`.
-fn resolve_run_id(env_value: Option<&str>, now_unix_secs: u64) -> String {
+/// `run_id`: the environment value, else `YYYYmmddTHHMMSSZ-manual-<pid>`, the format of `scripts/lib.sh`
+/// `default_run_id` with `manual-<pid>` in place of the host (the pid keeps two runs of one second apart).
+fn resolve_run_id(env_value: Option<&str>, now_unix_secs: u64, pid: u32) -> String {
     match env_value {
         Some(v) if !v.is_empty() => v.to_string(),
-        _ => format!("manual-{now_unix_secs}"),
+        _ => format!("{}-manual-{pid}", compact_utc(now_unix_secs)),
     }
+}
+
+/// `YYYYmmddTHHMMSSZ` from Unix seconds.
+fn compact_utc(secs: u64) -> String {
+    utc_string(secs).replace(['-', ':'], "")
 }
 
 /// `flags[i]` corresponds to `FEATURE_NAMES[i]`; joined with `+`, or `none`.
@@ -180,11 +191,33 @@ mod tests {
     #[test]
     fn run_id_prefers_the_environment_then_falls_back_to_manual() {
         assert_eq!(
-            resolve_run_id(Some("20261010T000000Z-vm"), 1_800_000_000),
+            resolve_run_id(Some("20261010T000000Z-vm"), 1_800_000_000, 7),
             "20261010T000000Z-vm"
         );
-        assert_eq!(resolve_run_id(None, 1_800_000_000), "manual-1800000000");
-        assert_eq!(resolve_run_id(Some(""), 42), "manual-42");
+        assert_eq!(
+            resolve_run_id(None, 1_791_619_200, 4242),
+            "20261010T080000Z-manual-4242"
+        );
+        assert_eq!(resolve_run_id(Some(""), 0, 1), "19700101T000000Z-manual-1");
+    }
+
+    /// F-BENA-15: the report compares run ids as text; a manual run sorts by its time among the script runs
+    /// (it used to be `manual-<secs>`, which is above every `2026...` id).
+    #[test]
+    fn a_manual_run_id_sorts_between_an_older_and_a_newer_script_id() {
+        let older = "20261011T083155Z-ip-172-31-38-195";
+        let newer = "20261012T000000Z-ip-172-31-38-195";
+        // 2026-10-11 12:00:00 UTC
+        let manual = resolve_run_id(None, 1_791_720_000, 99);
+        assert!(
+            older < manual.as_str() && manual.as_str() < newer,
+            "{manual}"
+        );
+        assert_ne!(
+            manual,
+            resolve_run_id(None, 1_791_720_000, 100),
+            "the pid separates runs"
+        );
     }
 
     #[test]

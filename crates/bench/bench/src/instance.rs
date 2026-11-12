@@ -703,8 +703,8 @@ impl KeywordVisitor for ParamsVisitor {
         });
         row.set_opt("p", p.map(|x| x.0))?;
         row.set_opt("sigma", p.filter(|x| x.1).map(|_| 6.4f64))?;
-        row.set("log2_fp_present", fin_col(bc.log2_delta_r))?;
-        row.set("log2_fp_absent", fin_col(bc.log2_xi_r))?;
+        row.set("log2_fp_present", rows::fin(bc.log2_delta_r)?)?;
+        row.set("log2_fp_absent", rows::fin(bc.log2_xi_r)?)?;
         row.blank("log2_delta_col")?;
         let pin_int = |k: &str| match self.pins.as_ref().and_then(|t| t.get(k)) {
             Some(keyword_pir_recipe::PinValue::Int(i)) => Some(*i),
@@ -743,10 +743,6 @@ impl KeywordVisitor for ParamsVisitor {
         );
         Ok((row, line))
     }
-}
-
-fn fin_col(x: f64) -> f64 {
-    if x.is_finite() { x } else { -1074.0 }
 }
 
 #[cfg(test)]
