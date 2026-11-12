@@ -1,15 +1,22 @@
 //! The adapter-expression grammar of design `07` section 3 (D35, D66).
 //!
 //! ```text
-//! expr   := ident [ '{' params '}' ] [ '(' expr ')' ]
+//! expr   := ident [ '{' [ params ] '}' ] [ '(' expr ')' ]
 //! params := param { ',' param }
 //! param  := ident '=' value
 //! value  := int | float | bool | string | ident | '?' | 'auto'
 //!         | ident '(' [ value { ',' value } ] ')'
+//! int    := [ '-' ] digit { [ '_' ] digit }
 //! ```
 //!
-//! [`parse`] is purely syntactic: it knows no catalogue id, so
-//! `parse(print(e)) == e` holds for every tree. [`AdapterExpr::validate`] checks
+//! `bff{}` is `bff`. Digits may be separated by single underscores (`1_000`, as in TOML); the printed form
+//! never has them.
+//!
+//! [`parse`] is purely syntactic: it knows no catalogue id, so `parse(print(e)) == e` holds for every tree
+//! the parser can produce, and for any tree built by hand whose identifiers match the grammar's `ident`
+//! (and are not `true`, `false` or `auto`) and whose floats are finite. The public constructors do not check
+//! this: a hand-built `Value::Ident("true")` or `Value::Float(f64::NAN)` prints text that does not read back.
+//! [`AdapterExpr::validate`] checks
 //! the tree against the static table of known ids ([`known_ids`]) and
 //! [`AdapterExpr::resolve`] fills defaults and resolves `auto` per PIR flavor.
 //! Equality of trees ignores spans.
@@ -43,15 +50,25 @@ impl ExprError {
     }
 
     /// The message, the source line and a caret line under the span.
+    #[must_use]
     pub fn render(&self, src: &str) -> String {
         let start = self.span.start.min(src.len());
-        let end = self.span.end.clamp(start, src.len());
-        let pad = src.get(..start).map_or(0, |s| s.chars().count());
+        // The caret sits under the line the span starts on, so a newline earlier in the text does not move it.
+        let line_start = src
+            .get(..start)
+            .and_then(|s| s.rfind('\n'))
+            .map_or(0, |i| i + 1);
+        let line_end = src
+            .get(start..)
+            .and_then(|s| s.find('\n'))
+            .map_or(src.len(), |i| start + i);
+        let end = self.span.end.clamp(start, line_end);
+        let pad = src.get(line_start..start).map_or(0, |s| s.chars().count());
         let width = src.get(start..end).map_or(1, |s| s.chars().count()).max(1);
         format!(
             "{}\n  {}\n  {}{}",
             self.message,
-            src,
+            src.get(line_start..line_end).unwrap_or(src),
             " ".repeat(pad),
             "^".repeat(width)
         )
@@ -93,6 +110,7 @@ pub enum Value {
 
 impl Value {
     /// The integer, if this is an `Int`.
+    #[must_use]
     pub fn as_int(&self) -> Option<i64> {
         match self {
             Value::Int(i) => Some(*i),
@@ -101,20 +119,20 @@ impl Value {
     }
 
     /// The number as `f64`, if this is an `Int` or a `Float`.
+    #[must_use]
     pub fn as_f64(&self) -> Option<f64> {
         match self {
-            Value::Int(i) => i32::try_from(*i).ok().map(f64::from).or({
-                // Larger integers lose precision by design; only used for
-                // policy arguments which are validated to small ranges.
-                #[allow(clippy::cast_precision_loss)]
-                Some(*i as f64)
-            }),
+            // Larger integers lose precision by design; only used for policy arguments which are validated to
+            // small ranges.
+            #[allow(clippy::cast_precision_loss)]
+            Value::Int(i) => Some(*i as f64),
             Value::Float(x) => Some(*x),
             _ => None,
         }
     }
 
     /// The identifier, if this is an `Ident`.
+    #[must_use]
     pub fn as_ident(&self) -> Option<&str> {
         match self {
             Value::Ident(s) => Some(s),
@@ -424,6 +442,7 @@ impl Parser<'_> {
 
     fn params(&mut self) -> Result<ParamMap, ExprError> {
         let mut out: ParamMap = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
         self.ws();
         if self.peek() == Some(b'}') {
             self.pos += 1;
@@ -441,7 +460,7 @@ impl Parser<'_> {
                 start,
                 end: self.pos,
             };
-            if out.iter().any(|p| p.name == name) {
+            if !seen.insert(name.clone()) {
                 return Err(ExprError::new(
                     format!("parameter `{name}` given twice"),
                     nspan,
@@ -566,9 +585,19 @@ impl Parser<'_> {
         if self.peek() == Some(b'-') {
             self.pos += 1;
         }
+        // `[0-9]+` with single underscores between digits (TOML's `1_000`).
         let digits = |p: &mut Self| {
             let s = p.pos;
-            while p.peek().is_some_and(|c| c.is_ascii_digit()) {
+            loop {
+                while p.peek().is_some_and(|c| c.is_ascii_digit()) {
+                    p.pos += 1;
+                }
+                let more = p.peek() == Some(b'_')
+                    && p.pos > s
+                    && p.bytes().get(p.pos + 1).is_some_and(u8::is_ascii_digit);
+                if !more {
+                    break;
+                }
                 p.pos += 1;
             }
             p.pos > s
@@ -603,7 +632,8 @@ impl Parser<'_> {
             start,
             end: self.pos,
         };
-        let text = &self.src[start..self.pos];
+        let text = self.src[start..self.pos].replace('_', "");
+        let text = text.as_str();
         if float {
             match text.parse::<f64>() {
                 Ok(x) if x.is_finite() => Ok(Value::Float(x)),
@@ -650,7 +680,7 @@ pub enum SegmentRule {
         /// The largest allowed load, in (0, 1].
         load: f64,
     },
-    /// `from_num_items`: RisePIR's default sizing (e = 2.10).
+    /// `from_num_items`: `RisePIR`'s default sizing (e = 2.10).
     FromNumItems,
 }
 
@@ -782,6 +812,7 @@ pub enum ParamDefault {
 
 impl ParamTy {
     /// The smallest and largest integer this type accepts; `None` for a non-integer type.
+    #[must_use]
     pub fn int_range(&self) -> Option<(i64, i64)> {
         match *self {
             ParamTy::Int(lo, hi) => Some((lo, hi)),
@@ -937,11 +968,13 @@ static IDS: &[IdDef] = &[
 ];
 
 /// Every known id and its parameter set (leaves first, then compilers).
+#[must_use]
 pub fn known_ids() -> &'static [IdDef] {
     IDS
 }
 
 /// Look an id up in the static table.
+#[must_use]
 pub fn lookup(id: &str) -> Option<&'static IdDef> {
     IDS.iter().find(|d| d.id == id)
 }
@@ -949,14 +982,15 @@ pub fn lookup(id: &str) -> Option<&'static IdDef> {
 /// The PIR flavor that decides what `auto` means (D24, `07` section 3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Flavor {
-    /// SimplePIR (square matrix): `rho=fit_square(0.99), l0=0`. Also used for `mock`.
+    /// `SimplePIR` (square matrix): `rho=fit_square(0.99), l0=0`. Also used for `mock`.
     Simple,
-    /// FrodoPIR (tall matrix): `rho=target_load(0.99,0.0025,8), l0=4`.
+    /// `FrodoPIR` (tall matrix): `rho=target_load(0.99,0.0025,8), l0=4`.
     Frodo,
 }
 
 impl Flavor {
     /// The flavor of a PIR catalogue id (`frodo`, `simple`, `mock`).
+    #[must_use]
     pub fn from_pir_id(id: &str) -> Option<Self> {
         match id {
             "frodo" => Some(Flavor::Frodo),
@@ -1127,6 +1161,7 @@ impl AdapterExpr {
     }
 
     /// The catalogue id of this node.
+    #[must_use]
     pub fn id(&self) -> &str {
         match self {
             AdapterExpr::Leaf { id, .. } | AdapterExpr::Apply { id, .. } => id,
@@ -1134,6 +1169,7 @@ impl AdapterExpr {
     }
 
     /// The parameters of this node, in source order.
+    #[must_use]
     pub fn params(&self) -> &[Param] {
         match self {
             AdapterExpr::Leaf { params, .. } | AdapterExpr::Apply { params, .. } => params,
@@ -1141,6 +1177,7 @@ impl AdapterExpr {
     }
 
     /// The value of parameter `name` on this node.
+    #[must_use]
     pub fn param(&self, name: &str) -> Option<&Value> {
         self.params()
             .iter()
@@ -1149,6 +1186,7 @@ impl AdapterExpr {
     }
 
     /// The span of this node.
+    #[must_use]
     pub fn span(&self) -> Span {
         match self {
             AdapterExpr::Leaf { span, .. } | AdapterExpr::Apply { span, .. } => *span,
@@ -1156,6 +1194,7 @@ impl AdapterExpr {
     }
 
     /// The wrapped expression of a compiler node.
+    #[must_use]
     pub fn inner(&self) -> Option<&AdapterExpr> {
         match self {
             AdapterExpr::Apply { inner, .. } => Some(inner),
@@ -1164,6 +1203,7 @@ impl AdapterExpr {
     }
 
     /// The nodes from the outermost compiler to the leaf.
+    #[must_use]
     pub fn nodes(&self) -> Vec<&AdapterExpr> {
         let mut out = vec![self];
         let mut cur = self;
@@ -1180,6 +1220,7 @@ impl AdapterExpr {
     }
 
     /// The `(id, parameter)` pairs written as `?`.
+    #[must_use]
     pub fn holes(&self) -> Vec<(String, String)> {
         let mut out = Vec::new();
         for n in self.nodes() {
@@ -1270,12 +1311,10 @@ impl AdapterExpr {
         for pd in def.params {
             let given = self.params().iter().find(|q| q.name == pd.name);
             // a sentinel that means "as if omitted" (the registry's spelling of the default)
-            let given = given.filter(|q| {
-                !matches!(
-                    (pd.default, &q.value),
-                    (ParamDefault::SlackFromShape, Value::Int(-1))
-                        | (ParamDefault::OptionalOff(0), Value::Int(0))
-                )
+            let given = given.filter(|q| match (pd.default, &q.value) {
+                (ParamDefault::SlackFromShape, Value::Int(-1)) => false,
+                (ParamDefault::OptionalOff(off), Value::Int(i)) => *i != off,
+                _ => true,
             });
             let (value, span) = match given {
                 Some(q) => (Some(q.value.clone()), q.span),
@@ -1356,6 +1395,83 @@ mod tests {
             assert_eq!(e.to_string(), s, "canonical print of {s}");
             assert_eq!(ok(&e.to_string()), e);
         }
+    }
+
+    #[test]
+    fn an_empty_parameter_list_is_the_bare_id() {
+        let e = ok("bff{}");
+        assert_eq!(e, ok("bff"));
+        assert_eq!(e.to_string(), "bff");
+        assert_eq!(ok("interleave{}(bff{})").to_string(), "interleave(bff)");
+    }
+
+    #[test]
+    fn digits_may_be_separated_by_single_underscores() {
+        assert_eq!(
+            ok("hashbins{mean_load=1_000}"),
+            ok("hashbins{mean_load=1000}")
+        );
+        assert_eq!(
+            ok("anylane{rho=explicit(15_282)}").to_string(),
+            "anylane{rho=explicit(15282)}"
+        );
+        assert_eq!(ok("x{a=1_0.2_5}").to_string(), "x{a=10.25}");
+        for bad in ["x{a=1__0}", "x{a=1_}", "x{a=-_1}", "x{a=1._5}", "x{a=1_.5}"] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_caret_sits_on_the_line_of_the_span() {
+        let src = "interleave(\n  bff{arity=3,arity=4}\n)";
+        let e = parse(src).unwrap_err();
+        let text = e.render(src);
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines[1], "    bff{arity=3,arity=4}");
+        let caret = lines[2].find('^').unwrap();
+        assert_eq!(&lines[1][caret..caret + 5], "arity");
+        assert!(lines.len() == 3, "{text}");
+        // one line: unchanged
+        let one = "bff{arity=3,arity=4}";
+        let text = parse(one).unwrap_err().render(one);
+        assert!(
+            text.ends_with("  bff{arity=3,arity=4}\n              ^^^^^"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn many_distinct_parameters_still_parse_and_a_repeat_is_found() {
+        let many = (0..500)
+            .map(|i| format!("p{i}=1"))
+            .collect::<Vec<_>>()
+            .join(",")
+            + ",";
+        let src = format!("bff{{{many}p0=2}}");
+        let e = parse(&src).unwrap_err();
+        assert!(e.message.contains("`p0` given twice"), "{e}");
+        assert!(parse(&format!("bff{{{}}}", many.trim_end_matches(','))).is_ok());
+    }
+
+    #[test]
+    fn the_off_value_is_the_declared_one() {
+        // `cap = 0` is the declared off value of `firstfit`, any other value stays.
+        let off = ok("firstfit{cap=0}(ribbon)")
+            .resolve(Flavor::Simple)
+            .unwrap();
+        assert_eq!(off.to_string(), "firstfit(ribbon{beta=128,f=64})");
+        let on = ok("firstfit{cap=3}(ribbon)")
+            .resolve(Flavor::Simple)
+            .unwrap();
+        assert!(on.to_string().starts_with("firstfit{cap=3}"), "{on}");
+    }
+
+    #[test]
+    fn as_f64_reads_ints_and_floats() {
+        assert_eq!(Value::Int(-3).as_f64(), Some(-3.0));
+        assert_eq!(Value::Int(1 << 40).as_f64(), Some(1_099_511_627_776.0));
+        assert_eq!(Value::Float(0.5).as_f64(), Some(0.5));
+        assert_eq!(Value::Hole.as_f64(), None);
     }
 
     #[test]

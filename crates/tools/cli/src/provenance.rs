@@ -4,6 +4,7 @@ use keyword_pir_recipe::result::Provenance;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The provenance of a run now, read from the environment.
+#[must_use]
 pub fn from_env(catalogue_hash: String) -> Provenance {
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)

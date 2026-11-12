@@ -179,6 +179,112 @@ pub fn assert_single_threaded() -> Result<ThreadCheck, BenchError> {
 }
 
 // ---------------------------------------------------------------------
+// CPU time against wall time: threads spawned inside a timed region
+// ---------------------------------------------------------------------
+
+/// Linux `USER_HZ`: the unit of `utime` and `stime` in `/proc/self/stat`. It is 100 on every mainstream
+/// architecture (the kernel ABI value, independent of `CONFIG_HZ`), and reading it otherwise needs `sysconf`
+/// (libc, which this crate does not use).
+#[cfg(target_os = "linux")]
+const CLOCK_TICKS_PER_SEC: f64 = 100.0;
+
+/// A single-threaded region uses at most its wall time in CPU time. The total CPU time of a region may exceed
+/// its wall time by this factor ...
+pub const CPU_WALL_SLACK: f64 = 1.05;
+/// ... plus this many seconds (the `/proc` tick is 10 ms, and the reads sit just outside the timed region).
+pub const CPU_WALL_ABS_SECS: f64 = 0.1;
+
+/// `utime + stime` of the process in clock ticks, from `/proc/self/stat`-formatted text. The command name
+/// (field 2) may hold spaces and parentheses, so the fields are counted after the last `)`: `state` is field
+/// 3, `utime` field 14 and `stime` field 15. Pure, so it is tested on any host.
+#[cfg(any(target_os = "linux", test))]
+fn parse_cpu_ticks(stat: &str) -> Option<u64> {
+    let rest = &stat[stat.rfind(')')? + 1..];
+    let mut f = rest.split_whitespace();
+    let utime: u64 = f.nth(11)?.parse().ok()?;
+    let stime: u64 = f.next()?.parse().ok()?;
+    Some(utime.saturating_add(stime))
+}
+
+/// CPU seconds (user plus system, every thread, threads that have exited included) this process has used so
+/// far, or `None` where it cannot be read (not Linux, or `/proc` unreadable).
+#[must_use]
+pub fn process_cpu_secs() -> Option<f64> {
+    #[cfg(target_os = "linux")]
+    {
+        let text = std::fs::read_to_string("/proc/self/stat").ok()?;
+        // ticks are far below 2^53
+        #[allow(clippy::cast_precision_loss)]
+        parse_cpu_ticks(&text).map(|t| t as f64 / CLOCK_TICKS_PER_SEC)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}
+
+/// True if `cpu_secs` of CPU time over `wall_secs` of wall time cannot come from one thread: the work of
+/// another thread, spawned and joined inside the region, which the snapshot of [`assert_single_threaded`]
+/// before the region cannot see (F-BENA-12).
+#[must_use]
+pub fn cpu_exceeds_wall(cpu_secs: f64, wall_secs: f64) -> bool {
+    cpu_secs > wall_secs * CPU_WALL_SLACK + CPU_WALL_ABS_SECS
+}
+
+/// Accumulates the CPU time and the wall time of timed regions. [`CpuWatch::before`] and [`CpuWatch::after`]
+/// are called outside the region (before its timer starts and after it stops), so nothing is added to the timed
+/// code. Disabled, or where the CPU time cannot be read, it records nothing and never reports a violation.
+#[derive(Debug, Default)]
+pub struct CpuWatch {
+    enabled: bool,
+    cpu: f64,
+    wall: f64,
+    regions: u32,
+}
+
+impl CpuWatch {
+    /// A watch that reads the CPU time when `enabled`.
+    #[must_use]
+    pub fn new(enabled: bool) -> Self {
+        Self {
+            enabled,
+            ..Self::default()
+        }
+    }
+
+    /// The CPU time before a region, to pass to [`after`](Self::after).
+    #[must_use]
+    pub fn before(&self) -> Option<f64> {
+        if self.enabled {
+            process_cpu_secs()
+        } else {
+            None
+        }
+    }
+
+    /// Record a region of `wall` that started when [`before`](Self::before) returned `start`.
+    pub fn after(&mut self, start: Option<f64>, wall: std::time::Duration) {
+        if let (Some(c0), Some(c1)) = (start, self.before()) {
+            self.cpu += c1 - c0;
+            self.wall += wall.as_secs_f64();
+            self.regions += 1;
+        }
+    }
+
+    /// True if the regions recorded used more CPU time than one thread can (see [`cpu_exceeds_wall`]).
+    #[must_use]
+    pub fn violated(&self) -> bool {
+        self.regions > 0 && cpu_exceeds_wall(self.cpu, self.wall)
+    }
+
+    /// `(cpu_secs, wall_secs)` recorded, for messages.
+    #[must_use]
+    pub fn totals(&self) -> (f64, f64) {
+        (self.cpu, self.wall)
+    }
+}
+
+// ---------------------------------------------------------------------
 // Physical memory and the pre-flight estimate
 // ---------------------------------------------------------------------
 
@@ -327,6 +433,59 @@ pub fn preflight_memory(estimate_bytes: u64, max_mem_gb: f64) -> Result<(), Benc
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // -- CPU time against wall time --
+
+    #[test]
+    fn utime_and_stime_are_read_after_the_command_name() {
+        // field 2 holds spaces and a parenthesis; utime = 250, stime = 70 (fields 14 and 15)
+        let stat = "1234 (cargo (bench) x) R 1 1234 1234 0 -1 4194304 100 0 0 0 250 70 0 0 20 0 1 0 5 1000 100 18446744073709551615";
+        assert_eq!(parse_cpu_ticks(stat), Some(320));
+        assert_eq!(parse_cpu_ticks("1 (x) S 1"), None);
+        assert_eq!(parse_cpu_ticks("garbage"), None);
+    }
+
+    #[test]
+    fn a_region_that_used_more_cpu_than_wall_time_is_flagged() {
+        assert!(!cpu_exceeds_wall(8.0, 8.0), "one busy thread: cpu = wall");
+        assert!(!cpu_exceeds_wall(8.3, 8.0), "tick noise and a few percent");
+        assert!(cpu_exceeds_wall(16.0, 8.0), "two busy threads");
+        assert!(
+            cpu_exceeds_wall(0.5, 0.2),
+            "short regions: only the absolute slack"
+        );
+        assert!(!cpu_exceeds_wall(0.2, 0.2));
+        let mut w = CpuWatch::new(false);
+        w.after(Some(0.0), std::time::Duration::from_secs(1));
+        assert!(!w.violated(), "a disabled watch records nothing");
+    }
+
+    /// A body that spawns a scoped thread doing work is rejected (Linux, where the CPU time is readable).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_scoped_thread_inside_the_region_is_detected() {
+        fn burn(ms: u64) {
+            let t = std::time::Instant::now();
+            let mut x = 1u64;
+            while t.elapsed() < std::time::Duration::from_millis(ms) {
+                x = std::hint::black_box(x.wrapping_mul(6364136223846793005).wrapping_add(1));
+            }
+        }
+        if std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get) < 2 {
+            return; // one core: threads cannot use more CPU time than wall time
+        }
+        let mut w = CpuWatch::new(true);
+        let c0 = w.before();
+        let t0 = std::time::Instant::now();
+        std::thread::scope(|s| {
+            for _ in 0..3 {
+                s.spawn(|| burn(400));
+            }
+            burn(400);
+        });
+        w.after(c0, t0.elapsed());
+        assert!(w.violated(), "{:?}", w.totals());
+    }
 
     // -- settle_thread_count --
 

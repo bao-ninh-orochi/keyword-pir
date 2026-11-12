@@ -36,6 +36,9 @@ pub struct Target {
 }
 
 /// The recipe with this base id.
+///
+/// # Errors
+/// [`Failure`] (usage) naming the recipe when no embedded recipe has this base id.
 pub fn find_recipe<'a>(ctx: &'a Ctx, base: &str) -> Result<&'a Recipe, Failure> {
     ctx.recipes
         .iter()
@@ -128,6 +131,9 @@ pub fn apply_sets(r: &mut ResolvedRecipe, sets: &[String]) -> Result<(), Failure
 }
 
 /// The PIR parameters of a recipe's `[pir]` table.
+///
+/// # Errors
+/// [`Failure`] when the recipe has no PIR or a parameter is out of range (`profile = "fast"` is refused).
 pub fn pir_params_of(r: &ResolvedRecipe) -> Result<ParamMap, Failure> {
     Ok(keyword_pir_catalogue::pir_params(r)?)
 }
@@ -143,6 +149,7 @@ pub fn parse_expr(text: &str, flavor: Flavor) -> Result<RecipeExpr, Failure> {
 }
 
 /// The flavor of a PIR id; the plan-only models count as `simple`.
+#[must_use]
 pub fn flavor(pir: &str) -> Flavor {
     flavor_of(pir).unwrap_or(Flavor::Simple)
 }
@@ -249,7 +256,8 @@ pub fn resolve_target(ctx: &Ctx, words: &[String], sets: &[String]) -> Result<Ta
     }
 }
 
-/// True if the recipe's PIR is the insecure MockPir.
+/// True if the recipe's PIR is the insecure `MockPir`.
+#[must_use]
 pub fn is_insecure(r: &ResolvedRecipe) -> bool {
     r.pir.as_ref().is_some_and(|p| p.kind == PirKind::Mock)
 }

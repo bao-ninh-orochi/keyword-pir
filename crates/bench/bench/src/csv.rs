@@ -309,6 +309,64 @@ fn check_field(col: &Column, text: &str) -> Result<(), BenchError> {
     }
 }
 
+/// The run-level provenance values that a row carries as plain strings must not hold a comma or a newline (no
+/// field is quoted). Checked before a run starts, so a bad `KWPIR_*` value (for example `KWPIR_RUSTFLAGS` with
+/// `-Ctarget-feature=+avx2,+fma`) fails in milliseconds and not after the measurement (F-BENA-09). `machine` maps
+/// `,` to `;` when it is read; `table` is the tag the row will carry.
+///
+/// # Errors
+/// [`BenchError::CsvField`] naming the variable.
+pub fn check_meta(meta: &RunMeta, table: &str) -> Result<(), BenchError> {
+    let fields = [
+        ("KWPIR_RUN_ID", &meta.run_id),
+        ("KWPIR_GIT_COMMIT", &meta.git_commit),
+        ("KWPIR_MACHINE", &meta.machine),
+        ("KWPIR_RUSTC", &meta.rustc),
+        ("KWPIR_RUSTFLAGS", &meta.rustflags),
+        ("target_features", &meta.target_features),
+        ("KWPIR_TABLE", &table.to_string()),
+    ];
+    for (name, v) in fields {
+        if v.contains([',', '\n', '\r']) {
+            return Err(BenchError::CsvField {
+                what: format!("{name}: {v:?} contains a comma or a newline"),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Check that `<results_dir>/<kind>.csv`, if it exists, has the header of this build, without creating
+/// anything: a run whose rows would be refused at the end fails before it measures (F-BENA-09).
+///
+/// # Errors
+/// [`BenchError::CsvHeaderMismatch`] or [`BenchError::Io`].
+pub fn preflight(results_dir: &Path, kind: Kind) -> Result<(), BenchError> {
+    let path = results_dir.join(format!("{}.csv", kind.name()));
+    header_is_fresh(&path, kind).map(|_| ())
+}
+
+/// True if the file at `path` is new or empty (it needs a header); an error if its header is not `kind`'s.
+fn header_is_fresh(path: &Path, kind: Kind) -> Result<bool, BenchError> {
+    let header = kind.header();
+    match std::fs::read_to_string(path) {
+        Ok(text) if text.is_empty() => Ok(true),
+        Ok(text) => {
+            let found = text.lines().next().unwrap_or("");
+            if found != header {
+                return Err(BenchError::CsvHeaderMismatch {
+                    path: path.display().to_string(),
+                    expected: header,
+                    found: found.to_string(),
+                });
+            }
+            Ok(false)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(true),
+        Err(e) => Err(BenchError::io(format!("read {}", path.display()), &e)),
+    }
+}
+
 /// An open CSV file whose header is written or verified.
 #[derive(Debug)]
 struct Csv {
@@ -329,22 +387,7 @@ impl Csv {
         })?;
         let path = results_dir.join(format!("{}.csv", kind.name()));
         let header = kind.header();
-        let fresh = match std::fs::read_to_string(&path) {
-            Ok(text) if text.is_empty() => true,
-            Ok(text) => {
-                let found = text.lines().next().unwrap_or("");
-                if found != header {
-                    return Err(BenchError::CsvHeaderMismatch {
-                        path: path.display().to_string(),
-                        expected: header,
-                        found: found.to_string(),
-                    });
-                }
-                false
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => true,
-            Err(e) => return Err(BenchError::io(format!("read {}", path.display()), &e)),
-        };
+        let fresh = header_is_fresh(&path, kind)?;
         let mut file = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
@@ -610,6 +653,42 @@ mod tests {
         let mut ok = PlainSink::open(dir.path(), Kind::Appb).unwrap();
         let wrong = full_row(Kind::Bench(Bench::Params), &[]);
         assert!(matches!(ok.append(&wrong), Err(BenchError::Schema { .. })));
+    }
+
+    #[test]
+    fn provenance_with_a_comma_or_newline_is_refused_up_front() {
+        let mut meta = RunMeta::from_lookup(|_| None, 0);
+        assert!(check_meta(&meta, "t2").is_ok());
+        meta.rustflags = "-Ctarget-feature=+avx2,+fma".into();
+        let e = check_meta(&meta, "t2").unwrap_err().to_string();
+        assert!(e.contains("KWPIR_RUSTFLAGS"), "{e}");
+        meta.rustflags = "none".into();
+        meta.run_id = "a\nb".into();
+        assert!(check_meta(&meta, "t2").is_err());
+        meta.run_id = "ok".into();
+        assert!(check_meta(&meta, "dev,x").is_err());
+    }
+
+    #[test]
+    fn preflight_checks_an_existing_header_and_creates_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let answer = Kind::Bench(Bench::Answer);
+        preflight(dir.path(), answer).unwrap();
+        assert!(
+            !dir.path().join("answer.csv").exists(),
+            "nothing is created"
+        );
+        std::fs::write(dir.path().join("answer.csv"), "a,b,c\n1,2,3\n").unwrap();
+        assert!(matches!(
+            preflight(dir.path(), answer),
+            Err(BenchError::CsvHeaderMismatch { .. })
+        ));
+        std::fs::write(
+            dir.path().join("answer.csv"),
+            format!("{}\n", answer.header()),
+        )
+        .unwrap();
+        preflight(dir.path(), answer).unwrap();
     }
 
     #[test]

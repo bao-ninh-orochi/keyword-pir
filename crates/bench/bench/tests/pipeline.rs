@@ -49,7 +49,8 @@ fn answer_writes_one_well_formed_row_the_pin_cache_and_the_sidecar() {
     assert_eq!(col(&h, r, "contract"), "0");
     assert_eq!(
         col(&h, r, "non_contract"),
-        "samples;warmup-secs;measurement-secs"
+        "samples;warmup-secs;measurement-secs;dev",
+        "a dev-scale recipe is never a contract row (F-BENA-10)"
     );
     assert_eq!(col(&h, r, "pool"), "64");
     assert_eq!(col(&h, r, "selfcheck_present"), "16");
@@ -93,6 +94,212 @@ fn answer_writes_one_well_formed_row_the_pin_cache_and_the_sidecar() {
     );
 }
 
+/// F-BENA-02: a seeded run neither fails on nor poisons the pins of the default seed, in either order.
+#[test]
+fn a_seed_override_has_its_own_pins_and_never_poisons_the_default_ones() {
+    let dir = tempfile::tempdir().unwrap();
+    let seeded = |dir: &std::path::Path| {
+        run::answer_with(
+            &common(dir, 1_500),
+            "dev-s",
+            tiny_knobs(),
+            Some(7),
+            (16, 16),
+            vec!["seed"],
+            false,
+            false,
+        )
+    };
+    seeded(dir.path()).unwrap();
+    // Before the fix the default-seed run failed with PinDrift (expansion 1.012 against 1.008).
+    answer_tiny(dir.path(), "dev-s", 1_500).unwrap();
+    seeded(dir.path()).unwrap();
+    answer_tiny(dir.path(), "dev-s", 1_500).unwrap();
+    let cache = std::fs::read_to_string(dir.path().join("pins.dev.toml")).unwrap();
+    let entries = cache
+        .lines()
+        .filter(|l| l.starts_with("[\"dev-s@32#"))
+        .count();
+    assert_eq!(entries, 2, "one entry per seed:\n{cache}");
+    assert!(cache.contains("#seed=u64:7"), "{cache}");
+    let (h, rows) = read_csv(&dir.path().join("answer.csv"));
+    assert_eq!(rows.len(), 4);
+    assert!(
+        col(&h, &rows[0], "non_contract")
+            .split(';')
+            .any(|x| x == "seed")
+    );
+    assert_eq!(col(&h, &rows[0], "seed"), "u64:7");
+    assert!(!col(&h, &rows[1], "non_contract").contains("seed"));
+    assert_eq!(col(&h, &rows[3], "basis"), "pinned");
+}
+
+/// The archived paper run (`results/aws-20261011`) must stay classified as it is: every row is a contract row of
+/// the recipe as written, so a run with the same flags has no `dev`, `fast`, `seed` or `unpinned` reason.
+#[test]
+fn the_archived_paper_rows_are_still_classified_as_contract_rows() {
+    use keyword_pir_bench::catalog::{Catalog, Scale};
+    use keyword_pir_bench::instance::{ScaleFacts, run_reasons};
+    use keyword_pir_bench::pins::PinStore;
+    let root =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../results/aws-20261011");
+    let files = [
+        "kwpir-a/aws-answer/answer.csv",
+        "kwpir-a/aws-setup-256/setup.csv",
+        "kwpir-b/aws-setup-1024/setup.csv",
+    ];
+    let catalog = Catalog::load(None).unwrap();
+    let mut seen = 0;
+    for f in files {
+        let (h, rows) = read_csv(&root.join(f));
+        for r in &rows {
+            let v = catalog.find(col(&h, r, "variant")).unwrap();
+            let resolved = Scale::default().apply(&v.resolved).unwrap();
+            let facts = ScaleFacts {
+                dev: false,
+                pins_in_recipe: PinStore::in_recipe(&v, &resolved),
+                pinned: true,
+            };
+            assert!(facts.pins_in_recipe, "{f}: {}", v.id);
+            assert!(
+                run_reasons(&[], false, &facts, &resolved).is_empty(),
+                "{f}: {}",
+                v.id
+            );
+            assert_eq!(
+                (
+                    col(&h, r, "dev"),
+                    col(&h, r, "contract"),
+                    col(&h, r, "non_contract")
+                ),
+                ("0", "1", ""),
+                "{f}: {}",
+                v.id
+            );
+            assert_eq!(col(&h, r, "m"), resolved.store.m.to_string());
+            assert_eq!(col(&h, r, "seed"), resolved.seed_source);
+            assert_eq!(col(&h, r, "profile"), resolved.profile.as_str());
+            seen += 1;
+        }
+    }
+    assert_eq!(seen, 26 + 39 + 39);
+}
+
+/// F-BENA-05: a knob Criterion would panic on is a typed error before any setup; nothing is written.
+#[test]
+fn bad_criterion_knobs_are_refused_before_any_setup() {
+    let dir = tempfile::tempdir().unwrap();
+    for (flag, knobs) in [
+        (
+            "--samples",
+            ContractKnobs {
+                sample_size: 5,
+                ..tiny_knobs()
+            },
+        ),
+        (
+            "--warmup-secs",
+            ContractKnobs {
+                warmup_secs: 0.0,
+                ..tiny_knobs()
+            },
+        ),
+        (
+            "--measurement-secs",
+            ContractKnobs {
+                measurement_secs: -1.0,
+                ..tiny_knobs()
+            },
+        ),
+        (
+            "--warmup-secs",
+            ContractKnobs {
+                warmup_secs: f64::NAN,
+                ..tiny_knobs()
+            },
+        ),
+    ] {
+        let err = run::answer_with(
+            &common(dir.path(), 1_500),
+            "dev-s",
+            knobs,
+            None,
+            (16, 16),
+            Vec::new(),
+            false,
+            false,
+        )
+        .unwrap_err();
+        assert!(
+            matches!(&err, BenchError::InvalidArgs { what } if what.contains(flag)),
+            "{err}"
+        );
+    }
+    assert_eq!(
+        std::fs::read_dir(dir.path()).unwrap().count(),
+        0,
+        "nothing was set up or written"
+    );
+}
+
+/// F-BENA-09: a header of another schema, and a provenance value the CSV cannot hold, fail before the setup and
+/// write no pin.
+#[test]
+fn a_run_whose_row_would_be_refused_fails_before_it_measures() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("answer.csv"), "old,header\n1,2\n").unwrap();
+    let err = answer_tiny(dir.path(), "dev-s", 1_500).unwrap_err();
+    assert!(matches!(err, BenchError::CsvHeaderMismatch { .. }), "{err}");
+    assert!(
+        !dir.path().join("pins.dev.toml").exists(),
+        "no pin before a failed append"
+    );
+    assert!(!dir.path().join("run.json").exists());
+
+    let bin = |args: &[&str], env: &[(&str, &str)]| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_keyword-pir-bench"))
+            .args(args)
+            .envs(env.iter().copied())
+            .output()
+            .unwrap()
+    };
+    let d = dir.path().join("setup");
+    let base = [
+        "setup",
+        "--recipe",
+        "dev-s",
+        "--dev",
+        "--m",
+        "1200",
+        "--allow-debug",
+        "--results-dir",
+        d.to_str().unwrap(),
+    ];
+    let o = bin(&base, &[("KWPIR_RUSTFLAGS", "-Ctarget-feature=+avx2,+fma")]);
+    assert_eq!(o.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&o.stderr);
+    assert!(stderr.contains("KWPIR_RUSTFLAGS"), "{stderr}");
+    assert!(
+        !d.exists(),
+        "nothing was created: the run failed before it set up"
+    );
+    // --trials 0 is a usage error.
+    let mut zero = base.to_vec();
+    zero.extend(["--trials", "0"]);
+    assert_eq!(bin(&zero, &[]).status.code(), Some(2));
+    assert_eq!(
+        run::setup(&SetupArgs {
+            common: common(&d, 1_200),
+            recipe: "dev-s".into(),
+            trials: 0,
+            selfcheck: "last".into(),
+        })
+        .unwrap_err()
+        .exit_code(),
+        1
+    );
+}
+
 #[test]
 fn sigma_hom_records_the_aggregation_alone() {
     let dir = tempfile::tempdir().unwrap();
@@ -128,15 +335,34 @@ fn ibff_hom_s_fails_as_expected_with_the_alignment_text() {
     );
 }
 
+/// A copy of the embedded recipes in `dir` whose `lanepir-s` has no pins at all (an empty `[expect]`), so that
+/// "an unpinned paper-scale recipe" does not depend on which recipes happen to be pinned today (F-BENA-08).
+fn recipes_with_lanepir_s_unpinned(dir: &std::path::Path) -> std::path::PathBuf {
+    use keyword_pir_recipe::PinTable;
+    use keyword_pir_recipe::pins::write_pins;
+    let recipes = dir.join("recipes");
+    std::fs::create_dir_all(&recipes).unwrap();
+    let mut text = keyword_pir_zoo::embedded_text("lanepir-s")
+        .unwrap()
+        .to_string();
+    for key in ["256", "1024"] {
+        text = write_pins(&text, key, &PinTable::new()).unwrap();
+    }
+    std::fs::write(recipes.join("lanepir-s.toml"), text).unwrap();
+    recipes
+}
+
 #[test]
 fn a_paper_scale_recipe_without_pins_is_refused_before_any_work() {
     let dir = tempfile::tempdir().unwrap();
     let mut c = common(dir.path(), 1_000_000);
     c.dev = false;
-    // chalamet-f is not in the AWS run set (D115), so its paper-scale pins stay empty.
+    c.m = None;
+    c.recipes_dir = recipes_with_lanepir_s_unpinned(dir.path());
+    // Refused before any work: at 10^6 keys this would otherwise set up a paper-scale instance.
     let err = run::answer_with(
         &c,
-        "chalamet-f@256",
+        "lanepir-s@256",
         tiny_knobs(),
         None,
         (16, 16),
@@ -146,6 +372,15 @@ fn a_paper_scale_recipe_without_pins_is_refused_before_any_work() {
     )
     .unwrap_err();
     assert!(matches!(err, BenchError::Unpinned { .. }), "{err}");
+    let err = run::setup(&SetupArgs {
+        common: c,
+        recipe: "lanepir-s@256".into(),
+        trials: 1,
+        selfcheck: "none".into(),
+    })
+    .unwrap_err();
+    assert!(matches!(err, BenchError::Unpinned { .. }), "{err}");
+    assert!(!dir.path().join("results").exists());
 }
 
 #[test]
@@ -173,7 +408,7 @@ fn setup_writes_one_row_per_trial_with_equal_digests() {
         trials: 3,
         selfcheck: "last".into(),
     };
-    run::setup(&args).unwrap();
+    run::setup_with(&args, false).unwrap();
     let (h, rows) = read_csv(&dir.path().join("setup.csv"));
     assert_eq!(h.join(","), result::header(Bench::Setup));
     assert_eq!(rows.len(), 3);
@@ -189,6 +424,8 @@ fn setup_writes_one_row_per_trial_with_equal_digests() {
         );
         assert!(col(&h, r, "hint_s").parse::<f64>().unwrap() > 0.0);
     }
+    // db_digest is one untimed encode, the same on every row; hint_digest is per trial (tests/setup_det.rs
+    // injects a trial whose hint digest differs and shows that no row is written).
     assert_eq!(
         col(&h, &rows[0], "db_digest"),
         col(&h, &rows[2], "db_digest")
@@ -246,4 +483,64 @@ fn mock_rows_are_flagged_insecure_and_never_contract() {
             .split(';')
             .any(|x| x == "insecure")
     );
+}
+
+/// A genuine contract run: default knobs, so 8 s of Criterion. Ignored by default (`cargo test -- --ignored`).
+/// `PaperSink` takes a row that a real `Measured` vouches for, and refuses it once a knob differs.
+#[test]
+#[ignore = "runs the 8 s Criterion contract"]
+fn a_genuine_contract_measurement_goes_through_the_paper_sink() {
+    use keyword_pir_bench::csv::{PaperSink, RowBuilder};
+    use keyword_pir_bench::measure::criterion_contract;
+    use keyword_pir_recipe::result::ColType;
+    let dir = tempfile::tempdir().unwrap();
+    let m = criterion_contract("pipeline/contract", &ContractKnobs::default(), &[], || {
+        std::hint::black_box(1u64 + std::hint::black_box(1));
+    })
+    .unwrap();
+    assert!(m.contract && m.non_contract.is_empty());
+    let kind = Kind::Bench(Bench::Answer);
+    let mut row = RowBuilder::new(kind);
+    for c in kind.columns() {
+        let v = match c.name {
+            "contract" => "1",
+            "non_contract" => "",
+            "path" => "typed",
+            "insecure" => "0",
+            _ => match c.ty {
+                ColType::Str => "x",
+                ColType::Int => "1",
+                ColType::Float => "1.5",
+                ColType::Flag => "0",
+            },
+        };
+        row.set(c.name, v).unwrap();
+    }
+    PaperSink::open(dir.path())
+        .unwrap()
+        .append(&row, &m)
+        .unwrap();
+    assert_eq!(read_csv(&dir.path().join("answer.csv")).1.len(), 1);
+}
+
+/// F-BENA-10: the default knobs on a dev-scale recipe measure for real, and the row is still not a contract row.
+#[test]
+#[ignore = "runs the 8 s Criterion contract"]
+fn default_knobs_on_a_dev_recipe_are_not_a_contract_row() {
+    let dir = tempfile::tempdir().unwrap();
+    run::answer_with(
+        &common(dir.path(), 1_500),
+        "dev-s",
+        ContractKnobs::default(),
+        None,
+        (16, 16),
+        Vec::new(),
+        false,
+        false,
+    )
+    .unwrap();
+    let (h, rows) = read_csv(&dir.path().join("answer.csv"));
+    assert_eq!(col(&h, &rows[0], "contract"), "0");
+    assert_eq!(col(&h, &rows[0], "non_contract"), "dev");
+    assert_eq!(col(&h, &rows[0], "sample_size"), "100");
 }

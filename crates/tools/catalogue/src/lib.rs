@@ -49,6 +49,7 @@ use keyword_pir_registry::Registry;
 /// # Panics
 /// Never for the shipped entries: registration fails only on a duplicate id, which `catalogue_ids_are_unique`
 /// rules out.
+#[must_use]
 pub fn builtin() -> Registry {
     let mut r = Registry::new();
     let steps: [fn(&mut Registry) -> Result<()>; 5] = [
@@ -67,6 +68,7 @@ pub fn builtin() -> Registry {
 }
 
 /// The construction a recipe names, in the registry's terms.
+#[must_use]
 pub fn construction_kind(c: Construction) -> ConstructionKind {
     match c {
         Construction::Generic => ConstructionKind::Generic,

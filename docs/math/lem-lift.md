@@ -8,10 +8,11 @@ status: exact
 
 ## Statement
 
-Let `M` be an `m' x rho` matrix over `{0, 1}` whose rows are independent over `F_2`, and `Y in Z_{2^kappa}^{m' x w}`.
-Then `M D = Y` has a solution `D in Z_{2^kappa}^{rho x w}`, found by `kappa` passes of one `F_2` elimination
-(pass `nu` solves bit `nu` of the residual `Y - M D_{<nu}`), and every choice of the `rho - m'` free rows extends to
-exactly one solution. If the rows are dependent over `F_2`, `M D = Y` is unsolvable for some `Y`.
+Let `B` be an `m' x rho` matrix over `{0, 1}` whose rows are independent over `F_2`, and `Y in Z_{2^kappa}^{m' x w}`
+(the paper's notation: `B` for the band matrix, `M` for the solution). Then `B M = Y` has a solution
+`M in Z_{2^kappa}^{rho x w}`, found by `kappa` passes of one `F_2` elimination (pass `nu` solves bit `nu` of the
+residual `Y - B M_{<nu}`), and every choice of the `rho - m'` free rows extends to exactly one solution. If the rows
+are dependent over `F_2`, `B M = Y` is unsolvable for some `Y`.
 
 ## Hypotheses as traits
 
@@ -20,9 +21,9 @@ of `try_insert`; `RibbonLanes<W>` implements it with `solve_lane`.
 
 ## Proof sketch
 
-1. Hensel induction: if `M D_{<nu} = Y mod 2^nu`, the residual `(Y - M D_{<nu}) / 2^nu` is an integer matrix, and
-   its bit `nu` is the right-hand side of an `F_2` system with the same `M`.
-2. An echelon form of `M` over `F_2` solves that system for every right-hand side when the rows are independent,
+1. Hensel induction: if `B M_{<nu} = Y mod 2^nu`, the residual `(Y - B M_{<nu}) / 2^nu` is an integer matrix, and
+   its bit `nu` is the right-hand side of an `F_2` system with the same `B`.
+2. An echelon form of `B` over `F_2` solves that system for every right-hand side when the rows are independent,
    and the free rows are unconstrained, so any bit choice for them extends uniquely.
 3. Replaying the insertions reproduces the echelon form in every pass (the walk reads bands only, never the
    right-hand side), so one elimination serves all `kappa` passes.

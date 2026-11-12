@@ -10,7 +10,7 @@ with `path = dyn` never enter paper tables (D34).
 `AdditivePir` and `LinearAnswerPir`; a capability that was not declared is `Unsupported` through
 `additive_available()` and `linear_available()`, and a declared one is as available as the wrapped PIR
 says (the call is forwarded). `.additive()` and `.linear()` carry the trait
-bounds in their `where` clauses, so a flag can be set only by a type that has the trait (there is no
+bounds on their own `impl` blocks of the builder, so a flag can be set only by a type that has the trait (there is no
 specialization). `DynPir::info().caps` reports `ADDITIVE` and `LINEAR_ANSWER` exactly as declared.
 
 | Typed | `DynPir` |

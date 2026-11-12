@@ -12,7 +12,7 @@ use std::time::Instant;
 
 use keyword_pir_core::rand_core::SeedableRng;
 use keyword_pir_core::{BuildCtx, KvSource, StoreShape, Wire};
-use keyword_pir_recipe::{PinTable, ResolvedRecipe};
+use keyword_pir_recipe::{PinTable, Profile, ResolvedRecipe};
 use keyword_pir_zoo::{ArmInfo, BenchKeyword, KeywordVisitor, ShapeProbe};
 use rand_chacha::ChaCha20Rng;
 use sha2::{Digest, Sha256};
@@ -26,7 +26,7 @@ use crate::measure::{self, ContractKnobs, Measured};
 use crate::phases;
 use crate::pins::PinFacts;
 use crate::rows::{self, RunFlags};
-use crate::workload::{SyntheticKv, absent_key_bytes, key_bytes};
+use crate::workload::{MaterializedKv, SyntheticKv, absent_key_bytes, key_bytes};
 use keyword_pir_recipe::result::Bench;
 
 /// The pool of the Answer bench: 64 pre-built keyword queries, cycled (09 section 2).
@@ -148,6 +148,45 @@ fn check_sizes(
     Ok(())
 }
 
+/// What a run knows about its scale and pins, for [`run_reasons`].
+#[derive(Clone, Copy, Debug)]
+pub struct ScaleFacts {
+    /// A scale flag (`--dev`, `--m`, `--value-bytes`) was given.
+    pub dev: bool,
+    /// The pins live in the recipe file (the recipe as written, at the paper scale).
+    pub pins_in_recipe: bool,
+    /// The built instance was checked against existing pins.
+    pub pinned: bool,
+}
+
+/// The reasons a run is not a contract run (the `non_contract` column), besides the Criterion knobs: the
+/// caller's overrides, then `insecure` (a MockPir arm), `dev` (a scale flag, or a recipe that is not at the paper
+/// scale), `fast` (the `fast` kernel profile) and `unpinned` (a recipe pinned in the recipe file that has no
+/// pins yet). `docs/design.md` and `REPRODUCIBILITY.md` say rows of a dev or fast run are not contract rows
+/// (F-BENA-10); the paper's configurations (no scale flag, `m = 10^6`, the reference profile) get none of them.
+#[must_use]
+pub fn run_reasons(
+    overrides: &[&'static str],
+    insecure: bool,
+    scale: &ScaleFacts,
+    r: &ResolvedRecipe,
+) -> Vec<&'static str> {
+    let mut reasons = overrides.to_vec();
+    if insecure {
+        reasons.push("insecure");
+    }
+    if scale.dev || !r.is_paper_scale() {
+        reasons.push("dev");
+    }
+    if r.profile == Profile::Fast {
+        reasons.push("fast");
+    }
+    if scale.pins_in_recipe && !scale.pinned {
+        reasons.push("unpinned");
+    }
+    reasons
+}
+
 // ---------------------------------------------------------------------------------------------------------
 // answer
 // ---------------------------------------------------------------------------------------------------------
@@ -169,6 +208,9 @@ pub struct AnswerSpec {
     pub selfcheck: (usize, usize),
     /// Pins to verify after setup; `None` when the recipe is not pinned at this scale.
     pub pins: Option<PinTable>,
+    /// True if the pins live in the recipe file (the recipe as written, at the paper scale): a missing pin then
+    /// makes the run `unpinned`.
+    pub pins_in_recipe: bool,
     /// Memory ceiling in GiB.
     pub max_mem_gb: f64,
     /// Threads of the untimed preamble (`setup_mode = parallel` when above 1).
@@ -245,13 +287,16 @@ impl KeywordVisitor for AnswerVisitor {
         }
         drop(cpriv);
 
-        let mut reasons = spec.overrides.clone();
-        if arm.insecure {
-            reasons.push("insecure");
-        }
-        if !pinned && r.is_paper_scale() {
-            reasons.push("unpinned");
-        }
+        let reasons = run_reasons(
+            &spec.overrides,
+            arm.insecure,
+            &ScaleFacts {
+                dev: spec.dev,
+                pins_in_recipe: spec.pins_in_recipe,
+                pinned,
+            },
+            r,
+        );
 
         if spec.require_single_thread {
             guard::assert_single_threaded()?;
@@ -262,18 +307,24 @@ impl KeywordVisitor for AnswerVisitor {
             None
         } else {
             let mut idx = 0usize;
-            let m = measure::criterion_contract(&label, &spec.knobs, &reasons, || {
-                let q = black_box(&pool[idx]);
-                match k.answer(&pp, &db, q) {
-                    Ok(a) => {
-                        black_box(a);
+            let m = measure::criterion_contract_watched(
+                &label,
+                &spec.knobs,
+                &reasons,
+                spec.require_single_thread,
+                || {
+                    let q = black_box(&pool[idx]);
+                    match k.answer(&pp, &db, q) {
+                        Ok(a) => {
+                            black_box(a);
+                        }
+                        Err(e) => {
+                            first_err.get_or_insert(e);
+                        }
                     }
-                    Err(e) => {
-                        first_err.get_or_insert(e);
-                    }
-                }
-                idx = (idx + 1) % POOL_SIZE;
-            })?;
+                    idx = (idx + 1) % POOL_SIZE;
+                },
+            )?;
             if let Some(e) = first_err.take() {
                 return Err(e.into());
             }
@@ -453,10 +504,15 @@ pub struct SetupSpec {
     pub overrides: Vec<&'static str>,
     /// Pins to verify; `None` when unpinned.
     pub pins: Option<PinTable>,
+    /// True if the pins live in the recipe file (see [`AnswerSpec::pins_in_recipe`]).
+    pub pins_in_recipe: bool,
     /// Memory ceiling in GiB.
     pub max_mem_gb: f64,
     /// Verify end to end after the last trial (`last`), after every trial (`every`) or never (`none`).
     pub selfcheck: &'static str,
+    /// Compare the CPU time of each timed Setup with its wall time and mark a trial that used more than one
+    /// thread can with the reason `threads` (off in unit tests, whose siblings share the process).
+    pub check_threads: bool,
 }
 
 /// The visitor of the `setup` bench.
@@ -472,29 +528,54 @@ impl KeywordVisitor for SetupVisitor {
         let spec = self.spec;
         let (store, kv) = store_of(r)?;
         let plan = k.plan(&store)?;
-        guard::preflight_memory(memory_estimate(&plan.cost).peak_bytes, spec.max_mem_gb)?;
-        // Untimed: the digest of the relaxed database, a pure function of (config, store, seed).
+        // The timed trials set up on a materialised store: its bytes are live next to the Setup's own peak.
+        let store_bytes = u64::from(store.value_bytes).saturating_mul(store.m);
+        guard::preflight_memory(
+            memory_estimate(&plan.cost)
+                .peak_bytes
+                .saturating_add(store_bytes),
+            spec.max_mem_gb,
+        )?;
+        if spec.trials == 0 {
+            return Err(BenchError::InvalidArgs {
+                what: "setup needs at least one trial".into(),
+            });
+        }
+        // The store the trials set up on has its values built here, untimed (see `MaterializedKv`): the bytes
+        // are those of `kv`, so Setup, its digests and its pins are unchanged; only the generation of the
+        // synthetic values is no longer inside the timed Setup.
+        let t_mat = Instant::now();
+        let mat = MaterializedKv::from_synthetic(&kv)?;
+        println!(
+            "setup: the synthetic store ({} MB) is materialised in {:.3} s, untimed",
+            mat.value_total_bytes() / 1_000_000,
+            t_mat.elapsed().as_secs_f64()
+        );
+        // Untimed, once: the digest of the relaxed database of one encode, a pure function of (config, store,
+        // seed). It is the same string in every row of the run by construction; the determinism of the timed
+        // trials is checked on `hint_digest`, which each trial computes from its own public parameters.
         let probe: ShapeProbe =
-            k.probe_shape(&kv as &dyn KvSource, &mut BuildCtx::new(r.seed.clone()))?;
+            k.probe_shape(&mat as &dyn KvSource, &mut BuildCtx::new(r.seed.clone()))?;
         let db_digest = hex(&probe.db_digest);
 
         let mut rows_out = Vec::new();
         let mut facts_out = None;
-        let mut reasons = spec.overrides.clone();
+        let mut overrides = spec.overrides.clone();
         if spec.trials != 3 {
-            reasons.push("trials");
-        }
-        if arm.insecure {
-            reasons.push("insecure");
+            overrides.push("trials");
         }
         let mut pinned = false;
         for trial in 1..=spec.trials {
             // Reference setup: one thread, no parallel twin (09 section 6).
             let mut ctx = BuildCtx::new(r.seed.clone()).with_threads(1);
             let mut rng = rng_of(r);
+            let mut watch = guard::CpuWatch::new(spec.check_threads);
+            let cpu0 = watch.before();
             let t0 = Instant::now();
-            let s = k.setup(&kv as &dyn KvSource, &mut ctx, &mut rng)?;
-            let total = t0.elapsed().as_secs_f64();
+            let s = k.setup(&mat as &dyn KvSource, &mut ctx, &mut rng)?;
+            let wall = t0.elapsed();
+            let total = wall.as_secs_f64();
+            watch.after(cpu0, wall);
             // Untimed from here on.
             let built = k.cost(&s.public)?;
             let bounds = k.bounds(&s.public)?;
@@ -513,17 +594,36 @@ impl KeywordVisitor for SetupVisitor {
             }
             let ph = phases::summarize(&s.report);
             let hint_digest = sha256_hex(&s.public.to_bytes());
-            let public_bytes = s.public.payload_len() as u64;
+            if trial == 1 {
+                // D119 for setup rows too: no row of an instance that misses its target is written.
+                rows::check_delta_target(r, &bounds)?;
+            }
             let check_now =
                 spec.selfcheck == "every" || (spec.selfcheck == "last" && trial == spec.trials);
             let mut cpriv = s.client;
             if check_now {
                 let _ = self_check(&k, &s.public, &mut cpriv, &s.server, &kv, &mut rng, 4, 4)?;
             }
-            let mut all_reasons = reasons.clone();
-            if !pinned && r.is_paper_scale() {
-                all_reasons.push("unpinned");
+            let mut trial_overrides = overrides.clone();
+            if watch.violated() {
+                let (cpu, wall) = watch.totals();
+                eprintln!(
+                    "setup: trial {trial} of {}: {cpu:.2} s of CPU time in {wall:.2} s of wall time: a thread ran \
+                     inside the timed Setup; the row is marked `threads` and is not a contract row",
+                    r.variant
+                );
+                trial_overrides.push("threads");
             }
+            let all_reasons = run_reasons(
+                &trial_overrides,
+                arm.insecure,
+                &ScaleFacts {
+                    dev: spec.dev,
+                    pins_in_recipe: spec.pins_in_recipe,
+                    pinned,
+                },
+                r,
+            );
             let contract = all_reasons.is_empty();
             let mut row = RowBuilder::new(Kind::Bench(Bench::Setup));
             row.provenance(
@@ -561,12 +661,11 @@ impl KeywordVisitor for SetupVisitor {
             row.set("hint_digest", hint_digest)?;
             row.set("attempts", s.report.attempts)?;
             row.set("selfcheck", spec.selfcheck)?;
-            let _ = (bounds, public_bytes);
             rows_out.push(row);
             facts_out = Some(facts);
         }
-        let facts = facts_out.ok_or_else(|| BenchError::InvalidArgs {
-            what: "setup needs at least one trial".into(),
+        let facts = facts_out.ok_or_else(|| BenchError::Invariant {
+            what: "setup ran no trial".into(),
         })?;
         Ok((rows_out, facts))
     }
@@ -653,8 +752,8 @@ impl KeywordVisitor for ParamsVisitor {
         });
         row.set_opt("p", p.map(|x| x.0))?;
         row.set_opt("sigma", p.filter(|x| x.1).map(|_| 6.4f64))?;
-        row.set("log2_fp_present", fin_col(bc.log2_delta_r))?;
-        row.set("log2_fp_absent", fin_col(bc.log2_xi_r))?;
+        row.set("log2_fp_present", rows::fin(bc.log2_delta_r)?)?;
+        row.set("log2_fp_absent", rows::fin(bc.log2_xi_r)?)?;
         row.blank("log2_delta_col")?;
         let pin_int = |k: &str| match self.pins.as_ref().and_then(|t| t.get(k)) {
             Some(keyword_pir_recipe::PinValue::Int(i)) => Some(*i),
@@ -695,10 +794,6 @@ impl KeywordVisitor for ParamsVisitor {
     }
 }
 
-fn fin_col(x: f64) -> f64 {
-    if x.is_finite() { x } else { -1074.0 }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -709,6 +804,49 @@ mod tests {
         assert_eq!(spaced(15, 16, 1600), 1500);
         assert_eq!(spaced(63, 64, 10), 9);
         assert_eq!(spaced(5, 16, 3), 2);
+    }
+
+    #[test]
+    fn the_papers_configuration_has_no_scale_reason_and_every_other_has_one() {
+        let c = crate::catalog::Catalog::load(None).unwrap();
+        let paper = c.find("lanepir-s@256").unwrap().resolved;
+        let pinned = ScaleFacts {
+            dev: false,
+            pins_in_recipe: true,
+            pinned: true,
+        };
+        assert!(run_reasons(&[], false, &pinned, &paper).is_empty());
+        // `--allow-unpinned` on a recipe without pins is the `unpinned` reason, after the caller's overrides.
+        let unpinned = ScaleFacts {
+            pinned: false,
+            ..pinned
+        };
+        assert_eq!(
+            run_reasons(&["allow-debug"], false, &unpinned, &paper),
+            ["allow-debug", "unpinned"]
+        );
+        // A scale flag, a recipe not at the paper scale, the fast profile, MockPir.
+        let dev = ScaleFacts {
+            dev: true,
+            pins_in_recipe: false,
+            pinned: false,
+        };
+        assert_eq!(run_reasons(&[], false, &dev, &paper), ["dev"]);
+        let dev_recipe = c.find("dev-s@32").unwrap().resolved;
+        assert!(!dev_recipe.is_paper_scale());
+        let cache = ScaleFacts {
+            dev: false,
+            pins_in_recipe: false,
+            pinned: true,
+        };
+        assert_eq!(run_reasons(&[], false, &cache, &dev_recipe), ["dev"]);
+        let mut fast = paper.clone();
+        fast.profile = Profile::Fast;
+        assert_eq!(run_reasons(&[], false, &pinned, &fast), ["fast"]);
+        assert_eq!(
+            run_reasons(&["seed"], true, &dev, &paper),
+            ["seed", "insecure", "dev"]
+        );
     }
 
     #[test]

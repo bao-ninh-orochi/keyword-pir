@@ -36,7 +36,13 @@ struct Observed {
 fn scaled(base: &str) -> ResolvedRecipe {
     let text = keyword_pir_zoo::embedded_text(base).expect("embedded recipe");
     let recipe = Recipe::parse_named(base, text).unwrap();
-    let mut r = recipe.resolve_default().unwrap().with_store_m(M).unwrap();
+    scaled_variant(&recipe.resolve_default().unwrap())
+}
+
+/// One resolved variant at the test scale: `M` pairs of `VB` bytes and a tiny LWE dimension. The adapter
+/// expression keeps what the variant (and its overrides, e.g. `mean_load` at `@1024`) says.
+fn scaled_variant(resolved: &ResolvedRecipe) -> ResolvedRecipe {
+    let mut r = resolved.clone().with_store_m(M).unwrap();
     r.store.value_bytes = Some(VB);
     // the tiny LWE dimension of the other tests
     if let Some(p) = r.pir.as_mut() {
@@ -124,8 +130,8 @@ fn erased(r: &ResolvedRecipe) -> std::result::Result<Observed, String> {
 
 /// The bytes of an erased keyword query or answer as the typed path encodes them. The erased message is a `Msg`
 /// that wraps the reduction's message, whose PIR parts are themselves framed `Msg`s: `Vec<Msg>` for the queries
-/// of every construction and for the answers of Sigma_gen and Sigma_part, one `Msg` for the answers of Sigma_hom
-/// and for the queries and answers of Sigma_lane. Dropping the frames leaves the typed encoding (a count, then
+/// of every construction and for the answers of `Sigma_gen` and `Sigma_part`, one `Msg` for the answers of `Sigma_hom`
+/// and for the queries and answers of `Sigma_lane`. Dropping the frames leaves the typed encoding (a count, then
 /// the parts).
 fn flat(kind: ConstructionKind, query: bool, m: &Msg) -> Vec<u8> {
     let single = match kind {
@@ -147,46 +153,53 @@ fn flat(kind: ConstructionKind, query: bool, m: &Msg) -> Vec<u8> {
     out
 }
 
-/// Every zoo recipe whose typed arm exists, built through `assemble` too: the cost columns and the payload bytes
-/// on the wire are equal, and so are the decoded values. This is the report's "cells where typed and erased
-/// disagree": there are none.
+/// Every variant of every zoo recipe whose typed arm exists (not only the default one: the `@1024` overrides
+/// and the `d4` variants too), built through `assemble` as well: the cost columns and the payload bytes on the
+/// wire are equal, and so are the decoded values. This is the report's "cells where typed and erased disagree":
+/// there are none.
 #[test]
 fn typed_and_erased_builds_of_the_zoo_agree() {
     let mut compared = 0;
     for (base, _) in keyword_pir_zoo::EMBEDDED {
         let text = keyword_pir_zoo::embedded_text(base).unwrap();
         let recipe = Recipe::parse_named(base, text).unwrap();
-        let probe = recipe.resolve_default().unwrap();
-        if probe.construction.is_none()
-            || probe.tags.iter().any(|t| t == "mock")
-            || probe.expect_failure.is_some()
-        {
-            continue;
+        for variant in recipe.variants() {
+            let resolved = recipe.resolve(variant).unwrap();
+            let base = &variant.to_string();
+            if resolved.construction.is_none()
+                || resolved.tags.iter().any(|t| t == "mock")
+                || resolved.expect_failure.is_some()
+            {
+                continue;
+            }
+            compared += compare_one(base, &scaled_variant(&resolved));
         }
-        let r = scaled(base);
-        let typed = dispatch(&r, Typed).unwrap_or_else(|| panic!("{base}: no typed arm"));
-        let typed = typed.unwrap_or_else(|e| panic!("{base}: typed build failed: {e}"));
-        let typed = typed.unwrap_or_else(|e| panic!("{base}: typed run failed: {e}"));
-        let dynamic = erased(&r).unwrap_or_else(|e| panic!("{base}: erased build failed: {e}"));
-        assert_eq!(
-            typed.value,
-            Some(value(5, VB as usize)),
-            "{base}: typed decode"
-        );
-        assert_eq!(typed.absent, None, "{base}: typed absent");
-        // the bytes first, with a short message (the full record prints every byte)
-        assert!(
-            dynamic.query_bytes == typed.query_bytes,
-            "{base}: the query bytes differ"
-        );
-        assert!(
-            dynamic.answer_bytes == typed.answer_bytes,
-            "{base}: the answer bytes differ"
-        );
-        assert_eq!(dynamic, typed, "{base}: typed and erased differ");
-        compared += 1;
     }
-    assert!(compared >= 20, "only {compared} recipes compared");
+    assert!(compared >= 40, "only {compared} variants compared");
+}
+
+fn compare_one(base: &str, r: &ResolvedRecipe) -> usize {
+    let typed = dispatch(r, Typed).unwrap_or_else(|| panic!("{base}: no typed arm"));
+    let typed = typed.unwrap_or_else(|e| panic!("{base}: typed build failed: {e}"));
+    let typed = typed.unwrap_or_else(|e| panic!("{base}: typed run failed: {e}"));
+    let dynamic = erased(r).unwrap_or_else(|e| panic!("{base}: erased build failed: {e}"));
+    assert_eq!(
+        typed.value,
+        Some(value(5, VB as usize)),
+        "{base}: typed decode"
+    );
+    assert_eq!(typed.absent, None, "{base}: typed absent");
+    // the bytes first, with a short message (the full record prints every byte)
+    assert!(
+        dynamic.query_bytes == typed.query_bytes,
+        "{base}: the query bytes differ"
+    );
+    assert!(
+        dynamic.answer_bytes == typed.answer_bytes,
+        "{base}: the answer bytes differ"
+    );
+    assert_eq!(dynamic, typed, "{base}: typed and erased differ");
+    1
 }
 
 /// The documented why-not recipe: the typed build and the erased build both refuse it, with the alignment text.
@@ -200,7 +213,10 @@ fn the_expected_failure_recipe_is_refused_by_both_paths() {
     assert_eq!(typed.kind(), ErrorKind::Misaligned);
     let reg = registry();
     let e = assemble_recipe(&reg, &r).err().expect("erased refusal");
-    assert_eq!(e.code.map(|c| c.as_str()), Some("E-ALIGN"));
+    assert_eq!(
+        e.code.map(keyword_pir_registry::Code::as_str),
+        Some("E-ALIGN")
+    );
     assert_eq!(e.source.kind(), ErrorKind::Misaligned);
     assert_eq!(e.source.to_string(), typed.to_string());
 }

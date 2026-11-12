@@ -31,6 +31,7 @@ fn dry_row(variant: &str, m: u64) -> String {
         overrides: Vec::new(),
         selfcheck: (16, 16),
         pins: None,
+        pins_in_recipe: false,
         max_mem_gb: 8.0,
         setup_threads: 1,
         require_single_thread: false,

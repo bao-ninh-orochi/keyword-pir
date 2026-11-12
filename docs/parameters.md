@@ -9,7 +9,7 @@ schema is in `docs/recipes.md`; the plans and bounds are computed by the crates 
 | Parameter | Policy |
 |---|---|
 | `kappa` | Explicit in every recipe (D50): the cell is an element of `Z_p`, `p = 2^kappa`, `kappa` in 1..=16 so `p` divides `q = 2^32`. The AWS run sets `kappa` per variant by the largest-`p` rule (D118): the largest `kappa` with `delta_PIR <= 2^-41` under the paper form on the cells the PIR stores, the other half of `delta <= 2^-40` being the adapter term. That is 10 for `risepir-f` and `lanepir-f`, 11 at 256 B and 10 at 1024 B for `kpir-hash-f`, and 9 for every other recipe of the run (all SimplePIR recipes, `ibff-f`, `ibff-hom-f`, `chalamet-layout-f`, `kpir-kvs-f`); `kpir-index-s` at 1024 B is 9 too (D111: the CANS-era override to 8 came from KPIR-index's own selector, which applies SimplePIR's Theorem C.1 with the `2 sqrt 2` constant for uncentered cells; keyword-pir's SimplePIR stores centered cells, so the `sqrt 2` constant holds and `kappa = 9` reports `log2 delta_Pi = -139.7`). `LwePir::max_kappa` is a check that warns or fails when the chosen `kappa` misses the recipe's target. |
-| `n` (LWE dimension) | `auto` resolves per flavor: 1566 for `frodo`, 1275 for `simple`. A recipe may give a number. |
+| `n` (LWE dimension) | `auto` resolves per flavor: 1566 for `frodo`, 1275 for `simple`. A recipe may give a number, at most 8192 (the LWE crate's limit). |
 | error and secret | `frodo`: ternary secret and error. `simple`: uniform secret, discrete Gaussian error with `sigma = 6.4`. |
 | centering | Both flavors store centered cells in `[-p/2, p/2)`, the representation of SimplePIR's App. C.1; FrodoPIR since D116 (LanePIR stored its cells canonical in `[0, p)`). Decoding is unchanged because `p` divides `q`; the bound's exponent is 4 times the canonical one. Queries are never centered, and a coefficient `>= p` is rejected rather than reduced. |
 | shape (`rho x L`, `omega = L w`) | `auto` is the flavor default: `OnePerRow` for Frodo, `Square` for SimplePIR. A recipe may say `one_per_row`, `square` or `lanes(L)`. A linear adapter (`onelane`, `wholerows`, `anylane`, `hashlane`) fixes the shape itself and bypasses the policy. |
@@ -50,7 +50,8 @@ ChalametPIR is Frodo on `OnePerRow`.
 | `explicit(rho)` | any | A fixed row count. |
 
 `auto` picks `fit_square(0.99)` with `l0 = 0` for `simple` and `target_load(0.99, 0.0025, 8)` with `l0 = 4` for
-`frodo`. `estimate` uses the analytic square-fit model by default and the placement-exact `rho` with `--fit`.
+`frodo`. `estimate` uses the analytic square-fit model; the placement-exact `rho` (`--fit`), `--sweep` and
+`--relative` are not available in v1 and are refused with exit 4.
 
 ## Bounds that are reported
 

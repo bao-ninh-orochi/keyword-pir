@@ -31,6 +31,5 @@ name = "reference"
 present = 16
 absent = 16
 delta_target = "none"
-# Pins stay EMPTY until the author's first run (`keyword-pir-bench pins --write`, D74).
-# Candidate pin keys: (none; expected failure).
+# Pins do not apply: the recipe documents a failure (expect_failure), so nothing is built to pin.
 [expect."256,d3"]

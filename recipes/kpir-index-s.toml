@@ -31,7 +31,7 @@ present = 16
 absent = 16
 delta_target = -40
 # Pins written at paper scale by `keyword-pir-bench pins` for the AWS run (D74, D115); re-pin only deliberately.
-# Candidate pin keys: rho, lanes, stride, map_bytes, expansion.
+# Pin keys the bench writes (zoo::PIN_KEYS): n_cells, rho, lanes, map_bytes, expansion.
 [expect."256"]
 expansion = 1.18041
 lanes = 77

@@ -3,8 +3,8 @@
 //! `plan`. Their unit is one 4-byte element, with the LWE dimension taken as 1, so the columns are comparable
 //! relative costs and not byte counts of a real scheme.
 //!
-//! - `model-sqrt` (the SimplePIR family): a near-square matrix; query, answer and hint grow with `sqrt(N)`.
-//! - `model-linear` (the FrodoPIR family): one record per row; the query grows with the rows, the answer with one
+//! - `model-sqrt` (the `SimplePIR` family): a near-square matrix; query, answer and hint grow with `sqrt(N)`.
+//! - `model-linear` (the `FrodoPIR` family): one record per row; the query grows with the rows, the answer with one
 //!   record, and the hint is one record per database.
 //! - `index`: keys are indices, `d = 1`, `e = 1`; the ideal baseline of `estimate --relative`.
 use keyword_pir_core::Caps;
@@ -40,6 +40,18 @@ fn to_u32(x: u64, what: &'static str) -> Result<u32> {
     })
 }
 
+/// Product of `factors`, or [`Error::TooLarge`] on `u64` overflow (release builds have overflow checks off).
+fn product(factors: &[u64], what: &'static str) -> Result<u64> {
+    factors
+        .iter()
+        .try_fold(1u64, |acc, &f| acc.checked_mul(f))
+        .ok_or(Error::TooLarge {
+            what,
+            words: u64::MAX,
+            max: u64::MAX,
+        })
+}
+
 fn ceil_sqrt(n: u64) -> u64 {
     // n is a cell count far below 2^53 in every use; the float root is corrected below.
     #[allow(
@@ -51,7 +63,7 @@ fn ceil_sqrt(n: u64) -> u64 {
     while r.saturating_mul(r) < n {
         r += 1;
     }
-    while r > 0 && (r - 1) * (r - 1) >= n {
+    while r > 0 && (r - 1).saturating_mul(r - 1) >= n {
         r -= 1;
     }
     r
@@ -64,11 +76,11 @@ fn plan_sqrt(_: &ParamMap, s: &DbShape) -> Result<Plan> {
     let rows = ceil_sqrt(s.cells);
     let lanes = s.cells.div_ceil(rows);
     let w = u64::from(s.width);
-    let (query, answer, hint) = (
-        rows * ELEMENT_BYTES,
-        lanes * w * ELEMENT_BYTES,
-        lanes * w * ELEMENT_BYTES,
-    );
+    let query = product(&[rows, ELEMENT_BYTES], "model-sqrt query bytes")?;
+    let answer = product(&[lanes, w, ELEMENT_BYTES], "model-sqrt answer bytes")?;
+    let hint = answer;
+    let server_resident = product(&[rows, lanes, w, ELEMENT_BYTES], "model-sqrt server bytes")?;
+    let macs = product(&[rows, lanes, w], "model-sqrt macs")?;
     Ok(Plan {
         sizes: Sizes {
             query,
@@ -77,11 +89,11 @@ fn plan_sqrt(_: &ParamMap, s: &DbShape) -> Result<Plan> {
             hint,
             public: hint,
             client_resident: hint,
-            server_resident: rows * lanes * w * ELEMENT_BYTES,
+            server_resident,
         },
         work: Work {
-            macs: rows * lanes * w,
-            cells_processed: rows * lanes,
+            macs,
+            cells_processed: product(&[rows, lanes], "model-sqrt cells")?,
         },
         bounds: bounds(),
         arrangement: MatrixShape {
@@ -98,11 +110,11 @@ fn plan_linear(_: &ParamMap, s: &DbShape) -> Result<Plan> {
         return Err(Error::invalid("a database needs cells and a width"));
     }
     let w = u64::from(s.width);
-    let (query, answer, hint) = (
-        s.cells * ELEMENT_BYTES,
-        w * ELEMENT_BYTES,
-        w * ELEMENT_BYTES,
-    );
+    let query = product(&[s.cells, ELEMENT_BYTES], "model-linear query bytes")?;
+    let answer = product(&[w, ELEMENT_BYTES], "model-linear answer bytes")?;
+    let hint = answer;
+    let server_resident = product(&[s.cells, w, ELEMENT_BYTES], "model-linear server bytes")?;
+    let macs = product(&[s.cells, w], "model-linear macs")?;
     Ok(Plan {
         sizes: Sizes {
             query,
@@ -111,10 +123,10 @@ fn plan_linear(_: &ParamMap, s: &DbShape) -> Result<Plan> {
             hint,
             public: hint,
             client_resident: hint,
-            server_resident: s.cells * w * ELEMENT_BYTES,
+            server_resident,
         },
         work: Work {
-            macs: s.cells * w,
+            macs,
             cells_processed: s.cells,
         },
         bounds: bounds(),
@@ -197,4 +209,68 @@ pub fn register(r: &mut Registry) -> Result<()> {
         params: NOPARAMS,
         build: index_build,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use keyword_pir_core::{Error, ErrorKind};
+
+    fn shape(cells: u64, width: u32) -> DbShape {
+        DbShape {
+            cells,
+            width,
+            space: keyword_pir_core::PlainSpace::pow2(8).unwrap(),
+        }
+    }
+
+    #[test]
+    fn sqrt_model_matches_the_unit_cost_formulas() {
+        // N = 1_000_000 cells of 2 elements: rows = 1000, lanes = 1000.
+        let p = plan_sqrt(&ParamMap::default(), &shape(1_000_000, 2)).unwrap();
+        assert_eq!((p.arrangement.rows, p.arrangement.lanes), (1000, 1000));
+        assert_eq!(p.sizes.query, 1000 * 4);
+        assert_eq!(p.sizes.answer, 1000 * 2 * 4);
+        assert_eq!(p.sizes.hint, p.sizes.answer);
+        assert_eq!(p.sizes.server_resident, 1000 * 1000 * 2 * 4);
+        assert_eq!(p.work.macs, 1000 * 1000 * 2);
+        // A non-square count rounds the root up: 10 cells -> 4 rows, 3 lanes.
+        let p = plan_sqrt(&ParamMap::default(), &shape(10, 1)).unwrap();
+        assert_eq!((p.arrangement.rows, p.arrangement.lanes), (4, 3));
+        assert_eq!(p.sizes.query, 16);
+        assert_eq!(p.sizes.answer, 12);
+        assert_eq!(p.work.cells_processed, 12);
+    }
+
+    #[test]
+    fn linear_model_matches_the_unit_cost_formulas() {
+        let p = plan_linear(&ParamMap::default(), &shape(1 << 20, 8)).unwrap();
+        assert_eq!((p.arrangement.rows, p.arrangement.lanes), (1 << 20, 1));
+        assert_eq!(p.sizes.query, (1 << 20) * 4);
+        assert_eq!(p.sizes.answer, 8 * 4);
+        assert_eq!(p.sizes.hint, 8 * 4);
+        assert_eq!(p.sizes.server_resident, (1 << 20) * 8 * 4);
+        assert_eq!(p.work.macs, (1 << 20) * 8);
+        assert_eq!(p.work.cells_processed, 1 << 20);
+    }
+
+    #[test]
+    fn empty_databases_are_refused() {
+        for f in [plan_sqrt, plan_linear] {
+            assert!(f(&ParamMap::default(), &shape(0, 1)).is_err());
+            assert!(f(&ParamMap::default(), &shape(5, 0)).is_err());
+        }
+    }
+
+    #[test]
+    fn huge_shapes_are_errors_not_wraps() {
+        let big = shape(u64::MAX / 2, 8);
+        let e = plan_linear(&ParamMap::default(), &big).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::TooLarge, "{e}");
+        let e = plan_sqrt(&ParamMap::default(), &big).unwrap_err();
+        assert!(matches!(e, Error::TooLarge { .. }), "{e}");
+        // Just inside u64 for the byte counts but past u32 rows.
+        let e = plan_linear(&ParamMap::default(), &shape(1 << 40, 1)).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::TooLarge, "{e}");
+    }
 }

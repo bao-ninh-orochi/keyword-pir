@@ -5,7 +5,7 @@
 //! [`Scheme`] trait, which a typed construction and an erased one both implement.
 //!
 //! Timings come from the core `Stopwatch` and are indicative: every document stamps `contract = false` (D37).
-use crate::args::{MAX_RUN_KEYS, MAX_RUN_M, RunArgs, TraceArgs, TraceFormat};
+use crate::args::{MAX_RUN_KEYS, MAX_RUN_M, RunArgs, TRACE_DEFAULT_M, TraceArgs, TraceFormat};
 use crate::explain::group;
 use crate::target::{is_insecure, resolve_variant};
 use crate::{CmdResult, Ctx, Failure, Output, exit, provenance};
@@ -69,8 +69,14 @@ pub trait Scheme {
     /// The construction.
     fn kind(&self) -> ConstructionKind;
     /// Plan from sizes alone.
+    ///
+    /// # Errors
+    /// What the construction reports for an unplannable shape.
     fn plan(&self, s: &StoreShape) -> CoreResult<KeywordPlan>;
     /// `Setup`.
+    ///
+    /// # Errors
+    /// What the construction reports when it cannot be built on `kv`.
     fn setup(
         &self,
         kv: &dyn KvSource,
@@ -78,6 +84,9 @@ pub trait Scheme {
         rng: &mut ChaCha20Rng,
     ) -> CoreResult<Built<Self>>;
     /// `Query`.
+    ///
+    /// # Errors
+    /// What the construction reports for a key it cannot query.
     fn query(
         &self,
         pp: &Self::Pp,
@@ -86,8 +95,14 @@ pub trait Scheme {
         rng: &mut ChaCha20Rng,
     ) -> CoreResult<(Self::Q, Self::St)>;
     /// `Answer`.
+    ///
+    /// # Errors
+    /// What the construction reports for a query that does not fit the database.
     fn answer(&self, pp: &Self::Pp, db: &Self::Db, q: &Self::Q) -> CoreResult<Self::A>;
     /// `Recover`.
+    ///
+    /// # Errors
+    /// What the construction reports for an answer that does not fit the query state.
     fn recover(
         &self,
         pp: &Self::Pp,
@@ -96,10 +111,19 @@ pub trait Scheme {
         a: &Self::A,
     ) -> CoreResult<Option<Vec<u8>>>;
     /// The built cost columns.
+    ///
+    /// # Errors
+    /// What the construction reports when the public parameters carry no shape.
     fn cost(&self, pp: &Self::Pp) -> CoreResult<CostReport>;
     /// The built bounds.
+    ///
+    /// # Errors
+    /// What the construction reports when the public parameters carry no shape.
     fn bounds(&self, pp: &Self::Pp) -> CoreResult<Bounds>;
     /// The construction-level facts of a key; the server's view is attached only when `db` is given.
+    ///
+    /// # Errors
+    /// What the construction reports for its bounds.
     fn describe(&self, pp: &Self::Pp, db: Option<&Self::Db>, key: &[u8]) -> CoreResult<TraceTree>;
 }
 
@@ -251,6 +275,9 @@ impl Scheme for Dyn {
 
 /// The synthetic store of a recipe: the bench's own (`le64(i)` keys, values from the recipe seed), so a recipe
 /// names one store whichever tool builds it and the paper-scale pins are checked on the keys that wrote them.
+///
+/// # Errors
+/// [`Failure`] (usage) when `m` or the value size does not fit in memory.
 pub fn synthetic_store(r: &ResolvedRecipe) -> Result<SyntheticKv, Failure> {
     let m = usize::try_from(r.store.m).map_err(|_| Failure::usage("--m does not fit in memory"))?;
     let vb = usize::try_from(r.store.value_bytes.unwrap_or(0))
@@ -258,15 +285,22 @@ pub fn synthetic_store(r: &ResolvedRecipe) -> Result<SyntheticKv, Failure> {
     Ok(SyntheticKv::new(&r.seed, m, vb))
 }
 
-/// A key given on the command line: text, or `0x` and hex digits. The present keys of the synthetic store are
-/// the 8-byte little-endian indices, so key 7 is `0x0700000000000000`.
+/// A key given on the command line: text, or `0x` (or `hex:`) and hex digits. `text:` forces text, so a text
+/// key that starts with `0x` is written `text:0x...`. The present keys of the synthetic store are the 8-byte
+/// little-endian indices, so key 7 is `0x0700000000000000`.
+///
+/// # Errors
+/// [`Failure`] (usage) for a hex key with an odd number of digits or a non-hex digit.
 pub fn parse_key(s: &str) -> Result<Vec<u8>, Failure> {
-    let Some(hex) = s.strip_prefix("0x") else {
+    if let Some(text) = s.strip_prefix("text:") {
+        return Ok(text.as_bytes().to_vec());
+    }
+    let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("hex:")) else {
         return Ok(s.as_bytes().to_vec());
     };
     if hex.len() % 2 != 0 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(Failure::usage(
-            "a 0x key needs an even number of hex digits",
+            "a hex key (0x... or hex:...) needs an even number of hex digits",
         ));
     }
     (0..hex.len())
@@ -344,6 +378,15 @@ pub enum Job<'a> {
     },
 }
 
+/// The seed of the generator `run` feeds to Setup and to every Query. It is fixed on purpose: a `run` is a
+/// reproducible check on a synthetic store, and its output says so. It is never a client's generator: a real
+/// client's query randomness (the LWE secrets of `Query`) must be fresh and secret, or the server can recompute
+/// it and read the queried index off the query (S2).
+const RUN_RNG_SEED: u64 = 0x6b65_7977_6f72_6421;
+
+/// The seed of the generator `trace` gives to Setup (it makes no query).
+const TRACE_RNG_SEED: u64 = 0x7472_6163_6521;
+
 fn nanos(sw: &Stopwatch) -> u64 {
     sw.elapsed_ns()
 }
@@ -375,11 +418,13 @@ fn run_checks<S: Scheme>(
     keys: u32,
 ) -> Result<RunReport, Failure> {
     let m = r.store.m;
+    // A store of m pairs has m distinct present keys: more would repeat the last one and still report success.
+    let present_keys = keys.min(u32::try_from(m).unwrap_or(u32::MAX));
     let vb = r.store.value_bytes.unwrap_or(0);
     let shape = StoreShape { m, value_bytes: vb };
     let plan = s.plan(&shape)?;
     let mut ctx = BuildCtx::new(r.seed.clone());
-    let mut rng = ChaCha20Rng::seed_from_u64(0x6b65_7977_6f72_6421);
+    let mut rng = ChaCha20Rng::seed_from_u64(RUN_RNG_SEED);
     let sw = Stopwatch::start();
     let mut b = s.setup(store, &mut ctx, &mut rng)?;
     let setup_ns = nanos(&sw);
@@ -397,7 +442,7 @@ fn run_checks<S: Scheme>(
         bounds,
         phases: Vec::new(),
         setup_ns,
-        present: (0, keys),
+        present: (0, present_keys),
         absent: (0, keys),
         answer_ns: Vec::new(),
         query_ns: Vec::new(),
@@ -415,8 +460,8 @@ fn run_checks<S: Scheme>(
         .into_iter()
         .map(|n| (n.to_string(), phases.get(n).copied().unwrap_or(0)))
         .collect();
-    let step = (m / u64::from(keys.max(1))).max(1);
-    for t in 0..u64::from(keys) {
+    let step = (m / u64::from(present_keys.max(1))).max(1);
+    for t in 0..u64::from(present_keys) {
         let i = (t * step).min(m.saturating_sub(1));
         let got = one_lookup(s, &mut b, &key_bytes(i), &mut rng, &mut report)?;
         report.wire.0 = got.query_bytes;
@@ -506,6 +551,7 @@ fn prepare(
     ctx: &Ctx,
     variant: &str,
     m: Option<u64>,
+    default_cap: Option<u64>,
     allow_insecure: bool,
 ) -> Result<ResolvedRecipe, Failure> {
     if let Some(m) = m.filter(|&m| m > MAX_RUN_M) {
@@ -534,6 +580,8 @@ fn prepare(
             list.join(", ")
         )));
     }
+    // Without `--m` the recipe's own scale applies, except that `trace` caps it at its default.
+    let m = m.or(default_cap.filter(|&cap| r.store.m > cap));
     if let Some(m) = m {
         r = r
             .with_store_m(m)
@@ -547,6 +595,7 @@ fn prepare(
 
 /// The verdict of the pins of a variant on the built shape: the bench's check (`PinFacts::drift`), every pin key
 /// of `PIN_KEYS` compared, `(text, ok)`. `pins` is `None` or empty for an unpinned variant.
+#[must_use]
 pub fn judge_pins(pins: Option<&PinTable>, built: &CostReport) -> (String, bool) {
     let Some(pins) = pins.filter(|p| !p.is_empty()) else {
         return ("unpinned".to_string(), true);
@@ -578,6 +627,7 @@ fn pin_status(ctx: &Ctx, r: &ResolvedRecipe, built: &CostReport) -> (String, boo
 }
 
 /// The names of the checks of `run` that failed (empty: the run passes, exit 0).
+#[must_use]
 pub fn failed_checks(
     present: (u32, u32),
     absent: (u32, u32),
@@ -671,7 +721,7 @@ fn catalogue_hash(ctx: &Ctx) -> String {
     let text = crate::docs::catalogue_markdown(&ctx.reg);
     let d = Sha256::digest(text.as_bytes());
     let mut s = String::from("sha256:");
-    for b in d.iter() {
+    for b in &d {
         let _ = write!(s, "{b:02x}");
     }
     s
@@ -721,6 +771,9 @@ fn sidecar(
         })
         .collect();
     let (mean, min, max, sd) = stats(&rep.answer_ns);
+    // Nanosecond counts of a run are far below 2^53.
+    #[allow(clippy::cast_precision_loss)]
+    let measurement_s = rep.answer_ns.iter().sum::<u64>() as f64 / 1e9;
     ResultSidecar {
         schema: RESULT_SCHEMA.to_string(),
         kind: ResultKind::Run,
@@ -778,7 +831,7 @@ fn sidecar(
             phase: "answer".to_string(),
             samples: u32::try_from(rep.answer_ns.len()).unwrap_or(u32::MAX),
             warmup_s: 0.0,
-            measurement_s: rep.answer_ns.iter().sum::<u64>() as f64 / 1e9,
+            measurement_s,
             mean_ns: mean,
             min_ns: min,
             max_ns: max,
@@ -793,6 +846,9 @@ fn sidecar(
 }
 
 /// `run`.
+///
+/// # Errors
+/// A [`Failure`] with its exit code: usage (4) for a bad argument, incompatible (2) for a refused combination, internal (1) otherwise. Exit 3 (a failed check) is returned as an `Output`, not an error.
 pub fn run(ctx: &Ctx, a: &RunArgs) -> CmdResult {
     if a.keys == 0 {
         return Err(Failure::usage("--keys must be at least 1"));
@@ -803,7 +859,7 @@ pub fn run(ctx: &Ctx, a: &RunArgs) -> CmdResult {
             a.keys
         )));
     }
-    let r = prepare(ctx, &a.variant, a.m, a.allow_insecure)?;
+    let r = prepare(ctx, &a.variant, a.m, None, a.allow_insecure)?;
     let store = synthetic_store(&r)?;
     let job = Job::Run {
         recipe: &r,
@@ -903,6 +959,10 @@ pub fn run(ctx: &Ctx, a: &RunArgs) -> CmdResult {
     );
     let _ = writeln!(
         s,
+        "rng      fixed seed (reproducible check; a client's query randomness must be fresh and secret)"
+    );
+    let _ = writeln!(
+        s,
         "timing   query {:.3} ms, answer {:.3} ms, recover {:.3} ms (means over {} lookups; indicative)",
         mean_ms(&rep.query_ns),
         mean_ms(&rep.answer_ns),
@@ -913,21 +973,31 @@ pub fn run(ctx: &Ctx, a: &RunArgs) -> CmdResult {
         let doc = sidecar(ctx, &r, &rep, &pins, insecure);
         let text =
             serde_json::to_string_pretty(&doc).map_err(|e| Failure::internal(e.to_string()))?;
+        let replaced = out.exists();
         std::fs::write(out, format!("{text}\n"))
             .map_err(|e| Failure::internal(format!("{}: {e}", out.display())))?;
         let _ = writeln!(
             s,
-            "wrote    {} (schema {RESULT_SCHEMA}, path={}, contract=false)",
+            "wrote    {} (schema {RESULT_SCHEMA}, path={}, contract=false{})",
             out.display(),
-            rep.path
+            rep.path,
+            if replaced {
+                ", replaced an existing file"
+            } else {
+                ""
+            }
         );
     }
     let failed = failed_checks(rep.present, rep.absent, wire_ok, pins_ok, delta_missed);
-    if !failed.is_empty() {
-        let _ = writeln!(s, "FAILED   {} (exit 3)", failed.join(", "));
-    }
+    // The failure summary goes to stderr, as the one of `docs --check` does; the report stays on stdout.
+    let err = if failed.is_empty() {
+        String::new()
+    } else {
+        format!("FAILED   {} (exit 3)\n", failed.join(", "))
+    };
     Ok(Output {
         text: s,
+        err,
         code: if failed.is_empty() {
             exit::OK
         } else {
@@ -948,7 +1018,7 @@ fn trace_scheme<S: Scheme>(
     server: bool,
 ) -> Result<TraceTree, Failure> {
     let mut ctx = BuildCtx::new(r.seed.clone());
-    let mut rng = ChaCha20Rng::seed_from_u64(0x7472_6163_6521);
+    let mut rng = ChaCha20Rng::seed_from_u64(TRACE_RNG_SEED);
     let b = s.setup(store, &mut ctx, &mut rng)?;
     let mut tree = s.describe(&b.pp, server.then_some(&b.db), key)?;
     let c = s.cost(&b.pp)?;
@@ -1077,9 +1147,18 @@ fn tree_ascii(t: &TraceTree, depth: usize, out: &mut String) {
 }
 
 /// `trace`.
+///
+/// # Errors
+/// A [`Failure`] with its exit code: usage (4) for a bad argument, incompatible (2) for a refused combination, internal (1) otherwise.
 pub fn trace(ctx: &Ctx, a: &TraceArgs) -> CmdResult {
     let key = parse_key(&a.key)?;
-    let r = prepare(ctx, &a.variant, a.m, a.allow_insecure)?;
+    let r = prepare(
+        ctx,
+        &a.variant,
+        a.m,
+        Some(TRACE_DEFAULT_M),
+        a.allow_insecure,
+    )?;
     let store = synthetic_store(&r)?;
     let job = Job::Trace {
         recipe: &r,
@@ -1195,6 +1274,76 @@ mod tests {
         let mut t = PinTable::new();
         t.insert("n_cells".into(), PinValue::Float(1_180_000.0));
         assert!(!judge_pins(Some(&t), &built()).1);
+    }
+
+    /// The verdict of a paper-scale recipe, without building one: what `run` prints as `pins ..` and turns into
+    /// exit 3 through `failed_checks`.
+    #[test]
+    fn a_paper_scale_run_compares_its_pins_and_a_dev_scale_run_does_not() {
+        let text = |m: &str, pin: &str| {
+            format!(
+                r#"schema = "keyword-pir/recipe/v1"
+[recipe]
+id = "pinned"
+title = "t"
+construction = "linear"
+tables = []
+paper = "test"
+tags = ["dev"]
+[pir]
+id = "simple"
+kappa = 9
+[adapter]
+expr = "anylane(ribbon{{beta=128,f=64}})"
+[store]
+m = {m}
+workload = "synthetic"
+[variants]
+value_bytes = [32]
+[seeds]
+master = "label:keyword-pir/pinned"
+[profile]
+name = "reference"
+[checks]
+present = 4
+absent = 4
+delta_target = "none"
+[expect."32"]
+n_cells = {pin}
+"#
+            )
+        };
+        let ctx_of = |m: &str, pin: u64| {
+            let r = keyword_pir_recipe::Recipe::parse_named("pinned", &text(m, &pin.to_string()))
+                .unwrap();
+            let resolved = r.resolve_default().unwrap();
+            let mut reg = keyword_pir_catalogue::builtin();
+            keyword_pir_catalogue::register_recipes(&mut reg, std::slice::from_ref(&r)).unwrap();
+            (
+                Ctx {
+                    reg,
+                    recipes: vec![r],
+                },
+                resolved,
+            )
+        };
+        let cells = built().n_cells;
+        // paper scale: the pin matches, or it drifts
+        let (ctx, r) = ctx_of("1_000_000", cells);
+        assert!(r.is_paper_scale());
+        let (verdict, ok) = pin_status(&ctx, &r, &built());
+        assert_eq!((verdict.as_str(), ok), ("ok", true));
+        let (ctx, r) = ctx_of("1_000_000", cells + 1);
+        let (verdict, ok) = pin_status(&ctx, &r, &built());
+        assert!(
+            !ok && verdict.starts_with("drift") && verdict.contains("n_cells"),
+            "{verdict}"
+        );
+        assert_eq!(failed_checks((4, 4), (4, 4), true, ok, false), ["pins"]);
+        // off paper scale the pins do not apply, whatever they say
+        let (ctx, r) = ctx_of("1000", cells + 1);
+        let (verdict, ok) = pin_status(&ctx, &r, &built());
+        assert!(ok && verdict.starts_with("n/a"), "{verdict}");
     }
 
     #[test]

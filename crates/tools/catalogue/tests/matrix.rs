@@ -195,7 +195,10 @@ fn the_why_not_recipe_fails_with_its_code() {
         M,
     )
     .unwrap();
-    assert_eq!(v.code.map(|c| c.as_str()), Some("E-ALIGN"));
+    assert_eq!(
+        v.code.map(keyword_pir_registry::Code::as_str),
+        Some("E-ALIGN")
+    );
     assert_eq!(v.detail, keyword_pir_core::MISALIGNED_TEXT);
     let e = keyword_pir_catalogue::assemble(
         &r,
@@ -220,7 +223,10 @@ fn why_not_suggests_compilers_with_a_required_parameter() {
     let w = r
         .why_not(ConstructionKind::Linear, "simple", &expr, M, 50)
         .unwrap();
-    assert_eq!(w.verdict.code.map(|c| c.as_str()), Some("E-LINEAR-NEEDED"));
+    assert_eq!(
+        w.verdict.code.map(keyword_pir_registry::Code::as_str),
+        Some("E-LINEAR-NEEDED")
+    );
     let spelled: Vec<String> = w
         .suggestions
         .iter()
