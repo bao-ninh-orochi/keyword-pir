@@ -3,8 +3,8 @@
 // crate-private; imports retargeted to `crate::{engine, matrix, params, scheme}`, `Limits` is core's,
 // `rand::SeedableRng` becomes `rand_core::SeedableRng`. Test bodies are unchanged.
 
-//! Claim: Lemma 1 (`04-geometry.tex`) — SimplePIR and FrodoPIR, in the
-//! shapes `pir.rs` implements, are linear-answer PIR (LA-PIR): for
+//! Claim: `prop:lin` (Lemma 1 of the LanePIR paper) — SimplePIR and FrodoPIR, in the
+//! shapes `engine.rs` implements, are linear-answer PIR (LA-PIR): for
 //! `p | q`, `Δ = q/p`, and an arbitrary public query vector `q ∈ Z_p^ρ`,
 //! `Recover(Setup(D), Query(q), Answer(Query(q), D)) = qᵀD mod p` except
 //! with probability `δ_Π`, an event independent of `q`.
@@ -14,8 +14,8 @@
 //! database, and check the recovered vector against an oracle computed
 //! directly from `Database::zp_cell` (the crate's own canonical-cell
 //! accessor, independent of `matvec`/centering internals) rather than
-//! from any of `pir.rs`'s own arithmetic. Every shape here is small
-//! enough that the noise margin is astronomically safe (Appendix C), so
+//! from any of `engine.rs`'s own arithmetic. Every shape here is small
+//! enough that the noise margin is astronomically safe (`app:pq`, `docs/math/prop-lin.md`), so
 //! every assertion below is a hard equality, not a statistical one — a
 //! failure means a correctness bug, not a rare tail event.
 //!
@@ -135,7 +135,7 @@ fn make_query(rho: u32, p: u32) -> Vec<u32> {
 /// `arbitrary_query_vectors_recover_qt_d_mod_p`: dense random `q`, every
 /// `ρ ∈ {1, 7, 64, 300}` × `ω ∈ {1, 5, 130, 1100}`, `n = 64`, both
 /// schemes, both centerings (a scheme's default and the other one,
-/// forced — Lemma 1's correctness does not depend on which
+/// forced — `prop:lin`'s correctness does not depend on which
 /// representation `D`'s cells use, only on the noise margin, Appendix
 /// C), cold and warm.
 #[test]
@@ -245,6 +245,9 @@ fn one_hot_recovers_row() {
 /// the public, `q`-only term `Δ·(q1 − q2)`, with nothing left over from
 /// `s` or `e` — which is precisely "the noise term does not depend on
 /// `q`": if it did, it would not cancel out of this difference.
+///
+/// This is a ciphertext-level check (it never looks at `eᵀD`); the noise vector itself is compared
+/// by `engine::tests::noise_term_is_independent_of_q`.
 #[test]
 fn noise_event_does_not_depend_on_q() {
     let (rho, omega, kappa, n) = (16u32, 9u32, 9u32, 64u32);
@@ -299,7 +302,7 @@ fn noise_event_does_not_depend_on_q() {
     );
 }
 
-/// `deployed_n_roundtrip`: `n = 1275` (SimplePIR's Appendix C dimension)
+/// `deployed_n_roundtrip`: `n = 1275` (SimplePIR's deployed dimension)
 /// and `n = 1566` (FrodoPIR's), `ρ = 512`, `ω = 940` (one of the four
 /// paper `ω` values), cold and warm.
 #[test]

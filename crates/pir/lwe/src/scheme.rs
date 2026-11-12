@@ -18,12 +18,12 @@
 // `PublicParams`/`Database`, not in the scheme marker.
 
 //! The `LweScheme` trait and its two instantiations, SimplePIR and
-//! FrodoPIR (paper: the two LA-PIR shapes LanePIR is built over,
-//! `03-prelim.tex` §"LWE-Based Index PIR").
+//! FrodoPIR (paper: the two LA-PIR shapes of the LWE index PIR, Fig. `fig:lwe`
+//! of the CSF paper).
 //!
 //! # Purpose
 //!
-//! `lanepir-lwe`'s engine (`pir.rs`) is written once, generic over `S:
+//! `keyword-pir-lwe`'s engine (`engine.rs`) is written once, generic over `S:
 //! LweScheme`; this module is the two-line specialization that picks a
 //! secret/error distribution and a default `(n, centering)` per shape.
 //! Selecting the scheme at a type parameter (rather than a runtime enum)
@@ -34,7 +34,7 @@
 //!
 //! - **SimplePIR** (`Simple`): uniform secret over `Z_q`, discrete
 //!   Gaussian error of width `σ = 6.4`, `n = 1275`, centered database
-//!   cells (Appendix C — the tighter tail SimplePIR's own analysis
+//!   cells (SimplePIR's Appendix C — the tighter tail its own analysis
 //!   assumes).
 //! - **FrodoPIR** (`Frodo`): ternary secret and error, `n = 1566`,
 //!   centered database cells too (D116; LanePIR stored them canonical).
@@ -49,7 +49,7 @@
 //! # Related files
 //!
 //! `sampler.rs` (the actual sampling primitives), `params.rs`
-//! (`LweParams::for_scheme`, `Centering`), `pir.rs` (every `query`/
+//! (`LweParams::for_scheme`, `Centering`), `engine.rs` (every `query`/
 //! `prepare` call site is generic over `S: LweScheme`).
 
 use crate::params::Centering;
@@ -66,7 +66,7 @@ use crate::sampler;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ErrorDist {
     /// A discrete Gaussian of standard deviation `sigma` (SimplePIR,
-    /// `03-prelim.tex`).
+    /// Fig. `fig:lwe` of the CSF paper).
     Gaussian {
         /// Standard deviation `σ`.
         sigma: f64,
@@ -75,31 +75,31 @@ pub enum ErrorDist {
     Ternary,
 }
 
-/// The per-scheme specialization the LA-PIR engine (`pir.rs`) is generic
+/// The per-scheme specialization the LA-PIR engine (`engine.rs`) is generic
 /// over.
 ///
 /// # Purpose
 ///
 /// Bundles everything that differs between SimplePIR and FrodoPIR: the
-/// secret and error distributions (Lemma 1's `χ`), the default LWE
-/// dimension `n` (Appendix C), the default `Centering` (Appendix C), and
+/// secret and error distributions (`prop:lin`'s `χ`), the default LWE
+/// dimension `n` (the LanePIR paper's parameter appendix), the default `Centering`, and
 /// a human-readable name.
 ///
 /// # Constraints
 ///
 /// `sample_secret`/`sample_error` must draw from a cryptographically
 /// secure source (`R: rand_core::CryptoRng`) — the query's indistinguishability
-/// (`03-prelim.tex`, Definition "Security") reduces to LWE only when the
+/// (Fig. `fig:lwe` of the CSF paper) reduces to LWE only when the
 /// secret and error are drawn from the scheme's stated distribution using
 /// fresh, unpredictable randomness.
 pub trait LweScheme: Copy + Default + Send + Sync + core::fmt::Debug + 'static {
     /// Human-readable scheme name (`"simple"` or `"frodo"`).
     const NAME: &'static str;
-    /// Default LWE dimension `n` (Appendix C: `1275` for SimplePIR,
+    /// Default LWE dimension `n` (the LanePIR paper's parameter appendix: `1275` for SimplePIR,
     /// `1566` for FrodoPIR).
     const DEFAULT_LWE_DIM: u32;
-    /// Default database cell representation (Appendix C; `Centered` for
-    /// both flavors since D116).
+    /// Default database cell representation (`Centered` for both flavors since D116;
+    /// the LanePIR paper's parameter appendix kept FrodoPIR canonical).
     const DEFAULT_CENTERING: Centering;
     /// The scheme's error distribution (and, for FrodoPIR, its secret
     /// distribution too).
@@ -129,8 +129,8 @@ pub trait LweScheme: Copy + Default + Send + Sync + core::fmt::Debug + 'static {
 pub struct Simple;
 
 impl Simple {
-    /// SimplePIR's error standard deviation (`03-prelim.tex`: "χ is the
-    /// discrete Gaussian of standard deviation σ = 6.4").
+    /// SimplePIR's error standard deviation (the discrete Gaussian of
+    /// standard deviation σ = 6.4, Fig. `fig:lwe` of the CSF paper).
     pub const SIGMA: f64 = 6.4;
 }
 
@@ -175,7 +175,7 @@ impl LweScheme for Frodo {
 
 #[cfg(test)]
 mod tests {
-    //! Pins the per-scheme constants (the numbers Appendix C fixes) and
+    //! Pins the per-scheme constants (the numbers the LanePIR paper's parameter appendix fixes) and
     //! that each scheme's samplers actually produce values of the
     //! claimed distribution's support.
 

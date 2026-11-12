@@ -481,6 +481,46 @@ fn states_are_bound_to_their_instance() {
     assert_eq!(e.kind(), ErrorKind::Mismatch);
 }
 
+/// F-LWEB-06: the warm path round trip through the `LwePir` wrappers (nothing outside this crate calls
+/// them): `prepare`, `query_prepared(index)` (index to `(row, lane)` through `locate`), `answer`,
+/// `recover_prepared` (the lane slice) equal the stored cell, on a `Lanes(4)` shape with lanes above 0,
+/// the padding, and an out-of-range index that is a typed error.
+#[test]
+fn warm_path_round_trips_on_every_lane() {
+    fn check<S: LweScheme>(base: LwePir<S>) {
+        let pir = base.with_shape(ShapePolicy::Lanes(4));
+        let (n_cells, w) = (13u64, 3u32); // rho = 4 rows of 4 lanes: 3 padding cells
+        let db = cells(8, n_cells, w, 9);
+        let mut s = pir.setup(db.clone(), &mut ctx(31), &mut rng(31)).unwrap();
+        let bound = pir.plan_for(&s.public).unwrap().arrangement.cells();
+        assert_eq!(bound, 16);
+        for i in 0..bound {
+            let prep = pir
+                .prepare(&s.public, &mut s.client, &mut rng(i as u8 + 50))
+                .unwrap();
+            let (q, st) = pir.query_prepared(&s.public, prep, i).unwrap();
+            let ans = pir.answer(&s.public, &s.server, &q).unwrap();
+            let got = pir.recover_prepared(&s.public, st, &ans).unwrap();
+            let want = db
+                .cell(i)
+                .map_or_else(|| vec![0u16; w as usize], <[u16]>::to_vec);
+            assert_eq!(got, want, "{} index {i} (lane {})", S::NAME, i % 4);
+        }
+        let prep = pir.prepare(&s.public, &mut s.client, &mut rng(99)).unwrap();
+        let e = err_of(pir.query_prepared(&s.public, prep, bound));
+        assert_eq!(e.kind(), ErrorKind::IndexOutOfRange);
+        // The cold path of the same index agrees with the warm one.
+        let (q, st) = pir.query(&s.public, &mut s.client, 6, &mut rng(7)).unwrap();
+        let ans = pir.answer(&s.public, &s.server, &q).unwrap();
+        assert_eq!(
+            pir.recover(&s.public, &mut s.client, st, &ans).unwrap(),
+            db.cell(6).unwrap()
+        );
+    }
+    check(FrodoPir::tiny());
+    check(SimplePir::tiny());
+}
+
 /// The warm path is bound too: a `LwePrepared` made for one instance is refused by another.
 #[test]
 fn prepared_queries_are_bound_to_their_instance() {
@@ -745,7 +785,10 @@ fn wire_round_trips_and_hardening() {
     assert!(with_u32(12, 0).is_err(), "lanes 0");
     assert!(with_u32(16, 0).is_err(), "width 0");
     assert!(with_u32(4, 8193).is_err());
-    assert!(with_u32(8, 0).is_err());
+    assert!(with_u32(4, u32::MAX).is_err(), "n 2^32-1");
+    // `rows` has no ceiling on the wire: a huge value parses and the client's `Limits` refuse it
+    // before allocating (`client_limits_bound_the_expansion_of_a`).
+    assert!(with_u32(8, u32::MAX).is_ok());
     assert!(with_u32(12, u32::MAX).is_err());
     assert!(with_u32(16, u32::MAX).is_err());
     assert!(
@@ -956,6 +999,107 @@ fn frodo_default_stores_centered_cells_and_round_trips() {
     }
 }
 
+/// F-QUAL-E19: concurrent serving outside the timed contract. `answer(&self, ..)` reads the server
+/// state and writes nothing shared, and `LwePir` and `LweDb` are `Sync`, so any number of threads may
+/// answer against one `LweDb`; each thread gets the answers the serial run gave (the timed runs
+/// stay single-threaded). Checked for the reference kernel and, with the feature, the fast one.
+#[test]
+fn threads_answering_one_server_state_get_the_serial_answers() {
+    fn assert_sync<T: Sync>() {}
+    assert_sync::<LwePir<Frodo>>();
+    assert_sync::<LwePir<Simple>>();
+    assert_sync::<crate::LweDb>();
+    assert_sync::<LwePublic>();
+
+    fn check<S: LweScheme>(pir: LwePir<S>) {
+        let db = cells(8, 60, 4, 21);
+        let mut s = pir.setup(db, &mut ctx(41), &mut rng(41)).unwrap();
+        let queries: Vec<_> = (0..24u64)
+            .map(|i| {
+                pir.query(&s.public, &mut s.client, i, &mut rng(i as u8))
+                    .unwrap()
+                    .0
+            })
+            .collect();
+        let serial: Vec<_> = queries
+            .iter()
+            .map(|q| pir.answer(&s.public, &s.server, q).unwrap())
+            .collect();
+        std::thread::scope(|scope| {
+            let workers: Vec<_> = (0..8usize)
+                .map(|t| {
+                    let (pir, pp, server, queries) = (&pir, &s.public, &s.server, &queries);
+                    scope.spawn(move || {
+                        // Each worker walks the queries from its own offset.
+                        (0..queries.len())
+                            .map(|k| {
+                                let i = (k + 3 * t) % queries.len();
+                                (i, pir.answer(pp, server, &queries[i]).unwrap())
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            for w in workers {
+                for (i, ans) in w.join().unwrap() {
+                    assert_eq!(ans, serial[i], "{} query {i}", S::NAME);
+                }
+            }
+        });
+    }
+    check(FrodoPir::tiny());
+    check(SimplePir::tiny());
+    #[cfg(feature = "fast-kernel")]
+    check(FrodoPir::tiny().with_kernel(KernelProfile::Fast).unwrap());
+}
+
+/// SHA-256 (hex) of a byte string.
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    use std::fmt::Write;
+    Sha256::digest(bytes)
+        .iter()
+        .fold(String::new(), |mut acc, b| {
+            let _ = write!(acc, "{b:02x}");
+            acc
+        })
+}
+
+/// F-LWEB-03: a known-answer test of the production pipeline (`ctx.seed().derive("lwe/matrix")`,
+/// reshape, lift, expand, hint, wire encoding) at the shipped defaults: the digest of the encoded
+/// `Public` pins the matrix seed derivation, the lift (centering included) and the hint. The values
+/// are what the code produced when the test was written (they pin current behaviour; they are
+/// not an independent recomputation), on a fixed 2048 x 8 `CellArray` at `kappa = 9`, `Lanes(8)`.
+#[test]
+fn setup_known_answer_at_the_shipped_defaults() {
+    fn digest_of<S: LweScheme>(pir: LwePir<S>) -> String {
+        let db = cells(9, 2048, 8, 5);
+        let s = pir
+            .with_shape(ShapePolicy::Lanes(8))
+            .setup(db, &mut ctx(7), &mut rng(7))
+            .unwrap();
+        assert_eq!((s.public.rows(), s.public.lanes()), (256, 8));
+        sha256_hex(&s.public.to_bytes())
+    }
+    let frodo = digest_of(FrodoPir::new(space(9)).unwrap());
+    let simple = digest_of(SimplePir::new(space(9)).unwrap());
+    assert_eq!(
+        frodo, "33c012726d04bc13d73a786123742ab58aa9ab6efa0811395fc1571f126e3d14",
+        "FrodoPIR (centered cells) Public digest"
+    );
+    assert_eq!(
+        simple, "bb71b629ecdef9653dc9b55a7be5bdb0f052bd0883733b6a9bdf6ecd3e4775cf",
+        "SimplePIR (centered cells) Public digest"
+    );
+    // The representation is part of the pinned bytes: canonical Frodo cells give another Public.
+    let canonical = digest_of(
+        FrodoPir::new(space(9))
+            .unwrap()
+            .with_centering(crate::Centering::Canonical),
+    );
+    assert_ne!(canonical, frodo);
+}
+
 #[cfg(feature = "fast-kernel")]
 #[test]
 fn fast_profile_is_bit_equal_to_reference() {
@@ -1138,6 +1282,8 @@ fn max_kappa_through_the_pir() {
             space: sp,
         })
     });
-    assert!(got.is_some_and(|sp| sp.kappa() >= 9), "{got:?}");
+    // The exact value, so a `max_kappa` that returned the ceiling (16) cannot pass: SimplePIR's
+    // Gaussian tail meets 2^-41 at kappa = 9 and misses it at 10 (app_pq.rs pins the same at S-256).
+    assert_eq!(got.map(PlainSpace::kappa), Some(9), "{got:?}");
     let _ = (Frodo::NAME, Simple::NAME);
 }

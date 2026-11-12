@@ -14,7 +14,7 @@
 //! twin on the identical input and assert `==`, at a shape big enough to
 //! clear each fan-out's own size threshold
 //! (`crate::parallel::{PAR_MIN_WORDS, PAR_MIN_HINT_MACS}`) —
-//! asserted explicitly, per file `fixture_exceeds_parallel_thresholds`,
+//! asserted explicitly, by `fixture_exceeds_parallel_thresholds`,
 //! so a shrunk fixture could never silently stop exercising the fan-out
 //! (IKPIR PR #23's lesson). `threads = 4` is forced explicitly rather
 //! than read from any environment, so a 1-core

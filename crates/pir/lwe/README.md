@@ -12,7 +12,7 @@ arithmetic (`src/arith.rs`) are verbatim.
 | catalogue id | `frodo` | `simple` |
 | LWE dimension `n` | 1566 | 1275 |
 | secret / error | ternary / ternary | uniform over `Z_q` / discrete Gaussian, sigma = 6.4 |
-| database cells | centered in `[-p/2, p/2)` (D116; LanePIR: canonical in `[0, p)`) | centered in `[-p/2, p/2)` |
+| database cells | centered in `[-p/2, p/2)` (D116; the LanePIR repository stored them canonical in `[0, p)`) | centered in `[-p/2, p/2)` |
 | default shape policy | `OnePerRow` | `Square` |
 
 `q = 2^32` is native `u32` wrapping arithmetic, `p = 2^kappa` with `kappa` in 1..=16
@@ -34,7 +34,7 @@ Shape policies resolve `N` cells of width `w` into `rho` rows and `L` lanes
 | query | `4 rho` (`encoded_len = 4 + 4 rho`) |
 | answer = partial | `4 omega` |
 | hint `H` | `4 n omega` |
-| public | `4 n omega + 52` (20-byte header, 32-byte matrix seed, hint) |
+| public | `4 n omega + 52` (20-byte header, 32-byte matrix seed, hint); `encoded_len = 56 + 4 n omega` |
 | server resident | `4 rho omega` |
 | client resident | `4 rho n + 4 n omega` while `A` is resident |
 
@@ -66,8 +66,9 @@ Sigma_hom at kappa = 8, w = 1032: `-3985.7`; LanePIR-F: delta_lin `-1090.74`, de
 `-55.2` / `-55.4`, `-53.2` / `-53.4`, `-1002.4`, and `-267.41` / `-269.41`. LanePIR's
 Hoeffding values for those canonical cells (`-34.0`, `-32.0`, `-176.996` /
 `-178.996`) are pinned as a test-local reference in `src/bounds.rs`. At LanePIR's paper
-geometry (rho = 255 000) the centered Bernstein form reaches `-59.7` (omega = 940) and
-`-57.8` (omega = 3672) at kappa = 10, so the Frodo shapes pass the `2^-41` target there and
+geometry (rho = 255 000, omega = 940 and 3672, which are the kappa = 9 widths) the centered
+Bernstein form reaches `-59.7` and `-57.8` at kappa = 10 (at the kappa = 10 widths of the
+AWS run, omega = 848 and 3304, it reaches `-60.6` and `-58.6`), so the Frodo shapes pass the `2^-41` target there and
 fail at kappa = 11; the SimplePIR shapes fail at kappa = 10.
 
 ## Setup
@@ -78,6 +79,28 @@ pass, centering included), `expand` (ChaCha20 from `ctx.seed().derive("lwe/matri
 `hint`. The reference path is single-threaded; with `ctx.threads() > 1` the parallel
 twins run and are bit-identical. The library reads no environment variable. `rng` is
 unused: LWE secrets are drawn per query.
+
+## Security claim
+
+`PirInfo.security` is `128 bits` with the assumption string `LWE (classical core-SVP, LanePIR
+docs/parameters.md)`, reported exactly for the default `n` and centering of each flavor (D105,
+D82 (7)) and `None` otherwise. What the repository and the final paper state about the estimate:
+
+| | `FrodoPir` | `SimplePir` |
+|---|---|---|
+| LWE dimension `n` | 1566 | 1275 |
+| modulus | `q = 2^32` | `q = 2^32` |
+| secret | ternary | uniform over `Z_q` |
+| error | ternary | discrete Gaussian, sigma = 6.4 |
+| claim | 128 bits of core-SVP hardness | 128 bits of core-SVP hardness |
+
+The paper (Section VII-A, "Parameters") takes `n = 1275` and `n = 1566` from RisePIR "for 128 bits of
+core-SVP hardness" and cites the lattice estimator; the secret and error laws are in its appendix
+"Settings". **Not recorded in this repository:** the estimator invocation and its output, namely the
+number of samples `m` the estimate assumes (the query uses `m = rho` samples), the cost model, the
+estimator version and the reported bit-security per row. The LanePIR page that the claim string cites
+also states only the 128-bit figure. The author must supply the script and output before the claim is
+reproducible from this repository; until then it is the paper's claim, not a measured one.
 
 ## Limits, targets, secrets
 
@@ -97,6 +120,14 @@ branches on acceptance, so it is **not** constant time (a constant-time sampler 
 the RNG stream and every pinned answer). The reference profile is not otherwise hardened
 against co-located cache or branch observers.
 
+## Concurrent serving
+
+Outside the timed contract, one `LweDb` can serve many threads: `answer` takes `&self` and the
+server state by reference and writes nothing shared, `LwePir`, `LweDb` and `LwePublic` are `Sync`, and
+each thread gets the answers a serial run gives (`threads_answering_one_server_state_get_the_serial_answers`).
+The timed paths stay single-threaded; `KernelProfile::Fast` only fans one answer out over row blocks.
+A client (`LweClient`, `query`, `recover`) is per-user mutable state and is not shared.
+
 ## Features
 
 `fast-kernel` enables `KernelProfile::Fast`: threaded row blocks over the same kernel,
@@ -105,6 +136,9 @@ of `D` per thread run as one call on the calling thread; the worker count is res
 
 ## Tests
 
-Unit and ported tests run with `cargo test -p keyword-pir-lwe --all-features`. The four
+Unit and ported tests run with `cargo test -p keyword-pir-lwe --all-features`. The seven
 paper-scale `noise_margin_*` probes are `#[ignore]`; run them in release, one at a time:
-`cargo test -p keyword-pir-lwe --release -- --ignored noise_margin`.
+`cargo test -p keyword-pir-lwe --release -- --ignored noise_margin`. Four are LanePIR's port-fidelity
+probes (canonical FrodoPIR cells at kappa 9, a cliff at 11); three probe the shipped centered
+FrodoPIR shapes of the AWS run (`lanepir-f` and `risepir-f` at kappa 10, `kpir-hash-f@256` at 11,
+clean at the recipe kappa and a cliff two bits above it).
