@@ -66,7 +66,10 @@
 # may be gone, so it is fetched while the agent is there. It never prompts
 # (GIT_TERMINAL_PROMPT=0, ssh BatchMode); on failure the script stops with the
 # fix. Keep the `ssh -A` session open until the log says the baselines were
-# fetched; a new VM must accept GitHub's host key first (`ssh -T git@github.com`).
+# fetched. A new VM needs GitHub's host key first: scripts/cloud/provision.sh
+# installs it, checked against GitHub's published fingerprints. Without the
+# baselines step no agent is needed: deliver the repository as a git bundle
+# (scripts/cloud/provision.sh --repo FILE).
 #
 # VM A: --verify-pins --only machine,toolchain,pins,params,table2,expansion,appb,report
 # VM B: --verify-pins --only machine,toolchain,pins,params,table3,setup,baselines,report,drift
@@ -499,7 +502,7 @@ if _will_run baselines; then
     log "[preflight] fetching the baselines at their pinned commits (baselines.sh --fetch-only)"
     if ! GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -o BatchMode=yes" \
       "$SCRIPT_DIR/baselines.sh" --fetch-only 2>&1 | tee -a "$LOG_FILE" >&2; then
-      die "reproduce-paper: the baselines could not be fetched; the baselines step would fail hours from now. Connect with 'ssh -A' (a forwarded agent) or run 'gh auth login' and set KWPIR_CHALAMET_REPO_URL to an https URL; on a new VM accept GitHub's host key first ('ssh -T git@github.com')."
+      die "reproduce-paper: the baselines could not be fetched; the baselines step would fail hours from now. Connect with 'ssh -A' (a forwarded agent) or run 'gh auth login' and set KWPIR_CHALAMET_REPO_URL to an https URL; on a new VM run scripts/cloud/provision.sh first, which installs GitHub's host key."
     fi
   fi
 fi
