@@ -8,13 +8,14 @@ with `path = dyn` never enter paper tables (D34).
 
 `erase(p).additive().linear().finish()` returns one `DynPir`. It implements `IndexPir`,
 `AdditivePir` and `LinearAnswerPir`; a capability that was not declared is `Unsupported` through
-`additive_available()` and `linear_available()`. `.additive()` and `.linear()` carry the trait
+`additive_available()` and `linear_available()`, and a declared one is as available as the wrapped PIR
+says (the call is forwarded). `.additive()` and `.linear()` carry the trait
 bounds in their `where` clauses, so a flag can be set only by a type that has the trait (there is no
 specialization). `DynPir::info().caps` reports `ADDITIVE` and `LINEAR_ANSWER` exactly as declared.
 
 | Typed | `DynPir` |
 |---|---|
-| `Public` | `DynPublic`: `Bound` (decoded, validated, shared) or `Raw` (from a transport) |
+| `Public` | `DynPublic`: `Bound` (decoded, validated, shared; only this crate builds one) or `Raw` (from a transport) |
 | `Query`, `Answer` | `Msg`: `Typed` or `Raw { payload, bytes }` |
 | `ClientPriv`, `QueryState`, `Partial` | `Box<dyn Any + Send>` |
 | `ServerDb` | `Box<dyn Any + Send + Sync>` |
@@ -28,11 +29,19 @@ against the decoded value.
 
 `Wire::decode` is context-free, so a decoded `DynPublic` is `Raw`; every call rejects it with
 `Mismatch`. `DynPir::bind_public(bytes)` (inner encoding) or `DynPir::bind(&raw)` decodes it once,
-checks that `plan_for` accepts it, and caches the parsed object. Corrupt, truncated or foreign
-bytes are `Wire` or `Mismatch`, never a panic.
+checks that `plan_for` accepts it, and caches the parsed object. `bind` also checks the declared
+`payload_len` of a raw public against the bound value (`Wire` on a difference) and a bound public
+against the PIR's type (`Mismatch`). Corrupt, truncated or foreign bytes are `Wire` or `Mismatch`,
+never a panic.
 
-Downcasts all go through one helper that reborrows with `&mut **b`: `&mut Box<dyn Any>` coerces as
-the Box itself and `downcast_mut` silently returns `None` otherwise. A failed downcast is
+A `Public` that nests other `DynPublic`s (a compiler's, a keyword-level one) is decoded with its
+parts raw, so it is bound together with them: the erased adapter or keyword object is built with a
+hook that binds each part with the component that owns it (`AdapterBuilder::bind_parts`,
+`DynLinearAdapter::with_parts`, `EraseBound`), and `bind_public` runs it before validating. The
+catalogue's `assemble` sets these hooks, so `bind_public` works on every assembled scheme.
+
+Every downcast reborrows with `&mut **b` where it needs a `&mut` (`&mut Box<dyn Any>` coerces as
+the Box itself and `downcast_mut` silently returns `None` otherwise). A failed downcast is
 `Mismatch`.
 
 ## Adapter level (D33a, D63)
@@ -48,14 +57,21 @@ builds a `DynAdapter`; each declaring method has the `where A: Trait` clause.
 (spike (a), see `tests/spike_erase_linear_lane.rs`); `DynAdapterAny` is the enum of the three.
 
 The typed adapter traits are infallible. An erased call with an unbound or foreign `Public` degrades
-(no probes, `None`, empty geometry, bounds of `1`, an empty dense query vector) and never panics.
-Bind a `Public` with `bind_public` before use; `encode` returns a bound one.
+(no probes, `None`, empty geometry, bounds of `1`, an empty dense query vector) and never panics;
+the `Result`-returning calls of `erased()` report `Mismatch` instead. Bind a `Public` with
+`bind_public` or `bind` before use; `encode` returns a bound one. `bind_public` rejects a public
+that describes no cells or a zero cell width, a partite one whose parts differ from its probes,
+and a linear one with no rows, lanes or cell width. A lane structure's `Public` is derived from a
+seed and has no shape to compare, so its encoding is checked for form only.
 
 ## Keyword level
 
-`ErasedKeywordPir` is the object-safe keyword PIR; `Erase<K>` wraps any typed `KeywordPir`.
-`trace` returns a `TraceTree`. `Erase<K>::trace` gives the construction-level facts only; the
-catalogue's `assemble` can return richer trees.
+`ErasedKeywordPir` is the object-safe keyword PIR; `Erase<K>` wraps any typed `KeywordPir`, and
+`EraseBound<K>` any whose `Public` nests `DynPublic`s (every scheme `assemble` builds). `trace`
+returns a `TraceTree` of construction-level facts only: the construction, its theorem, `d`, the
+instances, the key length and the public size, and `server_view = attached` when the server
+view is given. It records no per-key probes, parts or lanes. `keyword_pir_erased::describe` is
+the one implementation of those facts.
 
 ## Spike (b): the autoref probe (D33 layer 2)
 

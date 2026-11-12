@@ -209,23 +209,30 @@ impl Wire for Msg {
     }
 }
 
+/// A decoded and validated `Public`, shared. Only this crate builds one: a `Bound` public always went through
+/// `setup`, `encode` or a `bind_public` that validated it, so its `payload` is the value's own.
+#[derive(Clone)]
+pub struct BoundPublic {
+    parsed: Arc<dyn ErasedWire>,
+    payload: u64,
+}
+
 /// A `Public` of the erased layer (PIR or adapter): decoded, validated and cached **once** at the boundary (P4).
 ///
 /// `Wire::decode` is context-free and yields [`DynPublic::Raw`]; a raw public is rejected by every call
 /// (`Mismatch`) and must first be bound with `DynPir::bind_public` (or the adapter's), because re-parsing a
 /// multi-megabyte hint on every `answer` would dominate the cost. Cloning shares the parsed object.
+///
+/// Only this crate constructs [`DynPublic::Bound`] (its payload is private), so a bound public is validated by
+/// construction. A `Public` that nests other `DynPublic`s (a keyword-level public, a compiler's public) is bound
+/// together with its parts, by the hook its erased object was built with.
 #[derive(Clone)]
 pub enum DynPublic {
     /// Decoded and validated; the typed object is shared.
-    Bound {
-        /// The typed `Public`.
-        parsed: Arc<dyn ErasedWire>,
-        /// Its `payload_len`.
-        payload: u64,
-    },
+    Bound(BoundPublic),
     /// Inner encoding from a transport; not yet bound.
     Raw {
-        /// `payload_len` the sender declared.
+        /// `payload_len` the sender declared; `bind` checks it against the bound value.
         payload: u64,
         /// The inner encoding.
         bytes: Vec<u8>,
@@ -233,25 +240,25 @@ pub enum DynPublic {
 }
 
 impl DynPublic {
-    /// Wrap a typed, already validated value.
-    pub fn bound<T: Wire + Any + Send + Sync>(t: T) -> DynPublic {
-        DynPublic::Bound {
+    /// Wrap a typed value that the caller has validated.
+    pub(crate) fn bound<T: Wire + Any + Send + Sync>(t: T) -> DynPublic {
+        DynPublic::Bound(BoundPublic {
             payload: u64_of(Wire::payload_len(&t)),
             parsed: Arc::new(t),
-        }
+        })
     }
 
     /// True for [`DynPublic::Bound`].
     pub fn is_bound(&self) -> bool {
-        matches!(self, DynPublic::Bound { .. })
+        matches!(self, DynPublic::Bound(_))
     }
 
     /// The inner encoding (what `DynPir::bind_public` accepts).
     pub fn inner_bytes(&self) -> Vec<u8> {
         match self {
-            DynPublic::Bound { parsed, .. } => {
-                let mut v = Vec::with_capacity(parsed.encoded_len());
-                parsed.encode_into(&mut v);
+            DynPublic::Bound(b) => {
+                let mut v = Vec::with_capacity(b.parsed.encoded_len());
+                b.parsed.encode_into(&mut v);
                 v
             }
             DynPublic::Raw { bytes, .. } => bytes.clone(),
@@ -261,14 +268,41 @@ impl DynPublic {
     /// Borrow the typed value: [`Error::Mismatch`] when unbound or of another type.
     pub fn borrow<T: Any>(&self) -> Result<&T> {
         match self {
-            DynPublic::Bound { parsed, .. } => {
-                parsed.as_any().downcast_ref::<T>().ok_or(Error::Mismatch {
+            DynPublic::Bound(b) => b
+                .parsed
+                .as_any()
+                .downcast_ref::<T>()
+                .ok_or(Error::Mismatch {
                     what: "public parameters of another PIR or adapter",
-                })
-            }
+                }),
             DynPublic::Raw { .. } => Err(Error::Mismatch {
                 what: "unbound public parameters: call bind_public first",
             }),
+        }
+    }
+
+    /// The common body of every `bind`: a raw public is bound from its bytes (`bind_public`) and its declared
+    /// `payload_len` must equal the bound value's; a bound public must be accepted by `check_bound` (it is of
+    /// the right type) and is returned as is (shared).
+    pub(crate) fn bind_with(
+        &self,
+        bind_public: impl FnOnce(&[u8]) -> Result<DynPublic>,
+        check_bound: impl FnOnce(&DynPublic) -> Result<()>,
+    ) -> Result<DynPublic> {
+        match self {
+            DynPublic::Bound(_) => {
+                check_bound(self)?;
+                Ok(self.clone())
+            }
+            DynPublic::Raw { payload, bytes } => {
+                let bound = bind_public(bytes)?;
+                if u64_of(Wire::payload_len(&bound)) != *payload {
+                    return Err(Error::Wire {
+                        what: "payload_len header does not match the value",
+                    });
+                }
+                Ok(bound)
+            }
         }
     }
 }
@@ -276,8 +310,8 @@ impl DynPublic {
 impl fmt::Debug for DynPublic {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            DynPublic::Bound { payload, .. } => {
-                write!(f, "DynPublic::Bound({payload} payload bytes)")
+            DynPublic::Bound(b) => {
+                write!(f, "DynPublic::Bound({} payload bytes)", b.payload)
             }
             DynPublic::Raw { payload, bytes } => {
                 write!(
@@ -293,21 +327,23 @@ impl fmt::Debug for DynPublic {
 impl Wire for DynPublic {
     fn payload_len(&self) -> usize {
         match self {
-            DynPublic::Bound { payload, .. } | DynPublic::Raw { payload, .. } => usize_of(*payload),
+            DynPublic::Bound(BoundPublic { payload, .. }) | DynPublic::Raw { payload, .. } => {
+                usize_of(*payload)
+            }
         }
     }
     fn encoded_len(&self) -> usize {
         FRAMING_BYTES
             + match self {
-                DynPublic::Bound { parsed, .. } => parsed.encoded_len(),
+                DynPublic::Bound(b) => b.parsed.encoded_len(),
                 DynPublic::Raw { bytes, .. } => bytes.len(),
             }
     }
     fn encode_into(&self, out: &mut Vec<u8>) {
         match self {
-            DynPublic::Bound { parsed, payload } => {
-                put_frame(out, usize_of(*payload), parsed.encoded_len());
-                parsed.encode_into(out);
+            DynPublic::Bound(b) => {
+                put_frame(out, usize_of(b.payload), b.parsed.encoded_len());
+                b.parsed.encode_into(out);
             }
             DynPublic::Raw { payload, bytes } => {
                 put_frame(out, usize_of(*payload), bytes.len());
@@ -324,12 +360,15 @@ impl Wire for DynPublic {
     }
 }
 
-/// Bind `bytes` as a `T`: decode, run `validate` on the value, and wrap it.
+/// Bind `bytes` as a `T`: decode, bind the `DynPublic`s the value nests (`bind_parts`), run `validate` on the
+/// value, and wrap it.
 pub(crate) fn bind_as<T: Wire + Any + Send + Sync>(
     bytes: &[u8],
+    bind_parts: impl FnOnce(&mut T) -> Result<()>,
     validate: impl FnOnce(&T) -> Result<()>,
 ) -> Result<DynPublic> {
-    let v = T::from_bytes(bytes)?;
+    let mut v = T::from_bytes(bytes)?;
+    bind_parts(&mut v)?;
     validate(&v)?;
     Ok(DynPublic::bound(v))
 }

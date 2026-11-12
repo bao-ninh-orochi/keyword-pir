@@ -31,6 +31,20 @@
 //! }
 //! ```
 //!
+//! A bound public is validated by construction: only this crate builds [`DynPublic::Bound`], while a raw one
+//! (`DynPublic::Raw`, what a transport delivers) can be built by anyone and is bound with `bind_public` or `bind`.
+//!
+//! ```
+//! use keyword_pir_erased::DynPublic;
+//! let raw = DynPublic::Raw { payload: 0, bytes: Vec::new() };
+//! assert!(!raw.is_bound());
+//! ```
+//!
+//! ```compile_fail
+//! use keyword_pir_erased::DynPublic;
+//! let _ = DynPublic::bound(vec![1u8]);
+//! ```
+//!
 //! The checked newtypes implement exactly the markers they name: `DynMergeable` is `Mergeable`, `DynPartite` is
 //! not.
 //!
@@ -53,18 +67,20 @@ pub mod pir;
 mod wire;
 
 pub use adapter::{
-    AdapterBuilder, AdapterCaps, AsDynAdapter, DynAdapter, DynMergeable, DynPartite,
+    AdapterBuilder, AdapterCaps, AsDynAdapter, BindParts, DynAdapter, DynMergeable, DynPartite,
     DynPartiteMergeable, DynPartitePick, DynSum, DynUnitWindowedPick, DynUnitWindowedSum,
     DynWindowed, DynWindowedMergeable, DynWindowedPick, DynWindowedSum, ErasedAdapter,
     ErasedEncoded, PrivateBox, erase_adapter,
 };
-pub use keyword::{Erase, ErasedKeywordPir, ErasedKeywordSetup, TraceTree};
+pub use keyword::{
+    BindKeywordParts, Erase, EraseBound, ErasedKeywordPir, ErasedKeywordSetup, TraceTree, describe,
+};
 pub use linear::{
-    DynAdapterAny, DynItem, DynLaneStructure, DynLinearAdapter, ErasedLaneStructure,
-    ErasedLinearAdapter, ErasedLinearEncoded, LaneBox,
+    BindLinearParts, DynAdapterAny, DynItem, DynLaneStructure, DynLinearAdapter,
+    ErasedLaneStructure, ErasedLinearAdapter, ErasedLinearEncoded, LaneBox,
 };
 pub use pir::{
     Builder, ClientBox, DynPir, ErasedAdditive, ErasedCore, ErasedLinear, ErasedSetup, PartialBox,
     ServerBox, StateBox, erase,
 };
-pub use wire::{DynPublic, ErasedWire, FRAMING_BYTES, Msg};
+pub use wire::{BoundPublic, DynPublic, ErasedWire, FRAMING_BYTES, Msg};

@@ -103,6 +103,8 @@ pub trait ErasedCore: Send + Sync {
 
 /// Generic-free twin of the methods [`AdditivePir`] adds.
 pub trait ErasedAdditive: Send + Sync {
+    /// [`AdditivePir::additive_available`].
+    fn available(&self) -> Result<()>;
     /// [`AdditivePir::alignment_hint`].
     fn alignment_hint(&self) -> AlignmentHint;
     /// [`AdditivePir::plan_sum`].
@@ -144,6 +146,8 @@ pub trait ErasedAdditive: Send + Sync {
 
 /// Generic-free twin of the methods [`LinearAnswerPir`] adds.
 pub trait ErasedLinear: Send + Sync {
+    /// [`LinearAnswerPir::linear_available`].
+    fn available(&self) -> Result<()>;
     /// [`LinearAnswerPir::plan_matrix`].
     fn plan_matrix(&self, shape: &MatrixShape) -> Result<Plan>;
     /// [`LinearAnswerPir::setup_matrix`].
@@ -259,7 +263,7 @@ impl<P: IndexPir + Send + Sync + 'static> ErasedCore for CoreImpl<P> {
         self.0.log2_correctness(pp.borrow::<P::Public>()?)
     }
     fn bind_public(&self, bytes: &[u8]) -> Result<DynPublic> {
-        bind_as::<P::Public>(bytes, |pp| self.0.plan_for(pp).map(drop))
+        bind_as::<P::Public>(bytes, |_| Ok(()), |pp| self.0.plan_for(pp).map(drop))
     }
 }
 
@@ -270,6 +274,9 @@ fn publics<'a, P: IndexPir>(pps: &[&'a DynPublic]) -> Result<Vec<&'a P::Public>>
 struct AddImpl<P>(Arc<P>);
 
 impl<P: AdditivePir + Send + Sync + 'static> ErasedAdditive for AddImpl<P> {
+    fn available(&self) -> Result<()> {
+        self.0.additive_available()
+    }
     fn alignment_hint(&self) -> AlignmentHint {
         self.0.alignment_hint()
     }
@@ -347,6 +354,9 @@ impl<P: AdditivePir + Send + Sync + 'static> ErasedAdditive for AddImpl<P> {
 struct LinImpl<P>(Arc<P>);
 
 impl<P: LinearAnswerPir + Send + Sync + 'static> ErasedLinear for LinImpl<P> {
+    fn available(&self) -> Result<()> {
+        self.0.linear_available()
+    }
     fn plan_matrix(&self, shape: &MatrixShape) -> Result<Plan> {
         self.0.plan_matrix(shape)
     }
@@ -417,6 +427,7 @@ pub struct Builder<P> {
 ///
 /// There is no blanket capability detection (no specialization): each method has a `where` clause that proves the
 /// trait, so a flag can be set only by a type that has it.
+#[must_use]
 pub fn erase<P: IndexPir + Send + Sync + 'static>(p: P) -> Builder<P> {
     let p = Arc::new(p);
     Builder {
@@ -447,6 +458,7 @@ impl<P: LinearAnswerPir + Send + Sync + 'static> Builder<P> {
 
 impl<P> Builder<P> {
     /// Finish the erased PIR.
+    #[must_use]
     pub fn finish(self) -> DynPir {
         DynPir {
             core: self.core,
@@ -474,12 +486,14 @@ impl DynPir {
         self.core.bind_public(bytes)
     }
 
-    /// Bind a public that arrived as raw bytes from a transport; a bound one is returned as is (shared).
+    /// Bind a public that arrived as raw bytes from a transport: its declared `payload_len` must equal the bound
+    /// value's ([`Error::Wire`] otherwise). A bound public must be of this PIR ([`Error::Mismatch`] otherwise) and
+    /// is returned as is (shared).
     pub fn bind(&self, pp: &DynPublic) -> Result<DynPublic> {
-        match pp {
-            DynPublic::Bound { .. } => Ok(pp.clone()),
-            DynPublic::Raw { bytes, .. } => self.bind_public(bytes),
-        }
+        pp.bind_with(
+            |bytes| self.bind_public(bytes),
+            |bound| self.core.plan_for(bound).map(drop),
+        )
     }
 
     fn add(&self) -> Result<&dyn ErasedAdditive> {
@@ -597,7 +611,7 @@ impl AdditivePir for DynPir {
     type Partial = PartialBox;
 
     fn additive_available(&self) -> Result<()> {
-        self.add().map(drop)
+        self.add()?.available()
     }
     fn alignment_hint(&self) -> AlignmentHint {
         self.add
@@ -648,7 +662,7 @@ impl AdditivePir for DynPir {
 
 impl LinearAnswerPir for DynPir {
     fn linear_available(&self) -> Result<()> {
-        self.lin().map(drop)
+        self.lin()?.available()
     }
     fn plan_matrix(&self, shape: &MatrixShape) -> Result<Plan> {
         self.lin()?.plan_matrix(shape)

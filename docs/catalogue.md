@@ -27,7 +27,7 @@ Additive and linear-answer. The default arrangement answers one record, so Sigma
 | parameter | type | default | range | meaning |
 |---|---|---|---|---|
 | kappa | int | 9 | 1..=16 | bits per matrix element; the plaintext space is Z_{2^kappa} |
-| n | int | 0 | 0..=65536 | LWE dimension; 0 is the scheme default (frodo 1566, simple 1275) |
+| n | int | 0 | 0..=8192 | LWE dimension, at most 8192 (the LWE crate's limit); 0 is the scheme default (frodo 1566, simple 1275) |
 | shape | string | auto | - | matrix arrangement: auto (the flavor's default), one_per_row, square or lanes(L) |
 
 ### `model-linear`
@@ -64,7 +64,7 @@ Additive and linear-answer. The default arrangement packs several records per an
 | parameter | type | default | range | meaning |
 |---|---|---|---|---|
 | kappa | int | 9 | 1..=16 | bits per matrix element; the plaintext space is Z_{2^kappa} |
-| n | int | 0 | 0..=65536 | LWE dimension; 0 is the scheme default (frodo 1566, simple 1275) |
+| n | int | 0 | 0..=8192 | LWE dimension, at most 8192 (the LWE crate's limit); 0 is the scheme default (frodo 1566, simple 1275) |
 | shape | string | auto | - | matrix arrangement: auto (the flavor's default), one_per_row, square or lanes(L) |
 
 ## Leaf adapters
@@ -260,8 +260,8 @@ Takes a lane structure; `ribbon` under it means `ribbon-lane` (D99).
 | parameter | type | default | range | meaning |
 |---|---|---|---|---|
 | eta | int | 4 | 1..=4096 | lanes offered a key before a new lane opens |
-| l0 | int | 0 | 0..=4096 | initial lanes (0 grows the lanes as keys arrive) |
-| rho | string | fit_square(0.99) | - | row policy: fit_square(fill), target_load(load,step,max_retries) or explicit(rho) |
+| l0 | int | 0 | 0..=4096 | initial lanes (0 grows the lanes as keys arrive); omitted in a recipe or on the command line it is `auto`: 0 for simple, 4 for frodo |
+| rho | string | fit_square(0.99) | - | row policy: fit_square(fill), target_load(load,step,max_retries) or explicit(rho); omitted in a recipe or on the command line it is `auto`: fit_square(0.99) for simple, target_load(0.99,0.0025,8) for frodo |
 
 ### `firstfit`
 

@@ -1,206 +1,425 @@
-//! Golden tests of Tables II and III: synthetic CSVs that reproduce the strings
-//! `paper/main/main.tex` prints today, exactly; the Table III rule with the
-//! authors' code (dagger rows); `--table2-from` / `--table3-from` selection; the
-//! latest-run, averaging and contract-row filters.
+//! Tables II to V from the archived paper run with edits: which rows reach a table
+//! (contract flags, latest run, machines), how repeats are averaged and checked, bold
+//! marks, incomplete and missing rows, the setup contract, and the figure data.
 
-use keyword_pir_bench::report::ids::{Group, paper_ids};
-use keyword_pir_bench::report::{
-    BaselineMode, Csv, External, Rec, RecExt, Report, ReportInput, ReportOptions, generate,
-};
-use std::path::PathBuf;
+mod support;
 
-fn fx(path: &str) -> String {
-    let p = format!("{}/tests/fixtures/{path}", env!("CARGO_MANIFEST_DIR"));
-    std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p}: {e}"))
+use keyword_pir_bench::report::{Csv, IssueKind, Rec, RecExt, ReportInput, Severity};
+use support::{archive_answer, block, csv, input, kinds, make, row_of, set};
+
+fn answer(i: &mut ReportInput) -> &mut Vec<Rec> {
+    i.answer.as_mut().unwrap()
 }
 
-fn csv(path: &str) -> Csv {
-    Csv::parse(path, &fx(path)).expect(path)
+/// The `T2` time of LanePIR-S at 256 B as printed.
+fn lane_time(i: &ReportInput) -> String {
+    make(i).values["T2-LANE-S-T256"].clone()
 }
 
-fn rows(path: &str) -> Vec<Rec> {
-    csv(path).rows
-}
+// ---------------------------------------------------------------------------
+// Row selection
+// ---------------------------------------------------------------------------
 
-fn external(dir: &str) -> External {
-    let b = format!("{dir}/baselines");
-    External {
-        ikpir: Some(csv(&format!(
-            "{b}/ikpir/ikpir-server/ikpir_headtohead_server_answer.csv"
-        ))),
-        kpir_index: Some(csv(&format!("{b}/kpir/kpir-index/kpir_headtohead.csv"))),
-        chalamet: Some(csv(&format!("{b}/chalamet/chalamet_server_answer.csv"))),
-        provenance: Some(csv(&format!("{b}/baselines_provenance.csv"))),
-    }
-}
-
-fn input(ext: Option<&str>) -> ReportInput {
-    ReportInput {
-        table2: Some(rows("synthetic/answer_t2.csv")),
-        table3: Some(rows("synthetic/answer_t3.csv")),
-        setup: rows("synthetic/setup.csv"),
-        params: rows("synthetic/params.csv"),
-        expansion: rows("synthetic/expansion.csv"),
-        appb: rows("synthetic/appb.csv"),
-        external: ext.map(external).unwrap_or_default(),
-        figure_baseline: Some(csv("figure_old.csv")),
-        ..ReportInput::default()
-    }
-}
-
-fn opts(mode: BaselineMode) -> ReportOptions {
-    ReportOptions {
-        results_dir: PathBuf::from("."),
-        table2_from: Some(PathBuf::from("run-A")),
-        table3_from: Some(PathBuf::from("run-B")),
-        baselines: mode,
-        ..ReportOptions::default()
-    }
-}
-
-fn report_of(i: &ReportInput, mode: BaselineMode) -> Report {
-    generate(i, &opts(mode))
-}
-
-fn report(ext: Option<&str>, mode: BaselineMode) -> Report {
-    report_of(&input(ext), mode)
-}
-
-/// Compare with a golden file; `KWPIR_BLESS=1` rewrites it.
-fn golden(name: &str, actual: &str) {
-    let path = format!(
-        "{}/tests/fixtures/golden/{name}",
-        env!("CARGO_MANIFEST_DIR")
+#[test]
+fn only_the_latest_run_of_a_cell_is_used() {
+    let mut i = input();
+    let mut later = row_of(answer(&mut i), "lanepir-s@256");
+    later.insert(
+        "run_id".into(),
+        "20261011T083155Z-ip-172-31-38-195+r20261012T000000Z".into(),
     );
-    if std::env::var("KWPIR_BLESS").as_deref() == Ok("1") {
-        std::fs::create_dir_all(format!(
-            "{}/tests/fixtures/golden",
-            env!("CARGO_MANIFEST_DIR")
-        ))
+    later.insert("answer_mean_ns".into(), "50000000".into());
+    later.insert("answer_meas_mean_ns".into(), "50000000".into());
+    answer(&mut i).push(later);
+    assert_eq!(lane_time(&i), "50.0");
+}
+
+#[test]
+fn repeats_of_the_latest_run_are_averaged() {
+    let mut i = input();
+    let mut again = row_of(answer(&mut i), "lanepir-s@256");
+    again.insert("answer_mean_ns".into(), "42600000".into());
+    again.insert("answer_meas_mean_ns".into(), "42600000".into());
+    let t = row_of(answer(&mut i), "lanepir-s@256")
+        .f("answer_mean_ns")
         .unwrap();
-        std::fs::write(&path, actual).unwrap();
-        return;
+    answer(&mut i).push(again);
+    let want = format!("{:.1}", (t + 42_600_000.0) / 2.0 / 1e6);
+    assert_eq!(lane_time(&i), want);
+}
+
+#[test]
+fn repeats_that_disagree_on_a_size_are_an_error() {
+    let mut i = input();
+    let mut again = row_of(answer(&mut i), "lanepir-s@256");
+    again.insert("query_bytes".into(), "61120".into());
+    answer(&mut i).push(again);
+    let r = make(&i);
+    assert_eq!(kinds(&r), [IssueKind::RepeatDisagreement]);
+    assert!(r.failures()[0].message.contains("`query_bytes`"));
+}
+
+#[test]
+fn only_contract_typed_secure_rows_reach_a_table() {
+    let base = lane_time(&input());
+    for (col, val, reason) in [
+        ("contract", "0", "contract = 0"),
+        ("path", "dyn", "path = dyn"),
+        ("insecure", "1", "insecure = 1"),
+    ] {
+        let mut i = input();
+        let mut newer = row_of(answer(&mut i), "lanepir-s@256");
+        newer.insert("run_id".into(), "20261012T000000Z-ip-172-31-38-195".into());
+        newer.insert("answer_mean_ns".into(), "99000000".into());
+        newer.insert(col.into(), val.into());
+        answer(&mut i).push(newer);
+        let r = make(&i);
+        assert_eq!(r.values["T2-LANE-S-T256"], base, "{col}");
+        assert!(r.files["summary.md"].contains(reason), "{col}");
     }
-    let want = std::fs::read_to_string(&path)
-        .unwrap_or_else(|e| panic!("{path}: {e} (run with KWPIR_BLESS=1 to create it)"));
-    assert_eq!(
-        actual, want,
-        "golden file {name} differs (KWPIR_BLESS=1 rewrites it)"
+}
+
+#[test]
+fn a_blank_or_odd_flag_excludes_the_row_instead_of_letting_it_in() {
+    let base = lane_time(&input());
+    for (col, val, reason) in [
+        ("contract", "", "contract missing or invalid"),
+        ("contract", "yes", "contract missing or invalid"),
+        ("contract", "2", "contract missing or invalid"),
+        ("insecure", "", "insecure missing or invalid"),
+        ("insecure", "maybe", "insecure missing or invalid"),
+        ("path", "", "path missing"),
+    ] {
+        let mut i = input();
+        let mut newer = row_of(answer(&mut i), "lanepir-s@256");
+        newer.insert("run_id".into(), "20261012T000000Z-ip-172-31-38-195".into());
+        newer.insert("answer_mean_ns".into(), "99000000".into());
+        newer.insert(col.into(), val.into());
+        answer(&mut i).push(newer);
+        let r = make(&i);
+        assert_eq!(
+            r.values["T2-LANE-S-T256"], base,
+            "{col}={val:?}: the older contract value is kept"
+        );
+        assert!(
+            r.files["summary.md"].contains(reason),
+            "{col}={val:?}: {reason}"
+        );
+    }
+    // A variant whose only row has a blank flag is missing, with the reason named.
+    let mut j = input();
+    set(answer(&mut j), "lanepir-f@1024", "contract", "");
+    let r = make(&j);
+    assert_eq!(kinds(&r), [IssueKind::MissingRow]);
+    assert!(
+        r.failures()[0]
+            .message
+            .contains("contract missing or invalid")
     );
 }
 
-fn set(rows: &mut [Rec], variant: &str, col: &str, val: &str) {
-    let mut n = 0;
-    for r in rows.iter_mut().filter(|r| r.variant() == variant) {
-        r.insert(col.to_string(), val.to_string());
-        n += 1;
-    }
-    assert!(n > 0, "no row for {variant}");
+#[test]
+fn an_lwe_row_without_a_security_claim_is_refused() {
+    // A recipe with n = 512 has no security claim: its rows claim contract = 1 in the CSV,
+    // but the report refuses them by name.
+    let mut i = input();
+    set(answer(&mut i), "lanepir-f@256", "n", "512");
+    let r = make(&i);
+    assert!(
+        kinds(&r).contains(&IssueKind::ContractViolation),
+        "{:?}",
+        r.issues
+    );
+    assert!(
+        r.failures().iter().any(|f| f
+            .message
+            .contains("n=512 has no security claim for pir=frodo")),
+        "{:?}",
+        r.failures()
+    );
+    // SimplePIR at the FrodoPIR dimension is as wrong.
+    let mut j = input();
+    set(answer(&mut j), "lanepir-s@256", "n", "1566");
+    assert!(kinds(&make(&j)).contains(&IssueKind::ContractViolation));
 }
 
-/// The lines of `tables.tex` between two markers.
-fn block<'a>(tex: &'a str, name: &str) -> Vec<&'a str> {
-    let begin = format!("% BEGIN {name}");
-    let end = format!("% END {name}");
-    let mut on = false;
-    let mut out = Vec::new();
-    for l in tex.lines() {
-        if l == end {
-            break;
-        }
-        if on {
-            out.push(l);
-        }
-        if l == begin {
-            on = true;
-        }
-    }
-    out
+// ---------------------------------------------------------------------------
+// Machines and the checks of the cell that is kept
+// ---------------------------------------------------------------------------
+
+fn on_machine(mut r: Rec, machine: &str, run: &str, ns: &str) -> Rec {
+    r.insert("machine".into(), machine.into());
+    r.insert("run_id".into(), run.into());
+    r.insert("answer_mean_ns".into(), ns.into());
+    r.insert("answer_meas_mean_ns".into(), ns.into());
+    r
 }
 
 #[test]
-fn table_ii_reproduces_the_paper_strings_exactly() {
-    let r = report(None, BaselineMode::Both);
-    let body = block(&r.files["tables.tex"], "tab:steps");
-    // Every row of Table II as paper/main/main.tex lines 1653-1697 print it.
-    let want = [
-        r"\multicolumn{7}{@{}l}{\textit{Square shape (\simplepir), $n=1275$}}\\",
-        r"\kpirkvs, $\Sigma_{\mathsf{gen}}$ & $3{\cdot}3{\cdot}3$ & $3.39$ & $196.6$ & $194.6$ & $82.7$ & $148.8$ \\",
-        r"\ibff-S, $\Sigma_{\mathsf{part}}$ & $1{\cdot}3{\cdot}3$ & $1.13$ & $113.1$ & $112.8$ & $143.8$ & $50.4$ \\",
-        r"\lanepir-S, $\Sigma_{\mathsf{lane}}$ & $1{\cdot}1{\cdot}1$ & $\mathbf{1.01}$ & $\mathbf{61.1}$ & $\mathbf{62.0}$ & $\mathbf{79.1}$ & $\mathbf{44.4}$ \\",
-        r"\midrule",
-        r"\multicolumn{7}{@{}l}{\textit{Tall shape (\frodo), $n=1566$}}\\",
-        r"\kpirkvs, $\Sigma_{\mathsf{gen}}$ & $3{\cdot}3{\cdot}3$ & $3.39$ & $13\,566$ & $2.82$ & $\mathbf{1.47}$ & $223.4$ \\",
-        r"\ibff-F, $\Sigma_{\mathsf{part}}$ & $1{\cdot}3{\cdot}3$ & $1.13$ & $4\,522$ & $2.82$ & $4.42$ & $71.1$ \\",
-        r"$\Sigma_{\mathsf{hom}}$, $d$ hints & $1{\cdot}3{\cdot}1$ & $1.13$ & $4\,522$ & $\mathbf{0.94}$ & $4.42$ & $71.1^{\dagger}$ \\",
-        r"\chalamet layout, one hint & $1{\cdot}1{\cdot}1$ & $1.13$ & $4\,522$ & $\mathbf{0.94}$ & $\mathbf{1.47}$ & $74.1$ \\",
-        r"\lanepir-F, $\Sigma_{\mathsf{lane}}$ & $1{\cdot}1{\cdot}1$ & $\mathbf{1.01}$ & $\mathbf{1\,010}$ & $3.76$ & $5.89$ & $\mathbf{65.3}$ \\",
-    ];
-    assert_eq!(body, want);
-}
-
-#[test]
-fn table_iii_reproduces_the_paper_strings_exactly() {
-    let r = report(None, BaselineMode::Both);
-    let body = block(&r.files["tables.tex"], "tab:sota");
-    // Lines 1752-1781 of paper/main/main.tex.
-    let want = [
-        r"\multicolumn{8}{@{}l}{\textit{Square shape (\simplepir), $n=1275$}}\\",
-        r"\kpirindex & $61.3$ & $72.4$ & $92.3$ & $311$ & $1.180$ & $49.9$ & $253.9$ \\",
-        r"\risepir-S & $127.1$ & $124.1$ & $158.2$ & $\mathbf{0}$ & $1.049$ & $46.0$ & $175.7$ \\",
-        r"\lanepir-S & $\mathbf{61.1}$ & $\mathbf{62.0}$ & $\mathbf{79.1}$ & $\mathbf{0}$ & $\mathbf{1.009}$ & $\mathbf{42.9}$ & $\mathbf{165.0}$ \\",
-        r"\midrule",
-        r"\multicolumn{8}{@{}l}{\textit{Tall shape (\frodo), $n=1566$}}\\",
-        r"\chalamet & $4\,522$ & $\mathbf{0.92}$ & $\mathbf{1.44}$ & $\mathbf{0}$ & $1.130$ & $70.1$ & $282.5$ \\",
-        r"\risepir-F & $4\,194$ & $3.77$ & $5.91$ & $\mathbf{0}$ & $1.049$ & $62.3$ & $247.5$ \\",
-        r"\lanepir-F & $\mathbf{1\,010}$ & $3.76$ & $5.89$ & $\mathbf{0}$ & $\mathbf{1.010}$ & $\mathbf{57.8}$ & $\mathbf{230.7}$ \\",
-    ];
-    assert_eq!(body, want);
-}
-
-#[test]
-fn every_table_id_prints_the_papers_current_string() {
-    let r = report(None, BaselineMode::Both);
-    let mut n = 0;
-    for e in paper_ids()
+fn rows_of_two_machines_use_the_latest_run_and_warn() {
+    let mut i = input();
+    let src = row_of(answer(&mut i), "lanepir-s@256");
+    answer(&mut i).push(on_machine(
+        src,
+        "other | AMD EPYC 9R14",
+        "20261012T000000Z-other",
+        "50000000",
+    ));
+    let r = make(&i);
+    assert_eq!(r.values["T2-LANE-S-T256"], "50.0");
+    let w: Vec<_> = r
+        .issues
         .iter()
-        .filter(|e| matches!(e.group, Group::T2 | Group::T3))
-        .filter(|e| !e.current.is_empty() && !e.current.starts_with('~'))
-    {
-        let got = r
-            .values
-            .get(&e.id)
-            .unwrap_or_else(|| panic!("{} has no value", e.id));
-        assert_eq!(got, e.current, "{}", e.id);
-        n += 1;
-    }
-    assert_eq!(
-        n,
-        8 * 8 + 6 * 7,
-        "T2: 8 rows x 8 fields, T3: 6 rows x 7 fields"
+        .filter(|f| f.kind == IssueKind::MultipleMachines)
+        .collect();
+    assert_eq!(w.len(), 1, "{:?}", r.issues);
+    assert_eq!(w[0].severity, Severity::Warn);
+    assert!(w[0].message.contains("20261012T000000Z-other"));
+}
+
+#[test]
+fn an_equal_run_id_on_two_machines_takes_the_first_machine_in_name_order() {
+    let mut i = input();
+    let src = row_of(answer(&mut i), "lanepir-s@256");
+    let run = src.s("run_id").to_string();
+    answer(&mut i).push(on_machine(src, "zzz | AMD EPYC 9R14", &run, "50000000"));
+    let r = make(&i);
+    // "ip-172-... | ..." sorts before "zzz | ...": its time (40.6 ms) is kept.
+    assert_eq!(r.values["T2-LANE-S-T256"], "40.6");
+    assert!(
+        r.issues
+            .iter()
+            .any(|f| f.kind == IssueKind::MultipleMachines),
+        "{:?}",
+        r.issues
     );
 }
 
 #[test]
-fn the_golden_files_match() {
-    let r = report(Some("external_ok"), BaselineMode::Both);
-    golden("tables.tex", &r.files["tables.tex"]);
-    golden("est-map.md", &r.files["est-map.md"]);
-    golden("summary.md", &r.files["summary.md"]);
-    golden("setup.tex", &r.files["setup.tex"]);
-    golden("drift.md", &r.files["drift.md"]);
-    golden("drift.csv", &r.files["drift.csv"]);
-    golden(
-        "e2_expansion.csv",
-        &r.files["figures/data/e2_expansion.csv"],
+fn the_checks_run_on_the_cell_that_is_kept_not_on_one_that_is_superseded() {
+    // A machine whose run is superseded by a later one carries a repeat disagreement and a dirty
+    // tree: neither may fail the report, since none of its rows reaches a table.
+    let mut i = input();
+    let src = row_of(answer(&mut i), "lanepir-s@256");
+    let mut old = on_machine(
+        src.clone(),
+        "old | AMD EPYC 9R14",
+        "20260101T000000Z-old",
+        "50000000",
     );
-    let f = report(Some("external_fail"), BaselineMode::Both);
-    golden("tables_external_fail.tex", &f.files["tables.tex"]);
+    old.insert("git_commit".into(), "abcdef012345-dirty".into());
+    let mut old2 = old.clone();
+    old2.insert("query_bytes".into(), "1".into());
+    answer(&mut i).push(old);
+    answer(&mut i).push(old2);
+    let r = make(&i);
+    assert!(r.failures().is_empty(), "{:?}", r.failures());
+    assert!(
+        !r.issues.iter().any(|f| f.kind == IssueKind::DirtyCommit),
+        "{:?}",
+        r.issues
+    );
+    // The same defects on the kept machine are reported.
+    let mut j = input();
+    let mut again = row_of(answer(&mut j), "lanepir-s@256");
+    again.insert("query_bytes".into(), "1".into());
+    answer(&mut j).push(again);
+    assert_eq!(kinds(&make(&j)), [IssueKind::RepeatDisagreement]);
+    // An older run of the kept machine is never checked.
+    let mut k = input();
+    let mut older = row_of(answer(&mut k), "lanepir-s@256");
+    older.insert("run_id".into(), "20260101T000000Z-ip-172-31-38-195".into());
+    older.insert("git_commit".into(), "abcdef012345-dirty".into());
+    older.insert("query_bytes".into(), "1".into());
+    answer(&mut k).push(older);
+    let r = make(&k);
+    assert!(r.issues.iter().all(|f| f.kind != IssueKind::DirtyCommit));
+    assert!(r.failures().is_empty(), "{:?}", r.failures());
 }
+
+#[test]
+fn two_git_commits_in_one_report_warn() {
+    let mut i = input();
+    set(
+        answer(&mut i),
+        "kpir-kvs-s@256,d3",
+        "git_commit",
+        "999999999999",
+    );
+    let r = make(&i);
+    assert!(
+        r.issues
+            .iter()
+            .any(|f| f.kind == IssueKind::CommitMismatch && f.severity == Severity::Warn)
+    );
+    assert!(r.failures().is_empty());
+}
+
+// ---------------------------------------------------------------------------
+// The printed tables
+// ---------------------------------------------------------------------------
+
+#[test]
+fn bold_marks_every_tied_exact_minimum_only() {
+    let r = make(&input());
+    let t = &r.files["tables.tex"];
+    let table2 = block(t, "tab:steps");
+    // The hom row and the layout have equal answers (940 B) and the layout and kvs equal hints.
+    let line = |rows: &[&str], start: &str| -> String {
+        (*rows.iter().find(|l| l.starts_with(start)).unwrap()).to_string()
+    };
+    assert!(line(&table2, "\\mbox{\\ibffhom-F}").contains("$\\mathbf{0.94}$"));
+    assert!(line(&table2, "\\chalamet layout").contains("$\\mathbf{0.94}$"));
+    // Table III: the KPIR^hash query prints 121.2 like KPIR^index but is not the minimum.
+    let table3 = block(t, "tab:eval-full");
+    assert!(line(&table3, "\\kpirindex").contains("$\\mathbf{121.2}$"));
+    assert!(!line(&table3, "\\kpirhash & $121.2$").contains("mathbf{121.2}"));
+}
+
+#[test]
+fn a_missing_variant_prints_not_run_in_every_table_it_is_in() {
+    let mut i = input();
+    answer(&mut i).retain(|r| r.variant() != "risepir-s@1024");
+    let r = make(&i);
+    assert_eq!(kinds(&r), [IssueKind::MissingRow]);
+    for (table, cols) in [
+        ("tab:steps", 10),
+        ("tab:eval-full", 7),
+        ("tab:eval-params", 17),
+    ] {
+        let rows = block(&r.files["tables.tex"], table);
+        let line = rows
+            .iter()
+            .find(|l| l.starts_with("\\mbox{\\risepir-S}"))
+            .unwrap();
+        assert_eq!(
+            *line,
+            format!(
+                "\\mbox{{\\risepir-S}} & \\multicolumn{{{}}}{{c}}{{not run}} \\\\",
+                cols - 1
+            )
+        );
+    }
+    assert!(!r.values.contains_key("T2-RISE-S-T1K"));
+    assert!(r.values.contains_key("T3-LANE-S-TIME"));
+}
+
+#[test]
+fn a_selected_row_that_lacks_a_column_fails_verify_and_names_it() {
+    for (variant, col) in [
+        ("ibff-s@256,d3", "answer_bytes"),
+        ("lanepir-f@1024", "hint_bytes"),
+        ("kpir-hash-s@256", "log2_delta_pi"),
+        ("risepir-s@256", "answer_mean_ns"),
+    ] {
+        let mut i = input();
+        set(answer(&mut i), variant, col, "");
+        let r = make(&i);
+        assert_eq!(kinds(&r), [IssueKind::IncompleteRow], "{variant} {col}");
+        let m = &r.failures()[0].message;
+        assert!(
+            m.contains(variant) && m.contains(&format!("`{col}`")),
+            "{m}"
+        );
+        assert_eq!(r.exit_code(true), 4);
+        assert!(r.files["tables.tex"].contains("incomplete"), "{variant}");
+    }
+    // One repeat of two lacking the column is as incomplete.
+    let mut j = input();
+    let mut again = row_of(answer(&mut j), "ibff-s@256,d3");
+    again.insert("answer_bytes".into(), String::new());
+    answer(&mut j).push(again);
+    let r = make(&j);
+    assert!(
+        kinds(&r).contains(&IssueKind::IncompleteRow),
+        "{:?}",
+        r.issues
+    );
+}
+
+#[test]
+fn work_is_the_runs_times_the_matrix_of_one_query() {
+    // 3 runs of a 9421 x 9400 matrix: the work of IBFF-S, in millions of elements.
+    let r = make(&input());
+    assert_eq!(r.values["T2-PART-S-WORK"], "265.7");
+    assert_eq!(r.values["T4-PART-S-256-RHO"], "9421");
+    assert_eq!(r.values["T4-PART-S-256-OMEGA"], "9400");
+    // Sigma_hom answers once but multiplies three times.
+    assert_eq!(r.values["T2-HOM-F-A"], "1");
+    assert_eq!(r.values["T2-HOM-F-WORK"], "265.7");
+    let _ = archive_answer();
+}
+
+// ---------------------------------------------------------------------------
+// Setup rows
+// ---------------------------------------------------------------------------
+
+#[test]
+fn setup_rows_built_with_other_flags_or_a_foreign_n_fail_the_setup_contract() {
+    for (col, val) in [
+        ("rustflags", "-C target-cpu=native"),
+        ("rustc", "rustc 1.86.0 (abc 2025-04-01)"),
+        ("target_features", "avx2"),
+        ("n", "512"),
+    ] {
+        let mut i = input();
+        set(&mut i.setup, "lanepir-s@256", col, val);
+        let r = make(&i);
+        assert!(kinds(&r).contains(&IssueKind::SetupContract), "{col}");
+        assert!(
+            r.failures()
+                .iter()
+                .any(|f| f.message.contains("setup.csv: lanepir-s@256 run")),
+            "{col}"
+        );
+    }
+}
+
+#[test]
+fn setup_trials_must_be_numbered_one_two_three_of_three() {
+    // Trials 1, 1, 2: three rows, but not the three trials.
+    let mut i = input();
+    let mut seen = 0;
+    for r in i
+        .setup
+        .iter_mut()
+        .filter(|r| r.variant() == "ibff-f@256,d3")
+    {
+        seen += 1;
+        if r.s("trial") == "3" {
+            r.insert("trial".into(), "1".into());
+        }
+    }
+    assert_eq!(seen, 3);
+    let r = make(&i);
+    assert_eq!(kinds(&r), [IssueKind::SetupContract]);
+    // `trials` other than 3 is as wrong.
+    let mut j = input();
+    set(&mut j.setup, "ibff-f@256,d3", "trials", "5");
+    assert_eq!(kinds(&make(&j)), [IssueKind::SetupContract]);
+}
+
+#[test]
+fn the_setup_of_the_two_sizes_comes_from_two_directories() {
+    // Only the 256 B setup: the 1024 B variants are missing, not silently skipped.
+    let mut i = input();
+    i.setup.retain(|r| r.s("value_bytes") == "256");
+    let r = make(&i);
+    let missing = r
+        .failures()
+        .iter()
+        .filter(|f| f.kind == IssueKind::MissingRow && f.message.starts_with("setup:"))
+        .count();
+    assert_eq!(missing, 13);
+}
+
+// ---------------------------------------------------------------------------
+// The figure data
+// ---------------------------------------------------------------------------
 
 #[test]
 fn the_figure_data_reproduces_the_existing_figure_file() {
-    let r = report(None, BaselineMode::Both);
+    let r = make(&input());
     let new = Csv::parse("new", &r.files["figures/data/e2_expansion.csv"]).unwrap();
     let old = csv("figure_old.csv");
     assert_eq!(new.header, old.header);
@@ -220,263 +439,4 @@ fn the_figure_data_reproduces_the_existing_figure_file() {
             );
         }
     }
-}
-
-// ---------------------------------------------------------------------------
-// The Table III rule
-// ---------------------------------------------------------------------------
-
-#[test]
-fn a_failing_pair_prints_the_authors_code_with_a_dagger() {
-    let r = report(Some("external_fail"), BaselineMode::Both);
-    let body = block(&r.files["tables.tex"], "tab:sota");
-    let chal = body.iter().find(|l| l.starts_with(r"\chalamet")).unwrap();
-    // 1000 / mean_qps: 59.0 and 238.0 ms; the sizes and e come from the authors' CSV.
-    assert_eq!(
-        *chal,
-        r"\chalamet$^{\dagger}$ & $4\,522$ & $\mathbf{0.93}$ & $\mathbf{1.44}$ & $\mathbf{0}$ & $1.130$ & $59.0$ & $238.0$ \\"
-    );
-    let tex = &r.files["tables.tex"];
-    assert!(tex.contains("Authors' code for \\chalamet"), "{tex}");
-    // The other pairs are within 5 percent: native, no dagger.
-    assert!(body.iter().any(|l| l.starts_with(r"\kpirindex & ")));
-    assert!(body.iter().any(|l| l.starts_with(r"\risepir-S & ")));
-    assert_eq!(
-        r.drift.pair_status("CHAL-F"),
-        Some(keyword_pir_bench::report::DriftStatus::Fail)
-    );
-    // The native row stays in the artifact: summary.md still has the native number.
-    assert!(r.files["summary.md"].contains("authors' code"));
-    assert!(r.files["drift.md"].contains("FAIL"));
-}
-
-#[test]
-fn a_failing_pair_with_native_only_keeps_the_native_row() {
-    let r = report(Some("external_fail"), BaselineMode::Native);
-    let body = block(&r.files["tables.tex"], "tab:sota");
-    assert!(
-        body.iter()
-            .any(|l| l.starts_with(r"\chalamet & $4\,522$ & $\mathbf{0.92}$"))
-    );
-    assert!(
-        !r.files.contains_key("drift.md"),
-        "native mode computes no drift"
-    );
-}
-
-#[test]
-fn external_mode_prints_every_pair_row_from_the_authors_code() {
-    let r = report(Some("external_ok"), BaselineMode::External);
-    let body = block(&r.files["tables.tex"], "tab:sota");
-    for label in [
-        r"\kpirindex$^{\dagger}$",
-        r"\risepir-S$^{\dagger}$",
-        r"\chalamet$^{\dagger}$",
-        r"\risepir-F$^{\dagger}$",
-    ] {
-        assert!(
-            body.iter().any(|l| l.starts_with(&format!("{label} & "))),
-            "{label}"
-        );
-    }
-    // LanePIR has no external twin.
-    assert!(body.iter().any(|l| l.starts_with(r"\lanepir-S & ")));
-    // KPIR-index: the authors' CSV time is 50.2 ms and 255.0 ms.
-    let kpi = body.iter().find(|l| l.starts_with(r"\kpirindex")).unwrap();
-    assert!(kpi.contains("$50.2$ & $255.0$"), "{kpi}");
-}
-
-#[test]
-fn a_pair_in_the_warn_band_prints_native_with_a_footnote() {
-    let mut i = input(Some("external_ok"));
-    // KPIR-index at 256 B: native 49.9 ms against 53.5 ms is 6.7 percent off.
-    let k = i.external.kpir_index.as_mut().unwrap();
-    k.rows[0].insert("mean_ans_ms".into(), "53.5".into());
-    let r = report_of(&i, BaselineMode::Both);
-    let body = block(&r.files["tables.tex"], "tab:sota");
-    let kpi = body.iter().find(|l| l.starts_with(r"\kpirindex")).unwrap();
-    assert!(
-        kpi.starts_with(r"\kpirindex$^{\ddagger}$ & $61.3$"),
-        "{kpi}"
-    );
-    assert!(kpi.contains("$49.9$ & $253.9$"), "{kpi}");
-    let notes = block(&r.files["tables.tex"], "tab:sota-notes");
-    assert!(
-        notes
-            .iter()
-            .any(|l| l.contains("differs from the authors' code by -6.7 percent at 256 B")),
-        "{notes:?}"
-    );
-}
-
-#[test]
-fn a_cut_native_row_falls_back_to_the_authors_code() {
-    let mut i = input(Some("external_ok"));
-    let t3 = i.table3.as_mut().unwrap();
-    t3.retain(|r| r.s("recipe") != "risepir-s");
-    let r = report_of(&i, BaselineMode::Both);
-    let body = block(&r.files["tables.tex"], "tab:sota");
-    let rise = body.iter().find(|l| l.starts_with(r"\risepir-S")).unwrap();
-    assert!(
-        rise.starts_with(r"\risepir-S$^{\dagger}$ & $127.1$ & $124.1$"),
-        "{rise}"
-    );
-    // Cutting a native row is a warning, not a failure: the dagger row replaces it.
-    assert!(r.failures().is_empty(), "{:?}", r.failures());
-}
-
-// ---------------------------------------------------------------------------
-// Selection
-// ---------------------------------------------------------------------------
-
-#[test]
-fn table_ii_and_table_iii_read_their_own_runs() {
-    let r = report(None, BaselineMode::Both);
-    // LanePIR-S at 256 B runs on both VMs: 44.4 ms in the Table II run, 42.9 ms in Table III.
-    assert_eq!(r.values["T2-S-LANE-TIME"], "44.4");
-    assert_eq!(r.values["T3-LANE-S-T256"], "42.9");
-    // Feeding both files to both tables changes nothing: each table reads its own `table` value.
-    let mut i = input(None);
-    let mut both = i.table2.take().unwrap();
-    both.extend(i.table3.take().unwrap());
-    i.table2 = Some(both.clone());
-    i.table3 = Some(both);
-    let r2 = report_of(&i, BaselineMode::Both);
-    assert_eq!(r2.files["tables.tex"], r.files["tables.tex"]);
-}
-
-#[test]
-fn a_table_without_a_source_is_not_requested() {
-    let mut i = input(None);
-    i.table3 = None;
-    let r = report_of(&i, BaselineMode::Both);
-    assert!(r.files["tables.tex"].contains("% Table III: not requested"));
-    assert!(!r.values.contains_key("T3-LANE-S-QRY"));
-    assert!(r.values.contains_key("T2-S-LANE-QRY"));
-    assert!(
-        r.failures().is_empty(),
-        "a missing table is not a missing row: {:?}",
-        r.failures()
-    );
-}
-
-#[test]
-fn only_the_latest_run_of_a_cell_is_used() {
-    let mut i = input(None);
-    let t2 = i.table2.as_mut().unwrap();
-    let mut old = t2
-        .iter()
-        .find(|r| r.variant() == "lanepir-s@256")
-        .unwrap()
-        .clone();
-    old.insert("run_id".into(), "20250101T000000Z-old".into());
-    old.insert("answer_mean_ns".into(), "99000000".into());
-    old.insert("answer_meas_mean_ns".into(), "99000000".into());
-    t2.push(old);
-    let r = report_of(&i, BaselineMode::Both);
-    assert_eq!(r.values["T2-S-LANE-TIME"], "44.4");
-}
-
-#[test]
-fn repeats_of_the_latest_run_are_averaged() {
-    let mut i = input(None);
-    let t2 = i.table2.as_mut().unwrap();
-    set(t2, "kpir-kvs-s@256,d3", "answer_mean_ns", "148000000");
-    set(t2, "kpir-kvs-s@256,d3", "answer_meas_mean_ns", "148000000");
-    let mut again = t2
-        .iter()
-        .find(|r| r.variant() == "kpir-kvs-s@256,d3")
-        .unwrap()
-        .clone();
-    again.insert("answer_mean_ns".into(), "149600000".into());
-    again.insert("answer_meas_mean_ns".into(), "149600000".into());
-    t2.push(again);
-    let r = report_of(&i, BaselineMode::Both);
-    assert_eq!(r.values["T2-S-GEN-TIME"], "148.8");
-    assert!(r.failures().is_empty(), "{:?}", r.failures());
-}
-
-#[test]
-fn repeats_that_disagree_on_a_size_are_an_error() {
-    let mut i = input(None);
-    let t2 = i.table2.as_mut().unwrap();
-    let mut again = t2
-        .iter()
-        .find(|r| r.variant() == "ibff-s@256,d3")
-        .unwrap()
-        .clone();
-    again.insert("query_bytes".into(), "113200".into());
-    t2.push(again);
-    let r = report_of(&i, BaselineMode::Both);
-    assert!(
-        r.failures()
-            .iter()
-            .any(|f| f.message.contains("repeats disagree on `query_bytes`"))
-    );
-}
-
-#[test]
-fn only_contract_typed_secure_rows_reach_a_table() {
-    let mut i = input(None);
-    let t2 = i.table2.as_mut().unwrap();
-    let base = t2
-        .iter()
-        .find(|r| r.variant() == "lanepir-s@256")
-        .unwrap()
-        .clone();
-    for (col, val, expect) in [
-        ("contract", "0", "contract = 0"),
-        ("path", "dyn", "path = dyn"),
-        ("insecure", "1", "insecure = 1"),
-    ] {
-        let mut r = base.clone();
-        r.insert("run_id".into(), "20270101T000000Z-newer".into()); // newer, so it would win
-        r.insert("answer_mean_ns".into(), "1000000".into());
-        r.insert(col.into(), val.into());
-        if col == "contract" {
-            r.insert("non_contract".into(), "samples".into());
-        }
-        t2.push(r);
-        let _ = expect;
-    }
-    let r = report_of(&i, BaselineMode::Both);
-    assert_eq!(
-        r.values["T2-S-LANE-TIME"], "44.4",
-        "excluded rows must not win"
-    );
-    let s = &r.files["summary.md"];
-    for expect in ["contract = 0 (samples)", "path = dyn", "insecure = 1"] {
-        assert!(
-            s.contains(expect),
-            "summary.md should list the excluded row: {expect}\n{s}"
-        );
-    }
-}
-
-#[test]
-fn bold_marks_every_tied_best_and_the_zero_map() {
-    let r = report(None, BaselineMode::Both);
-    let tex = &r.files["tables.tex"];
-    // 0.94 twice (hom and Chalamet layout), 1.47 twice (kvs and Chalamet layout).
-    assert_eq!(tex.matches(r"$\mathbf{0.94}$").count(), 2);
-    assert_eq!(tex.matches(r"$\mathbf{1.47}$").count(), 2);
-    // Map 0: bold in the three rows that have it, in each shape block.
-    assert_eq!(tex.matches(r"$\mathbf{0}$").count(), 5);
-}
-
-#[test]
-fn a_missing_row_prints_not_run() {
-    let mut i = input(None);
-    i.table2
-        .as_mut()
-        .unwrap()
-        .retain(|r| r.variant() != "chalamet-layout-f@256");
-    let r = report_of(&i, BaselineMode::Both);
-    assert!(
-        r.files["tables.tex"]
-            .contains(r"\chalamet layout, one hint & \multicolumn{6}{c}{not run} \\")
-    );
-    assert!(r.files["summary.md"].contains("| `T2-F-CHL` | `chalamet-layout-f@256` | not run |"));
-    // The bold of the remaining rows is recomputed without it.
-    assert!(r.files["tables.tex"].contains(r"$\mathbf{0.94}$"));
 }

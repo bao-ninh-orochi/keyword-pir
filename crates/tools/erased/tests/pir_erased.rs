@@ -1,5 +1,7 @@
 //! `DynPir` against the typed path: identical bytes for all three PIR traits, the `Msg` wire form, `bind_public`.
-//! Uses the local plaintext PIR (`common::ToyPir`); phase 2 repeats the checks with the testkit's `MockPir`.
+//! Uses the local plaintext PIR (`common::ToyPir`), so the erased layer is tested without the real PIRs; the real
+//! `LwePir`, the adapters and the compilers go through it in the catalogue's `assemble` tests, and the failure
+//! paths (foreign values, a lying `additive_available`) are in `negative.rs`, partly on the testkit's `MockPir`.
 #![allow(clippy::unit_arg)] // ToyPir has a unit ClientPriv
 mod common;
 use common::*;
@@ -396,16 +398,45 @@ fn bind_public_rejects_foreign_and_corrupt_publics() {
             )),
         }
     }
-    // a bound public of another PIR type is a Mismatch, not a panic
-    let alien = DynPublic::bound(vec![1u8, 2, 3]);
-    assert_eq!(e.plan_for(&alien).unwrap_err().kind(), ErrorKind::Mismatch);
+    // a bound public of another PIR type is a Mismatch, not a panic, also through `bind`
     let other = erase(Other).finish();
     let mut ctx2 = BuildCtx::new(Seed::from_u64(1));
     let s2 = other.setup(db(2, 1, 0), &mut ctx2, &mut rng(1)).unwrap();
+    assert!(s2.public.is_bound());
     assert_eq!(
         e.plan_for(&s2.public).unwrap_err().kind(),
         ErrorKind::Mismatch
     );
+    assert_eq!(
+        e.bind(&s2.public).unwrap_err().kind(),
+        ErrorKind::Mismatch,
+        "bind must not return a bound public of another type as is"
+    );
+    assert!(
+        e.bind(&bound).is_ok(),
+        "a bound public of this PIR is returned as is"
+    );
+}
+
+/// The declared `payload_len` of a raw public is checked against the bound value (the same check `Msg` makes).
+#[test]
+fn bind_rejects_a_lying_payload_len() {
+    let e = dynpir(4);
+    let mut ctx = BuildCtx::new(Seed::from_u64(7));
+    let s = e.setup(db(10, 3, 1), &mut ctx, &mut rng(1)).unwrap();
+    let inner = s.public.inner_bytes();
+    let honest = Wire::payload_len(&s.public) as u64;
+    let lying = DynPublic::Raw {
+        payload: honest + 1,
+        bytes: inner.clone(),
+    };
+    assert_eq!(e.bind(&lying).unwrap_err().kind(), ErrorKind::Wire);
+    let truthful = DynPublic::Raw {
+        payload: honest,
+        bytes: inner,
+    };
+    let bound = e.bind(&truthful).unwrap();
+    assert_eq!(Wire::payload_len(&bound) as u64, honest);
 }
 
 #[test]

@@ -23,6 +23,10 @@
 # --table2-from results/kwpir-a/run-A --table3-from results/kwpir-b/run-B
 # (the VMs ran reproduce-paper.sh with --results-dir results/run-A and run-B).
 #
+# If the fetched directory carries a SHA256SUMS (written on the VM), every file is
+# verified and a mismatch is fatal; without one the script says so. For the AWS
+# layout (ssh and rsync, SHA256SUMS written for you) use fetch-results-ssh.sh.
+#
 # Example:
 #   scripts/cloud/fetch-results.sh kwpir-a us-central1-c
 #   scripts/cloud/fetch-results.sh kwpir-b us-central1-c
@@ -83,4 +87,12 @@ mkdir -p "$(dirname "$LOCAL_DIR")"
 log "gcloud compute scp --recurse $INSTANCE:$REMOTE_DIR -> $LOCAL_DIR (project $PROJECT, zone $ZONE)"
 gcloud compute scp --recurse --project "$PROJECT" --zone "$ZONE" \
   "$INSTANCE:$REMOTE_DIR" "$LOCAL_DIR"
-ok "fetched into $LOCAL_DIR"
+# Verify the files against the VM's SHA256SUMS when there is one.
+if [ -f "$LOCAL_DIR/SHA256SUMS" ]; then
+  ( cd "$LOCAL_DIR" && { sha256sum -c SHA256SUMS >/dev/null 2>&1 || shasum -a 256 -c SHA256SUMS >/dev/null; } ) \
+    || die "a fetched file does not match $LOCAL_DIR/SHA256SUMS -- do not use $LOCAL_DIR"
+  ok "fetched into $LOCAL_DIR; every file matches SHA256SUMS"
+else
+  warn "no SHA256SUMS in $LOCAL_DIR: the copy is unverified (write one on the VM, or use fetch-results-ssh.sh)"
+  ok "fetched into $LOCAL_DIR"
+fi

@@ -3,18 +3,24 @@
 
 Run from the repository root:  python3 crates/bench/bench/tests/fixtures/gen_fixtures.py
 
-The values are synthetic. They are chosen so that the report prints exactly the
-strings that paper/main/main.tex prints today for Tables II and III (for example
-13_565_952 B -> `13\\,566`, 148_800_000 ns -> `148.8`); they are NOT measurements.
-Column names come from schema/*.v1.toml, so the files cannot drift from the schema.
-The golden outputs are written by `KWPIR_BLESS=1 cargo test -p keyword-pir-bench`.
+The answer and setup rows of the tests are the archived paper run itself
+(`results/aws-20261011`), which the tests read directly. What this script writes are
+the inputs that run does not carry: `params.csv`, `expansion.csv` and `appb.csv` (the
+placement studies, synthetic but shaped like the paper's: the expansion rows
+reproduce `figure_old.csv`, a copy of the figure data of the paper), and the
+authors'-code CSVs of `external_ok/` and `external_fail/`, derived from the archived
+native rows (payload sizes equal, times within a tolerance or far off). The values are
+synthetic, NOT measurements. Column names come from schema/*.v1.toml, so the files
+cannot drift from the schema.
 """
+import csv
 import os
 import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "../../../../.."))
 OUT = os.path.join(HERE, "synthetic")
+ARCHIVE = os.path.join(ROOT, "results/aws-20261011/kwpir-a/aws-answer/answer.csv")
 
 
 def header(bench):
@@ -47,173 +53,33 @@ def prov(bench, recipe, variant, table, run_id, machine, commit="abcdef012345"):
     }
 
 
-VM_A = ("20261012T080000Z-kwpir-a", "kwpir-a | AMD EPYC 7B12")
-VM_B = ("20261013T080000Z-kwpir-b", "kwpir-b | AMD EPYC 7B12")
+VM_A = ("20261012T080000Z-kwpir-a", "kwpir-a | AMD EPYC 9R14")
+VM_B = ("20261013T080000Z-kwpir-b", "kwpir-b | AMD EPYC 9R14")
 
 
-def answer_row(variant, table, run, **kw):
-    recipe = variant.split("@")[0]
-    r = prov("answer", recipe, variant, table, run[0], run[1])
-    value_bytes = int(variant.split("@")[1].split(",")[0])
-    r.update({
-        "construction": "linear", "pir": "frodo" if recipe.endswith("-f") or recipe == "chalamet-f" or "layout" in recipe else "simple",
-        "adapter": "x", "shape": "auto", "value_bytes": value_bytes, "m": 1000000, "d": "", "f": 64,
-        "kappa": 9, "w": 235, "n": 1275, "rho": "", "omega": "", "lanes": 1, "beta": "", "eta": "", "l0": "",
-        "cells_total": 1130496, "dev": 0, "contract": 1, "non_contract": "", "seed": f"label:keyword-pir/{recipe}",
-        "pool": 64, "selfcheck_present": 16, "selfcheck_absent": 16, "sample_size": 100, "warmup_s": 3,
-        "measurement_s": 5, "samples_total": 110, "answer_runs": 1, "log2_delta_pi": -45.2,
-        "delta_form": "paper", "log2_delta_r": -60.1, "log2_xi_r": -57.5, "delta_target": "",
-        "basis": "pinned", "db_digest": "sha256:aa", "hint_digest": "sha256:bb", "map_bytes": 0, "public_bytes": 52,
-    })
-    ms = kw.pop("time_ms")
-    r["answer_mean_ns"] = int(round(ms * 1e6))
-    r["answer_meas_mean_ns"] = int(round(ms * 1e6))
-    r["answer_min_ns"] = int(round(ms * 0.9e6))
-    r["answer_max_ns"] = int(round(ms * 1.1e6))
-    r["answer_stddev_ns"] = int(round(ms * 0.02e6))
-    r["answer_median_ns"] = int(round(ms * 1e6))
-    r["answer_meas_stddev_ns"] = int(round(ms * 0.02e6))
-    r.update(kw)
-    r["cells_per_run"] = r["cells_touched"]
-    r["work_factor"] = f"{r['cells_touched'] / r['cells_total']:.6f}"
-    r["expansion"] = r.get("expansion", f"{r['cells_total'] / 1000000:.6f}")
-    return r
-
-
-N = 1130496  # the 1.13 M-cell BFF of the paper
-LS = dict(cells_total=1008612, rho=15282, lanes=66, n=1275, w=235, beta=128, eta=4, l0=0, f=64)
-LS1K = dict(cells_total=1008000, rho=30550, lanes=33, n=1275, w=918, beta=128, eta=4, l0=0, f=64)
-LF = dict(cells_total=1010104, rho=252526, lanes=4, n=1566, w=235, beta=128, eta=4, l0=4, f=64)
-LF1K = dict(cells_total=1010104, rho=252526, lanes=4, n=1566, w=918, beta=128, eta=4, l0=4, f=64)
-
-
-def t2_rows():
-    run = VM_A
-    rows = []
-
-    # Cells of the BFF: 1.13 M at d = 3; the d = 4 settings give the ends of Table I's range (1.125, 1.156).
-    cells = {("s", 256, 4): 1125000, ("f", 256, 4): 1156000}
-
-    def kvs(v, ms, q, a, hint, d, tall, nn):
-        return answer_row(v, "t2", run, time_ms=ms, query_bytes=q, answer_bytes=a, hint_bytes=hint, num_queries=d,
-                          num_answers=d, cells_total=nn, cells_touched=d * nn, d=d, n=1566 if tall else 1275)
-
-    def part(v, ms, q, a, hint, d, tall, nn):
-        return answer_row(v, "t2", run, time_ms=ms, query_bytes=q, answer_bytes=a, hint_bytes=hint, num_queries=d,
-                          num_answers=d, cells_total=nn, cells_touched=nn, d=d, n=1566 if tall else 1275)
-
-    # (shape, value bytes, d): kvs ms, part ms; chosen so the ratios are 2.94..4.11, all within 5 % of d.
-    ms = {
-        ("s", 256, 3): (148.8, 50.4), ("s", 256, 4): (190.0, 46.2), ("f", 256, 3): (223.4, 71.1),
-        ("f", 256, 4): (280.0, 70.0), ("s", 1024, 3): (583.4, 194.1), ("s", 1024, 4): (700.0, 175.0),
-        ("f", 1024, 3): (735.0, 250.0), ("f", 1024, 4): (900.0, 225.0),
-    }
-    size = {  # (kvs query, kvs answer, kvs hint, part query, part answer, part hint)
-        ("s", 256, 3): (196600, 194600, 82700000, 113100, 112800, 143800000),
-        ("f", 256, 3): (13565952, 2820, 1470000, 4521984, 2820, 4420000),
-    }
-    for (sh, vb, d), (tk, tp) in ms.items():
-        tall = sh == "f"
-        s = size.get((sh, vb, d))
-        if s is None:
-            if tall:
-                s = (13565952 * vb // 256, 2820 * vb // 256, 1470000 * vb // 256 * 4 // 4, 4521984 * 3 // d, 2820 * vb // 256, 4420000 * vb // 256)
-            else:
-                s = (196600 * vb // 256, 194600 * vb // 256, 82700000 * vb // 256, 113100 * vb // 256, 112800 * vb // 256, 143800000 * vb // 256)
-        if (sh, vb, d) == ("s", 1024, 3):
-            s = (396800, 396800, 330000000, 230000, 228000, 575000000)
-        nn = cells.get((sh, vb, d), N)
-        rows.append(kvs(f"kpir-kvs-{sh}@{vb},d{d}", tk, s[0], s[1], s[2], d, tall, nn))
-        rows.append(part(f"ibff-{sh}@{vb},d{d}", tp, s[3], s[4], s[5], d, tall, nn))
-    hom = answer_row("ibff-hom-f@256,d3", "t2", run, time_ms=71.1, query_bytes=4521984, answer_bytes=940,
-                     hint_bytes=4420000, num_queries=3, num_answers=1, cells_total=N, cells_touched=N, d=3, n=1566,
-                     agg_mean_ns=2500, agg_min_ns=2300, agg_max_ns=2900, agg_stddev_ns=100, agg_samples=1000)
-    rows.append(hom)
-    rows.append(answer_row("chalamet-layout-f@256", "t2", run, time_ms=74.1, query_bytes=4521984, answer_bytes=940,
-                           hint_bytes=1470000, num_queries=1, num_answers=1, cells_total=N, cells_touched=N, n=1566))
-    # D113: the AWS run adds the 1 kB rows of the two tall single-hint recipes (synthetic, 4x the 256 B sizes).
-    rows.append(answer_row("ibff-hom-f@1024,d3", "t2", run, time_ms=284.4, query_bytes=4521984, answer_bytes=3760,
-                           hint_bytes=17680000, num_queries=3, num_answers=1, cells_total=N, cells_touched=N, d=3,
-                           n=1566, agg_mean_ns=10000, agg_min_ns=9200, agg_max_ns=11600, agg_stddev_ns=400,
-                           agg_samples=1000))
-    rows.append(answer_row("chalamet-layout-f@1024", "t2", run, time_ms=296.4, query_bytes=4521984, answer_bytes=3760,
-                           hint_bytes=5880000, num_queries=1, num_answers=1, cells_total=N, cells_touched=N, n=1566))
-    rows.append(answer_row("lanepir-s@256", "t2", run, time_ms=44.4, query_bytes=61100, answer_bytes=62000,
-                           hint_bytes=79100000, num_queries=1, num_answers=1, cells_touched=LS["cells_total"], **LS))
-    rows.append(answer_row("lanepir-f@256", "t2", run, time_ms=65.3, query_bytes=1010104, answer_bytes=3760,
-                           hint_bytes=5890000, num_queries=1, num_answers=1, cells_touched=LF["cells_total"], **LF))
-    rows.append(answer_row("lanepir-s@1024", "t2", run, time_ms=172.1, query_bytes=123000, answer_bytes=125000,
-                           hint_bytes=153900000, num_queries=1, num_answers=1, cells_touched=LS1K["cells_total"], **LS1K))
-    return rows
-
-
-def t3_rows():
-    run = VM_B
-    rows = []
-
-    def r(v, ms, q, a, hint, mp, cells, extra, **kw):
-        rows.append(answer_row(v, "t3", run, time_ms=ms, query_bytes=q, answer_bytes=a, hint_bytes=hint, map_bytes=mp,
-                               num_queries=1, num_answers=1, cells_total=cells, cells_touched=cells, **extra, **kw))
-
-    sq = dict(n=1275, w=235, f=64)
-    tl = dict(n=1566, w=235, f=64)
-    r("kpir-index-s@256", 49.9, 61300, 72400, 92300000, 311000, 1180000, dict(sq, kappa=8, w=1032))
-    r("kpir-index-s@1024", 253.9, 128500, 177500, 226300000, 311000, 1381000, dict(sq, kappa=8, w=1032))
-    r("risepir-s@256", 46.0, 127100, 124100, 158200000, 0, 1049000, sq)
-    r("risepir-s@1024", 175.7, 246700, 249700, 318400000, 0, 1049000, sq)
-    r("lanepir-s@256", 42.9, 61100, 62000, 79100000, 0, LS["cells_total"], {k: v for k, v in LS.items() if k != "cells_total"})
-    r("lanepir-s@1024", 165.0, 123000, 125000, 153900000, 0, LS1K["cells_total"], {k: v for k, v in LS1K.items() if k != "cells_total"})
-    r("chalamet-f@256", 70.1, 4521984, 920, 1440000, 0, 1130000, dict(tl, f=32))
-    r("chalamet-f@1024", 282.5, 4521984, 3650, 5720000, 0, 1130000, dict(tl, f=32))
-    r("risepir-f@256", 62.3, 4194304, 3770, 5910000, 0, 1049000, tl)
-    r("risepir-f@1024", 247.5, 4194304, 14700, 23000000, 0, 1049000, tl)
-    r("lanepir-f@256", 57.8, 1010104, 3760, 5890000, 0, LF["cells_total"], {k: v for k, v in LF.items() if k != "cells_total"})
-    r("lanepir-f@1024", 230.7, 1010104, 14000, 23000000, 0, LF1K["cells_total"], {k: v for k, v in LF1K.items() if k != "cells_total"})
-    return rows
+def archive():
+    """The archived answer rows by variant (with `,`)."""
+    return {r["variant"].replace(";", ","): r for r in csv.DictReader(open(ARCHIVE))}
 
 
 def params_rows():
     rows = []
     cols = header("params")
-    for v, extra, table in [
-        ("lanepir-s@256", dict(LS, kappa=9, sigma="6.4"), "t2"),
-        ("lanepir-s@1024", dict(LS1K, kappa=9, sigma="6.4"), "t2"),
-        ("lanepir-f@256", dict(LF, kappa=9, sigma=""), "t2"),
-        ("lanepir-f@1024", dict(LF1K, kappa=9, sigma=""), "t3"),
-        ("kpir-index-s@1024", dict(n=1275, w=1032, kappa=8, f=64, sigma="6.4", cells_total=1381000), "t3"),
-        ("chalamet-f@256", dict(n=1566, w=235, kappa=9, f=32, sigma="", cells_total=1130000), "t3"),
-    ]:
+    a = archive()
+    for v, sigma in [("lanepir-s@256", "6.4"), ("lanepir-s@1024", "6.4"), ("lanepir-f@256", ""),
+                     ("lanepir-f@1024", ""), ("kpir-index-s@1024", "6.4")]:
+        src = a[v]
         recipe = v.split("@")[0]
-        r = prov("params", recipe, v, table, VM_A[0], VM_A[1])
+        r = prov("params", recipe, v, "t2", VM_A[0], VM_A[1])
         r["setup_mode"] = "none"
-        r.update({"value_bytes": int(v.split("@")[1]), "m": 1000000, "contract": 1, "dev": 0})
-        r.update(extra)
-        r.update({"p": 2 ** extra["kappa"], "log2_fp_present": -57.8, "log2_fp_absent": -58.2,
-                  "log2_delta_col": -41.3, "log2_delta_pi": -40.5, "pin_rho": r.get("rho", ""), "pin_lanes": r.get("lanes", ""),
-                  "pin_status": "ok"})
+        r.update({k: src[k] for k in ["value_bytes", "m", "f", "kappa", "w", "n", "rho", "omega", "lanes", "beta",
+                                      "eta", "l0", "cells_total"]})
+        r.update({"contract": 1, "dev": 0, "sigma": sigma})
+        r.update({"p": 2 ** int(src["kappa"]), "log2_fp_present": -57.98, "log2_fp_absent": -58.2,
+                  "log2_delta_col": "", "log2_delta_pi": src["log2_delta_pi"], "pin_rho": src["rho"],
+                  "pin_lanes": src["lanes"], "pin_status": "ok"})
         rows.append(r)
     write(os.path.join(OUT, "params.csv"), cols, rows)
-
-
-def setup_rows():
-    cols = header("setup")
-    totals = {
-        "lanepir-s@256": (25, 33, 20, 125),   # total 203, solve/hint 0.16
-        "lanepir-s@1024": (20, 30, 100, 299),  # total 449, solve/hint 0.334
-        "lanepir-f@256": (15, 24.2, 14, 65.8),  # total 119, (fit+place)/total 0.329
-        "lanepir-f@1024": (20, 36, 54, 150),   # total 260, solve/hint 0.36
-    }
-    rows = []
-    for v, (fit, place, solve, hint) in totals.items():
-        for trial, jit in enumerate((-0.3, 0.0, 0.3), start=1):
-            r = prov("setup", v.split("@")[0], v, "setup", VM_B[0], VM_B[1])
-            r.update({"value_bytes": int(v.split("@")[1]), "m": 1000000, "contract": 1, "dev": 0, "non_contract": "",
-                      "trial": trial, "trials": 3, "fit_s": fit + jit, "place_s": place, "solve_s": solve,
-                      "peel_s": 0, "hint_s": hint, "encode_s": fit + place + solve + jit,
-                      "total_s": f"{fit + place + solve + hint + jit:.3f}", "db_digest": "sha256:aa",
-                      "hint_digest": "sha256:bb", "attempts": 1, "selfcheck": "last"})
-            rows.append(r)
-    write(os.path.join(OUT, "setup.csv"), cols, rows)
 
 
 def expansion_rows():
@@ -253,47 +119,57 @@ def appb_rows():
     write(os.path.join(OUT, "appb.csv"), cols, rows)
 
 
-def external(dirname, chalamet_ms):
+def external(dirname, rise_s_ms):
+    """The authors' code at the native configuration, from the archived native rows.
+
+    IKPIR runs RisePIR at (2, 4) and adds a 12 B header to each message; KPIR-index
+    keeps p = 2^8 at 1 kB (D111), so its 1 kB row has other plaintext bits; there is no
+    ChalametPIR row (the paper compares the layout, which has no external twin).
+    `rise_s_ms` is the IKPIR time of the 256 B SimplePIR row in ms.
+    """
+    a = archive()
     base = os.path.join(HERE, dirname, "baselines")
     ikh = ("backend,arity,num_buckets,bucket_size,num_keys,db_size,value_bits,plaintext_bits,fingerprint_bits,lwe_dim,"
            "batch,mean_qps,min_qps,max_qps,stddev_qps,query_bytes,response_bytes,cells_per_slot,row_width,segment_rows,"
            "db_rows,db_cols,load_factor")
     ik = [ikh]
-    for be, vb, ms, q, a in [("simple", 2048, 46.4, 127100, 124100), ("simple", 8192, 177.0, 246700, 249700),
-                              ("frodo", 2048, 63.0, 4194304, 3770), ("frodo", 8192, 251.0, 4194304, 14700)]:
-        ik.append(f"{be},4,16384,1,1000000,16384,{vb},8,64,1275,64,{1000 / ms:.6f},0,0,0,{q},{a},1,1,512,16384,1275,{1 / 1.049:.6f}")
+    for be, tag, vb in [("simple", "s", 256), ("simple", "s", 1024), ("frodo", "f", 256), ("frodo", "f", 1024)]:
+        n = a[f"risepir-{tag}@{vb}"]
+        ms = float(n["answer_mean_ns"]) / 1e6
+        if (tag, vb) == ("s", 256):
+            ms = rise_s_ms
+        q, r = int(float(n["query_bytes"])) + 12, int(float(n["answer_bytes"])) + 12
+        e = float(n["expansion"])
+        ik.append(f"{be},2,131072,4,1000000,131072,{vb * 8},9,64,{n['n']},64,{1000 / ms:.6f},0,0,0,{q},{r},1,1,512,262144,"
+                  f"{n['n']},{1 / e:.6f}")
+    # A (4, 1) run that the pair must not pick.
+    ik.append("simple,4,16384,1,1000000,16384,2048,8,64,1275,64,21.551724,0,0,0,127100,124100,1,1,512,16384,1275,0.953289")
     os.makedirs(os.path.join(base, "ikpir/ikpir-server"), exist_ok=True)
     open(os.path.join(base, "ikpir/ikpir-server/ikpir_headtohead_server_answer.csv"), "w").write("\n".join(ik) + "\n")
     kh = ("scheme,m,value_bytes,epsilon,lwe_dim,plaintext_bits,columns,data_rows,rows,partition,query_bytes,response_bytes,"
           "hint_bytes,map_bytes,num_segments,expansion,mean_ans_ms,answers_per_sec,min_ans_per_sec,max_ans_per_sec,stddev_ans_per_sec")
-    kp = [kh,
-          "kpir_index,1000000,256,4,1275,9,15330,15330,18100,3,61300,72400,92300000,311000,3,1.180,50.2,19.9,0,0,0",
-          "kpir_index,1000000,1024,4,1275,8,15330,15330,18100,3,128500,177500,226300000,311000,3,1.381,255.0,3.9,0,0,0"]
+    kp = [kh]
+    for vb, bits in [(256, 9), (1024, 8)]:
+        n = a[f"kpir-index-s@{vb}"]
+        kp.append(f"kpir_index,1000000,{vb},4,1275,{bits},{n['omega']},{n['omega']},{n['rho']},3,"
+                  f"{int(float(n['query_bytes']))},{int(float(n['answer_bytes']))},{int(float(n['hint_bytes']))},"
+                  f"{int(float(n['map_bytes']))},3,{n['expansion']},{float(n['answer_mean_ns']) / 1e6:.3f},1.0,0,0,0")
     os.makedirs(os.path.join(base, "kpir/kpir-index"), exist_ok=True)
     open(os.path.join(base, "kpir/kpir-index/kpir_headtohead.csv"), "w").write("\n".join(kp) + "\n")
-    ch = ("backend,num_keys,db_size,value_bits,plaintext_bits,fingerprint_bits,lwe_dim,batch,mean_qps,min_qps,max_qps,"
-          "stddev_qps,query_bytes,response_bytes,cells_per_slot,row_width,load_factor")
-    cl = [ch,
-          f"chalamet,1000000,1130496,2048,9,32,1566,64,{1000 / chalamet_ms[0]:.6f},0,0,0,4521984,928,2,2,{1 / 1.130:.6f}",
-          f"chalamet,1000000,1130496,8192,9,32,1566,64,{1000 / chalamet_ms[1]:.6f},0,0,0,4521984,3658,2,2,{1 / 1.130:.6f}"]
-    os.makedirs(os.path.join(base, "chalamet"), exist_ok=True)
-    open(os.path.join(base, "chalamet/chalamet_server_answer.csv"), "w").write("\n".join(cl) + "\n")
     ph = "baseline,repo_url,commit,toolchain,criterion_version,release_profile,lockfile,run_id,machine,script,csv,started_utc,finished_utc,exit_code"
     pv = [ph]
-    for b in ["ikpir", "kpir-index", "chalamet"]:
-        pv.append(f"{b},https://example.invalid/{b}.git,0000000000000000000000000000000000000000,{RUSTC.replace(',', ';')},0.5.1,bench,Cargo.lock,{VM_B[0]},{VM_B[1].replace(',', ';')},x,x.csv,2026-10-13T08:00:00Z,2026-10-13T09:00:00Z,0")
+    for b in ["ikpir", "kpir-index"]:
+        pv.append(f"{b},https://example.invalid/{b}.git,0000000000000000000000000000000000000000,{RUSTC.replace(',', ';')},0.5.1,bench,Cargo.lock,20261011T083155Z-ip-172-31-38-195,ip-172-31-38-195 | AMD EPYC 9R14,x,x.csv,2026-10-11T08:00:00Z,2026-10-11T09:00:00Z,0")
     open(os.path.join(base, "baselines_provenance.csv"), "w").write("\n".join(pv) + "\n")
 
 
 def main():
-    write(os.path.join(OUT, "answer_t2.csv"), header("answer"), t2_rows())
-    write(os.path.join(OUT, "answer_t3.csv"), header("answer"), t3_rows())
     params_rows()
-    setup_rows()
     expansion_rows()
     appb_rows()
-    external("external_ok", (71.0, 288.0))     # within 5 % of the native 70.1 and 282.5 ms
-    external("external_fail", (59.0, 238.0))   # the native row is about 19 % slower: FAIL
+    # SimplePIR 256 B: the archived native time is 45.1 ms.
+    external("external_ok", 45.5)       # within 5 %
+    external("external_fail", 60.0)     # the native row is about 25 % faster: FAIL
 
 
 if __name__ == "__main__":

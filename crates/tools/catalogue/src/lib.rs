@@ -105,7 +105,7 @@ pub fn register_recipes(r: &mut Registry, recipes: &[Recipe]) -> Result<()> {
                 .iter()
                 .any(|z| z.construction == kind && z.pir == pir && z.expr == expr);
             if !known {
-                r.register_zoo(res.base_id(), kind, pir, &expr);
+                r.register_zoo(res.base_id(), kind, pir, &expr)?;
             }
         }
     }

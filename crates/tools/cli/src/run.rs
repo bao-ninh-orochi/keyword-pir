@@ -170,18 +170,7 @@ impl<K: KeywordPir> Scheme for Typed<K> {
         db: Option<&K::ServerDb>,
         key: &[u8],
     ) -> CoreResult<TraceTree> {
-        let b = self.0.bounds(pp)?;
-        let mut t = TraceTree::new(self.0.name())
-            .field("construction", format!("{:?}", self.0.kind()))
-            .field("theorem", b.theorem)
-            .field("probes", b.d)
-            .field("instances", b.instances)
-            .field("key_bytes", key.len())
-            .field("public_payload_bytes", pp.payload_len());
-        if db.is_some() {
-            t = t.field("server_view", "attached");
-        }
-        Ok(t)
+        keyword_pir_erased::describe(&self.0, pp, db.is_some(), key)
     }
 }
 
