@@ -451,9 +451,9 @@ impl<S: LweScheme> LwePir<S> {
         })?;
         let hint = ctx.phase("hint", || {
             if threads > 1 {
-                matrix::compute_hint_parallel_with_threads(&a, &database, threads)
+                matrix::compute_hint_parallel_with_threads(&a, &database, &limits, threads)
             } else {
-                matrix::compute_hint(&a, &database)
+                matrix::compute_hint(&a, &database, &limits)
             }
         })?;
         Ok(PirSetup {

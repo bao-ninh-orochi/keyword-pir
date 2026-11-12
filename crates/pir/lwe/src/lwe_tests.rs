@@ -142,10 +142,7 @@ fn hint_beyond_u32_words_is_refused_under_any_limits() {
         width,
         space: space(8),
     };
-    assert_eq!(
-        err_of(pir.plan_matrix(&shape)).kind(),
-        ErrorKind::TooLarge
-    );
+    assert_eq!(err_of(pir.plan_matrix(&shape)).kind(), ErrorKind::TooLarge);
     // Just below the bound it still plans.
     let ok = keyword_pir_core::MatrixShape {
         width: (1u32 << 19) - 1,
@@ -172,7 +169,11 @@ fn setup_matrix_refuses_a_cell_at_or_above_p() {
         let mut m = CellMatrix::zeros(space(kappa), 4, 1, 2).unwrap();
         m.lane_mut(0).unwrap().row_mut(1)[1] = bad;
         let e = err_of(pir.setup_matrix(m, &mut ctx(1), &mut rng(1)));
-        assert_eq!(e.kind(), ErrorKind::ValueOutOfRange, "{bad} at kappa {kappa}");
+        assert_eq!(
+            e.kind(),
+            ErrorKind::ValueOutOfRange,
+            "{bad} at kappa {kappa}"
+        );
     }
     // The largest canonical value is still accepted.
     let pir = FrodoPir::tiny();

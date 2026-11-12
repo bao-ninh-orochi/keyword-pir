@@ -109,9 +109,13 @@ fn check<S: LweScheme>(
     let a_par = matrix::expand_public_matrix_parallel_with_threads(&seed, rho, n, &limits, THREADS)
         .unwrap();
     assert_eq!(digest(a_par.as_slice()), want.a);
-    let h_par =
-        matrix::compute_hint_parallel_with_threads(&reference.matrix, &reference.db, THREADS)
-            .unwrap();
+    let h_par = matrix::compute_hint_parallel_with_threads(
+        &reference.matrix,
+        &reference.db,
+        &Limits::DEFAULT,
+        THREADS,
+    )
+    .unwrap();
     assert_eq!(digest(h_par.as_slice()), want.h);
 }
 

@@ -205,7 +205,7 @@ pub fn setup<S: LweScheme>(
     params.validate(limits)?;
     let matrix =
         matrix::expand_public_matrix(&seed, db.shape().rows(), db.lwe().lwe_dim(), limits)?;
-    let hint = matrix::compute_hint(&matrix, &db)?;
+    let hint = matrix::compute_hint(&matrix, &db, limits)?;
     Ok(Setup {
         params,
         db,
@@ -232,7 +232,7 @@ pub fn setup_parallel_with_threads<S: LweScheme>(
         limits,
         threads,
     )?;
-    let hint = matrix::compute_hint_parallel_with_threads(&matrix, &db, threads)?;
+    let hint = matrix::compute_hint_parallel_with_threads(&matrix, &db, limits, threads)?;
     Ok(Setup {
         params,
         db,
@@ -1168,8 +1168,8 @@ mod tests {
         // Build Setup by hand (mixed centering is not expressible through
         // one LweScheme), reusing the same seed for both so A is identical.
         let a = matrix::expand_public_matrix(&seed, 6, 32, &Limits::DEFAULT).unwrap();
-        let hint_centered = matrix::compute_hint(&a, &db_centered).unwrap();
-        let hint_canonical = matrix::compute_hint(&a, &db_canonical).unwrap();
+        let hint_centered = matrix::compute_hint(&a, &db_centered, &Limits::DEFAULT).unwrap();
+        let hint_canonical = matrix::compute_hint(&a, &db_canonical, &Limits::DEFAULT).unwrap();
 
         let params_centered = PublicParams::<Frodo>::new(lwe_centered, shape, seed);
         let params_canonical = PublicParams::<Frodo>::new(lwe_canonical, shape, seed);

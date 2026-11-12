@@ -421,13 +421,24 @@ impl Hint {
     }
 }
 
-fn check_hint_shapes(a: &PublicMatrix, db: &Database) -> Result<(u32, u32, u32), LweError> {
+fn check_hint_shapes(
+    a: &PublicMatrix,
+    db: &Database,
+    limits: &Limits,
+) -> Result<(u32, u32, u32), LweError> {
     let shape = db.shape();
     if a.rows() != shape.rows() {
         return Err(LweError::ParamsMismatch {
             what: "public matrix row count does not match database row count",
         });
     }
+    // Defence in depth: every caller has checked `n·ω` already, but the `vec!` below must not rely
+    // on that (F-LWEB-19).
+    check_limit(
+        limits,
+        "hint",
+        u64::from(a.lwe_dim()) * u64::from(shape.cols()),
+    )?;
     Ok((shape.rows(), a.lwe_dim(), shape.cols()))
 }
 
@@ -448,13 +459,15 @@ fn check_hint_shapes(a: &PublicMatrix, db: &Database) -> Result<(u32, u32, u32),
 ///
 /// # Errors
 ///
-/// [`LweError::ParamsMismatch`] if `a.rows() != db.shape().rows()`.
+/// [`LweError::ParamsMismatch`] if `a.rows() != db.shape().rows()`;
+/// [`LweError::AllocationTooLarge`] if `n · ω` exceeds `limits` (checked before `H` is
+/// allocated).
 ///
 /// # Complexity
 ///
 /// `Θ(ρ · n · ω)` wrapping multiply-add.
-pub fn compute_hint(a: &PublicMatrix, db: &Database) -> Result<Hint, LweError> {
-    let (rows, lwe_dim, cols) = check_hint_shapes(a, db)?;
+pub fn compute_hint(a: &PublicMatrix, db: &Database, limits: &Limits) -> Result<Hint, LweError> {
+    let (rows, lwe_dim, cols) = check_hint_shapes(a, db, limits)?;
     let (rows_us, lwe_dim_us, cols_us) = (rows as usize, lwe_dim as usize, cols as usize);
     let mut h = vec![0u32; lwe_dim_us * cols_us];
     let a_t = a.as_slice();
@@ -499,13 +512,14 @@ pub fn compute_hint(a: &PublicMatrix, db: &Database) -> Result<Hint, LweError> {
 pub fn compute_hint_parallel_with_threads(
     a: &PublicMatrix,
     db: &Database,
+    limits: &Limits,
     threads: usize,
 ) -> Result<Hint, LweError> {
-    let (rows, lwe_dim, cols) = check_hint_shapes(a, db)?;
+    let (rows, lwe_dim, cols) = check_hint_shapes(a, db, limits)?;
     let (rows_us, lwe_dim_us, cols_us) = (rows as usize, lwe_dim as usize, cols as usize);
     let macs = u64::from(rows) * u64::from(lwe_dim) * u64::from(cols);
     if threads <= 1 || macs < parallel::PAR_MIN_HINT_MACS {
-        return compute_hint(a, db);
+        return compute_hint(a, db, limits);
     }
 
     let mut h = vec![0u32; lwe_dim_us * cols_us];
@@ -586,7 +600,7 @@ mod tests {
             let cells = make_cells(rows, cols, lwe.plaintext_modulus());
             let db = Database::from_zp(shape, lwe, cells.clone(), &limits).unwrap();
 
-            let got = compute_hint(&a, &db).unwrap();
+            let got = compute_hint(&a, &db, &Limits::DEFAULT).unwrap();
             let expected = naive_hint(
                 a.as_slice(),
                 &cells,
@@ -761,12 +775,40 @@ mod tests {
         let lwe = LweParams::from_bits(8, 8, Centering::Canonical).unwrap();
         let shape = Shape::new(5, 3).unwrap();
         let db = Database::from_zp(shape, lwe, make_cells(5, 3, 256), &limits).unwrap();
-        let err = compute_hint(&a, &db).unwrap_err();
+        let err = compute_hint(&a, &db, &Limits::DEFAULT).unwrap_err();
         assert_eq!(
             err,
             LweError::ParamsMismatch {
                 what: "public matrix row count does not match database row count"
             }
         );
+    }
+
+    /// F-LWEB-19: `compute_hint*` check the hint size against `Limits` themselves.
+    #[test]
+    fn compute_hint_checks_limits_before_allocating() {
+        let seed = [0x12u8; 32];
+        let a = expand_public_matrix(&seed, 4, 8, &Limits::DEFAULT).unwrap();
+        let lwe = LweParams::from_bits(8, 8, Centering::Canonical).unwrap();
+        let shape = Shape::new(4, 3).unwrap();
+        let db = Database::from_zp(shape, lwe, make_cells(4, 3, 256), &Limits::DEFAULT).unwrap();
+        // n * omega = 8 * 3 = 24 words.
+        let tight = Limits {
+            max_buffer_words: 23,
+        };
+        let want = LweError::AllocationTooLarge {
+            what: "hint",
+            words: 24,
+            max: 23,
+        };
+        assert_eq!(compute_hint(&a, &db, &tight).unwrap_err(), want);
+        assert_eq!(
+            compute_hint_parallel_with_threads(&a, &db, &tight, 4).unwrap_err(),
+            want
+        );
+        let exact = Limits {
+            max_buffer_words: 24,
+        };
+        assert!(compute_hint(&a, &db, &exact).is_ok());
     }
 }
