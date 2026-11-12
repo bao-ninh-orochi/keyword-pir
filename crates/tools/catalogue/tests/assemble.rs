@@ -130,8 +130,8 @@ fn erased(r: &ResolvedRecipe) -> std::result::Result<Observed, String> {
 
 /// The bytes of an erased keyword query or answer as the typed path encodes them. The erased message is a `Msg`
 /// that wraps the reduction's message, whose PIR parts are themselves framed `Msg`s: `Vec<Msg>` for the queries
-/// of every construction and for the answers of Sigma_gen and Sigma_part, one `Msg` for the answers of Sigma_hom
-/// and for the queries and answers of Sigma_lane. Dropping the frames leaves the typed encoding (a count, then
+/// of every construction and for the answers of `Sigma_gen` and `Sigma_part`, one `Msg` for the answers of `Sigma_hom`
+/// and for the queries and answers of `Sigma_lane`. Dropping the frames leaves the typed encoding (a count, then
 /// the parts).
 fn flat(kind: ConstructionKind, query: bool, m: &Msg) -> Vec<u8> {
     let single = match kind {
@@ -213,7 +213,10 @@ fn the_expected_failure_recipe_is_refused_by_both_paths() {
     assert_eq!(typed.kind(), ErrorKind::Misaligned);
     let reg = registry();
     let e = assemble_recipe(&reg, &r).err().expect("erased refusal");
-    assert_eq!(e.code.map(|c| c.as_str()), Some("E-ALIGN"));
+    assert_eq!(
+        e.code.map(keyword_pir_registry::Code::as_str),
+        Some("E-ALIGN")
+    );
     assert_eq!(e.source.kind(), ErrorKind::Misaligned);
     assert_eq!(e.source.to_string(), typed.to_string());
 }

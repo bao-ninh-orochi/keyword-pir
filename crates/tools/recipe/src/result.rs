@@ -104,7 +104,7 @@ pub struct Execution {
     pub threads: u32,
     /// `none` or the SIMD level.
     pub simd: String,
-    /// True for MockPir rows.
+    /// True for `MockPir` rows.
     pub insecure: bool,
 }
 
@@ -255,6 +255,7 @@ pub enum ColType {
 
 impl ColType {
     /// `str`, `int`, `float` or `flag` (the spelling in `schema/*.toml`).
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             ColType::Str => "str",
@@ -296,6 +297,7 @@ impl Bench {
     pub const ALL: [Bench; 4] = [Bench::Answer, Bench::Setup, Bench::Params, Bench::Expansion];
 
     /// `answer`, `setup`, `params` or `expansion` (also the value of the `bench` column).
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             Bench::Answer => "answer",
@@ -306,11 +308,13 @@ impl Bench {
     }
 
     /// The value of the `schema` column, for example `keyword-pir/answer/v1`.
+    #[must_use]
     pub fn schema_id(self) -> String {
         format!("keyword-pir/{}/v1", self.as_str())
     }
 
     /// The file name under `schema/`, for example `answer.v1.toml`.
+    #[must_use]
     pub fn schema_file(self) -> String {
         format!("{}.v1.toml", self.as_str())
     }
@@ -566,6 +570,7 @@ fn push(out: &mut Vec<Column>, group: &'static str, defs: &[Def]) {
 /// - `setup`: provenance, configuration, then the setup phases (13).
 /// - `params`: provenance, configuration, cost (18), then 8 parameter columns.
 /// - `expansion`: provenance, then 18 placement columns.
+#[must_use]
 pub fn columns(b: Bench) -> Vec<Column> {
     let mut out = Vec::new();
     push(&mut out, "provenance", PROVENANCE);
@@ -592,6 +597,7 @@ pub fn columns(b: Bench) -> Vec<Column> {
 }
 
 /// The header line of a bench CSV (names joined by `,`, no newline).
+#[must_use]
 pub fn header(b: Bench) -> String {
     columns(b)
         .iter()
@@ -609,16 +615,19 @@ pub fn header(b: Bench) -> String {
 pub const APPB: &str = "appb";
 
 /// The value of the `schema` column of `appb.csv`: `keyword-pir/appb/v1`.
+#[must_use]
 pub fn appb_schema_id() -> String {
     format!("keyword-pir/{APPB}/v1")
 }
 
 /// The file name under `schema/`: `appb.v1.toml`.
+#[must_use]
 pub fn appb_schema_file() -> String {
     format!("{APPB}.v1.toml")
 }
 
 /// The columns of `appb.csv`: the provenance columns of the other CSVs, then the count.
+#[must_use]
 pub fn appb_columns() -> Vec<Column> {
     let mut out = Vec::new();
     push(&mut out, "provenance", PROVENANCE);
@@ -627,6 +636,7 @@ pub fn appb_columns() -> Vec<Column> {
 }
 
 /// The header line of `appb.csv`.
+#[must_use]
 pub fn appb_header() -> String {
     appb_columns()
         .iter()
@@ -656,6 +666,7 @@ pub fn csv_field(s: &str) -> Result<String> {
 /// Inverse of [`csv_field`] for variant ids and adapter expressions, which contain
 /// no `;` of their own: every `;` becomes `,`. Do not use it on `non_contract`,
 /// whose `;` separates reasons.
+#[must_use]
 pub fn csv_unfield(s: &str) -> String {
     s.replace(';', ",")
 }

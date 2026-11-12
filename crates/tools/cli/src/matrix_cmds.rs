@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 /// A cell as the tables print it: `ok (recipe)`, `ok*`, `cond E-SHAPE`, `no E-ALIGN`, and `(d=1)` for an adapter
 /// with one probe, where generic, partite and homomorphic coincide.
+#[must_use]
 pub fn cell_text(v: &Verdict) -> String {
     let mut s = v.to_string();
     if let Some(r) = &v.recipe {
@@ -65,6 +66,9 @@ pub struct MatrixData {
 }
 
 /// Evaluate the matrix at the reference size `m`, after the optional filters.
+///
+/// # Errors
+/// [`Failure`] (usage) for an unknown construction or PIR filter; (internal) when the matrix cannot be evaluated.
 pub fn compute(
     reg: &Registry,
     m: u64,
@@ -87,7 +91,7 @@ pub fn compute(
             json_cells.push(json!({
                 "row": row, "expression": expr.to_string(), "construction": construction_id(*k), "pir": p,
                 "cell": match v.cell { Cell::Ok => "ok", Cell::OkStar => "ok*", Cell::Cond => "cond", Cell::No => "no" },
-                "code": v.code.map(|c| c.as_str()), "recipe": v.recipe, "degenerate": v.degenerate,
+                "code": v.code.map(keyword_pir_registry::Code::as_str), "recipe": v.recipe, "degenerate": v.degenerate,
             }));
         }
         rows.push(line);
@@ -100,6 +104,9 @@ pub fn compute(
 }
 
 /// `matrix`.
+///
+/// # Errors
+/// A [`Failure`] with its exit code: usage (4) for a bad argument, incompatible (2) for a refused combination, internal (1) otherwise.
 pub fn matrix(ctx: &Ctx, a: &MatrixArgs) -> CmdResult {
     let MatrixData {
         header,
@@ -119,6 +126,9 @@ pub fn matrix(ctx: &Ctx, a: &MatrixArgs) -> CmdResult {
 }
 
 /// `why-not`.
+///
+/// # Errors
+/// A [`Failure`] with its exit code: usage (4) for a bad argument, incompatible (2) for a refused combination, internal (1) otherwise.
 pub fn why_not(ctx: &Ctx, a: &WhyNotArgs) -> CmdResult {
     let kind = construction_of(&a.construction).ok_or_else(|| {
         Failure::usage(format!(

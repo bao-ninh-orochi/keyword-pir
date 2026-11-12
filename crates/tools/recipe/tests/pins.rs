@@ -5,7 +5,9 @@ use keyword_pir_recipe::pins::{read_pins, write_pins};
 use keyword_pir_recipe::{PinTable, PinValue, Recipe};
 
 fn pins(kv: &[(&str, PinValue)]) -> PinTable {
-    kv.iter().map(|(k, v)| (k.to_string(), v.clone())).collect()
+    kv.iter()
+        .map(|(k, v)| ((*k).to_string(), v.clone()))
+        .collect()
 }
 
 /// A recipe file full of comments, with one empty and one filled block.

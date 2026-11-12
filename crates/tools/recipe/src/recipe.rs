@@ -53,6 +53,7 @@ pub struct VariantId {
 }
 
 /// A kebab-case base id: lowercase letters and digits joined by single dashes.
+#[must_use]
 pub fn valid_base_id(s: &str) -> bool {
     !s.is_empty()
         && s.split('-').all(|p| {
@@ -64,6 +65,7 @@ pub fn valid_base_id(s: &str) -> bool {
 
 impl VariantId {
     /// The pin key `<value_bytes>[,d<arity>]` (`None` for a sweep).
+    #[must_use]
     pub fn pin_key(&self) -> Option<String> {
         let vb = self.value_bytes?;
         Some(match self.arity {
@@ -73,6 +75,7 @@ impl VariantId {
     }
 
     /// The id as written inside a CSV field: `,` becomes `;` (D81 (1)).
+    #[must_use]
     pub fn to_csv(&self) -> String {
         self.to_string().replace(',', ";")
     }
@@ -142,18 +145,19 @@ impl FromStr for VariantId {
 /// The four constructions (D65; never `gen`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Construction {
-    /// Sigma_gen.
+    /// `Sigma_gen`.
     Generic,
-    /// Sigma_part.
+    /// `Sigma_part`.
     Partite,
-    /// Sigma_hom.
+    /// `Sigma_hom`.
     Homomorphic,
-    /// Sigma_lane.
+    /// `Sigma_lane`.
     Linear,
 }
 
 impl Construction {
     /// The id used in recipes and arm keys.
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             Construction::Generic => "generic",
@@ -183,16 +187,17 @@ impl FromStr for Construction {
 /// The index-PIR catalogue id of a recipe.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PirKind {
-    /// FrodoPIR (tall matrix).
+    /// `FrodoPIR` (tall matrix).
     Frodo,
-    /// SimplePIR (square matrix).
+    /// `SimplePIR` (square matrix).
     Simple,
-    /// MockPir (insecure; only the `mock` recipes).
+    /// `MockPir` (insecure; only the `mock` recipes).
     Mock,
 }
 
 impl PirKind {
     /// The catalogue id.
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             PirKind::Frodo => "frodo",
@@ -202,6 +207,7 @@ impl PirKind {
     }
 
     /// What `auto` means for this PIR.
+    #[must_use]
     pub fn flavor(self) -> Flavor {
         match self {
             PirKind::Frodo => Flavor::Frodo,
@@ -210,6 +216,7 @@ impl PirKind {
     }
 
     /// The scheme default LWE dimension that `n = "auto"` resolves to (none for mock).
+    #[must_use]
     pub fn default_n(self) -> Option<u32> {
         match self {
             PirKind::Frodo => Some(1566),
@@ -283,6 +290,7 @@ pub enum Profile {
 
 impl Profile {
     /// `reference` or `fast`.
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             Profile::Reference => "reference",
@@ -306,11 +314,13 @@ pub struct RecipeHash(String);
 
 impl RecipeHash {
     /// `sha256:<64 hex>`.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }
 
     /// The first 12 hex digits (the `config` column of the CSV).
+    #[must_use]
     pub fn short(&self) -> &str {
         let h = self.0.strip_prefix("sha256:").unwrap_or(&self.0);
         &h[..12.min(h.len())]
@@ -326,7 +336,7 @@ impl fmt::Display for RecipeHash {
 fn sha256_hex(text: &str) -> String {
     let d = Sha256::digest(text.as_bytes());
     let mut s = String::with_capacity(64);
-    for b in d.iter() {
+    for b in &d {
         s.push_str(&format!("{b:02x}"));
     }
     s
@@ -421,6 +431,7 @@ pub struct PlanSweep {
 
 impl Sweep {
     /// The driver name.
+    #[must_use]
     pub fn driver(&self) -> &'static str {
         match self {
             Sweep::Expand(_) => "expand",
@@ -866,22 +877,26 @@ impl Recipe {
     }
 
     /// The base id.
+    #[must_use]
     pub fn base_id(&self) -> &str {
         &self.base_id
     }
 
     /// All variant ids in order: `value_bytes` outermost, `arity` inner, minus `exclude`.
     /// The first one is the default variant.
+    #[must_use]
     pub fn variants(&self) -> &[VariantId] {
         &self.variants
     }
 
     /// The default variant (a bare base id means this one).
+    #[must_use]
     pub fn default_variant(&self) -> &VariantId {
         &self.variants[0]
     }
 
     /// The pins of a variant, if its `[expect."<key>"]` table exists.
+    #[must_use]
     pub fn pins(&self, v: &VariantId) -> Option<&PinTable> {
         v.pin_key().and_then(|k| self.pins.get(&k))
     }
@@ -1086,6 +1101,7 @@ pub struct ResolvedRecipe {
 
 impl ResolvedRecipe {
     /// The base id.
+    #[must_use]
     pub fn base_id(&self) -> &str {
         &self.variant.base
     }
@@ -1118,12 +1134,14 @@ impl ResolvedRecipe {
     }
 
     /// True if the store is at the paper scale (pins apply only there).
+    #[must_use]
     pub fn is_paper_scale(&self) -> bool {
         self.store.m == PAPER_SCALE_M
     }
 
     /// The canonical text that is hashed: fixed field order, resolved values, no
     /// title, citation, tags, tables or pins (they do not change what is built).
+    #[must_use]
     pub fn canonical_text(&self) -> String {
         use fmt::Write as _;
         let mut s = String::new();
@@ -1180,6 +1198,7 @@ impl ResolvedRecipe {
 
     /// `sha256:<hex>` of [`canonical_text`](Self::canonical_text). It is computed from the fields on every call,
     /// so it can never disagree with them, however a caller changed a public field (D83).
+    #[must_use]
     pub fn hash(&self) -> RecipeHash {
         RecipeHash(format!("sha256:{}", sha256_hex(&self.canonical_text())))
     }

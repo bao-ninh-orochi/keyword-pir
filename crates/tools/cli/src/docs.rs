@@ -188,6 +188,7 @@ round-trips a tiny store, and checks that every `no` cell fails with the same co
 }
 
 /// The number of `ok`, `ok*`, `cond` and `no` cells of the matrix at the reference size.
+#[must_use]
 pub fn counts(reg: &Registry) -> (usize, usize, usize, usize) {
     let (mut ok, mut star, mut cond, mut no) = (0, 0, 0, 0);
     for row in ROWS {
@@ -208,6 +209,9 @@ pub fn counts(reg: &Registry) -> (usize, usize, usize, usize) {
 }
 
 /// `docs/zoo.md`.
+///
+/// # Errors
+/// [`Failure`] (internal) when a recipe does not resolve.
 pub fn zoo_markdown(ctx: &Ctx) -> Result<String, Failure> {
     let mut s = String::new();
     let _ = writeln!(s, "# The zoo\n\n{BANNER}\n");
@@ -268,6 +272,7 @@ MockPir are not listed.\n"
 }
 
 /// `docs/cli.md`: the help of every command.
+#[must_use]
 pub fn cli_markdown() -> String {
     let mut s = String::new();
     let _ = writeln!(s, "# The command line\n\n{BANNER}\n");
@@ -297,6 +302,9 @@ pub fn cli_markdown() -> String {
 }
 
 /// The generated documents: `(file name under docs/, text)`.
+///
+/// # Errors
+/// [`Failure`] (internal) when a recipe does not resolve.
 pub fn generate(ctx: &Ctx) -> Result<Vec<(&'static str, String)>, Failure> {
     Ok(vec![
         ("catalogue.md", catalogue_markdown(&ctx.reg)),
@@ -307,6 +315,7 @@ pub fn generate(ctx: &Ctx) -> Result<Vec<(&'static str, String)>, Failure> {
 }
 
 /// A unified diff of two texts, three lines of context.
+#[must_use]
 pub fn unified_diff(old: &str, new: &str, name: &str) -> String {
     let a: Vec<&str> = old.lines().collect();
     let b: Vec<&str> = new.lines().collect();
@@ -446,7 +455,9 @@ pub fn recipe_problems(ctx: &Ctx, root: &Path) -> Vec<String> {
                         problems.push(format!("{v}: the matrix refuses `{expr}` with {code}"));
                     }
                     (Some(want), cell, code)
-                        if cell != Cell::No || code.map(|c| c.as_str()) != Some(want.as_str()) =>
+                        if cell != Cell::No
+                            || code.map(keyword_pir_registry::Code::as_str)
+                                != Some(want.as_str()) =>
                     {
                         problems.push(format!(
                             "{v}: documented to fail with {want}, but the matrix says {verdict}"
@@ -474,6 +485,10 @@ fn require_checkout(root: &Path) -> Result<(), Failure> {
 }
 
 /// `docs`.
+///
+/// # Errors
+/// [`Failure`]: usage (4) for a root that is not a checkout, check (3) when `--check` finds a stale document or
+/// a recipe that does not resolve, internal (1) when `--write` cannot write.
 pub fn docs(ctx: &Ctx, a: &DocsArgs) -> CmdResult {
     require_checkout(&a.root)?;
     let docs_dir = a.root.join("docs");

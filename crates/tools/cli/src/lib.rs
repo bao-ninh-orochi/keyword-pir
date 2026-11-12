@@ -160,6 +160,9 @@ impl Ctx {
 }
 
 /// Run one command line (without the program name) against `ctx`.
+///
+/// # Errors
+/// [`Failure`] with its exit code, as for every command; a usage error carries clap's text.
 pub fn execute(ctx: &Ctx, argv: &[String]) -> CmdResult {
     let cli = match Cli::try_parse_from(
         std::iter::once("keyword-pir".to_string()).chain(argv.iter().cloned()),
@@ -216,6 +219,7 @@ pub fn utf8_args(
 }
 
 /// The program: parse the arguments, run the command, print, and return the exit code.
+#[must_use]
 pub fn main(registry: Registry) -> ExitCode {
     let result = utf8_args(std::env::args_os().skip(1))
         .and_then(|argv| Ctx::new(registry).and_then(|ctx| execute(&ctx, &argv)));

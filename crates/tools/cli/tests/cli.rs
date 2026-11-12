@@ -1,4 +1,4 @@
-//! The `keyword-pir` binary end to end (assert_cmd), on tiny stores: the catalogue commands, the matrix, the
+//! The `keyword-pir` binary end to end (`assert_cmd`), on tiny stores: the catalogue commands, the matrix, the
 //! diagnostics and their exit codes, the planner, `run`, `trace` and the generated documents.
 use assert_cmd::Command;
 use serde_json::Value;

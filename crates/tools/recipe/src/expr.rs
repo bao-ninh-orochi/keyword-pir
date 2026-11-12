@@ -50,6 +50,7 @@ impl ExprError {
     }
 
     /// The message, the source line and a caret line under the span.
+    #[must_use]
     pub fn render(&self, src: &str) -> String {
         let start = self.span.start.min(src.len());
         // The caret sits under the line the span starts on, so a newline earlier in the text does not move it.
@@ -109,6 +110,7 @@ pub enum Value {
 
 impl Value {
     /// The integer, if this is an `Int`.
+    #[must_use]
     pub fn as_int(&self) -> Option<i64> {
         match self {
             Value::Int(i) => Some(*i),
@@ -117,6 +119,7 @@ impl Value {
     }
 
     /// The number as `f64`, if this is an `Int` or a `Float`.
+    #[must_use]
     pub fn as_f64(&self) -> Option<f64> {
         match self {
             // Larger integers lose precision by design; only used for policy arguments which are validated to
@@ -129,6 +132,7 @@ impl Value {
     }
 
     /// The identifier, if this is an `Ident`.
+    #[must_use]
     pub fn as_ident(&self) -> Option<&str> {
         match self {
             Value::Ident(s) => Some(s),
@@ -676,7 +680,7 @@ pub enum SegmentRule {
         /// The largest allowed load, in (0, 1].
         load: f64,
     },
-    /// `from_num_items`: RisePIR's default sizing (e = 2.10).
+    /// `from_num_items`: `RisePIR`'s default sizing (e = 2.10).
     FromNumItems,
 }
 
@@ -808,6 +812,7 @@ pub enum ParamDefault {
 
 impl ParamTy {
     /// The smallest and largest integer this type accepts; `None` for a non-integer type.
+    #[must_use]
     pub fn int_range(&self) -> Option<(i64, i64)> {
         match *self {
             ParamTy::Int(lo, hi) => Some((lo, hi)),
@@ -963,11 +968,13 @@ static IDS: &[IdDef] = &[
 ];
 
 /// Every known id and its parameter set (leaves first, then compilers).
+#[must_use]
 pub fn known_ids() -> &'static [IdDef] {
     IDS
 }
 
 /// Look an id up in the static table.
+#[must_use]
 pub fn lookup(id: &str) -> Option<&'static IdDef> {
     IDS.iter().find(|d| d.id == id)
 }
@@ -975,14 +982,15 @@ pub fn lookup(id: &str) -> Option<&'static IdDef> {
 /// The PIR flavor that decides what `auto` means (D24, `07` section 3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Flavor {
-    /// SimplePIR (square matrix): `rho=fit_square(0.99), l0=0`. Also used for `mock`.
+    /// `SimplePIR` (square matrix): `rho=fit_square(0.99), l0=0`. Also used for `mock`.
     Simple,
-    /// FrodoPIR (tall matrix): `rho=target_load(0.99,0.0025,8), l0=4`.
+    /// `FrodoPIR` (tall matrix): `rho=target_load(0.99,0.0025,8), l0=4`.
     Frodo,
 }
 
 impl Flavor {
     /// The flavor of a PIR catalogue id (`frodo`, `simple`, `mock`).
+    #[must_use]
     pub fn from_pir_id(id: &str) -> Option<Self> {
         match id {
             "frodo" => Some(Flavor::Frodo),
@@ -1153,6 +1161,7 @@ impl AdapterExpr {
     }
 
     /// The catalogue id of this node.
+    #[must_use]
     pub fn id(&self) -> &str {
         match self {
             AdapterExpr::Leaf { id, .. } | AdapterExpr::Apply { id, .. } => id,
@@ -1160,6 +1169,7 @@ impl AdapterExpr {
     }
 
     /// The parameters of this node, in source order.
+    #[must_use]
     pub fn params(&self) -> &[Param] {
         match self {
             AdapterExpr::Leaf { params, .. } | AdapterExpr::Apply { params, .. } => params,
@@ -1167,6 +1177,7 @@ impl AdapterExpr {
     }
 
     /// The value of parameter `name` on this node.
+    #[must_use]
     pub fn param(&self, name: &str) -> Option<&Value> {
         self.params()
             .iter()
@@ -1175,6 +1186,7 @@ impl AdapterExpr {
     }
 
     /// The span of this node.
+    #[must_use]
     pub fn span(&self) -> Span {
         match self {
             AdapterExpr::Leaf { span, .. } | AdapterExpr::Apply { span, .. } => *span,
@@ -1182,6 +1194,7 @@ impl AdapterExpr {
     }
 
     /// The wrapped expression of a compiler node.
+    #[must_use]
     pub fn inner(&self) -> Option<&AdapterExpr> {
         match self {
             AdapterExpr::Apply { inner, .. } => Some(inner),
@@ -1190,6 +1203,7 @@ impl AdapterExpr {
     }
 
     /// The nodes from the outermost compiler to the leaf.
+    #[must_use]
     pub fn nodes(&self) -> Vec<&AdapterExpr> {
         let mut out = vec![self];
         let mut cur = self;
@@ -1206,6 +1220,7 @@ impl AdapterExpr {
     }
 
     /// The `(id, parameter)` pairs written as `?`.
+    #[must_use]
     pub fn holes(&self) -> Vec<(String, String)> {
         let mut out = Vec::new();
         for n in self.nodes() {
@@ -1427,7 +1442,11 @@ mod tests {
 
     #[test]
     fn many_distinct_parameters_still_parse_and_a_repeat_is_found() {
-        let many: String = (0..500).map(|i| format!("p{i}=1,")).collect();
+        let many = (0..500)
+            .map(|i| format!("p{i}=1"))
+            .collect::<Vec<_>>()
+            .join(",")
+            + ",";
         let src = format!("bff{{{many}p0=2}}");
         let e = parse(&src).unwrap_err();
         assert!(e.message.contains("`p0` given twice"), "{e}");

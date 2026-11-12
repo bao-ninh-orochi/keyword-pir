@@ -3,8 +3,8 @@
 //! `plan`. Their unit is one 4-byte element, with the LWE dimension taken as 1, so the columns are comparable
 //! relative costs and not byte counts of a real scheme.
 //!
-//! - `model-sqrt` (the SimplePIR family): a near-square matrix; query, answer and hint grow with `sqrt(N)`.
-//! - `model-linear` (the FrodoPIR family): one record per row; the query grows with the rows, the answer with one
+//! - `model-sqrt` (the `SimplePIR` family): a near-square matrix; query, answer and hint grow with `sqrt(N)`.
+//! - `model-linear` (the `FrodoPIR` family): one record per row; the query grows with the rows, the answer with one
 //!   record, and the hint is one record per database.
 //! - `index`: keys are indices, `d = 1`, `e = 1`; the ideal baseline of `estimate --relative`.
 use keyword_pir_core::Caps;
