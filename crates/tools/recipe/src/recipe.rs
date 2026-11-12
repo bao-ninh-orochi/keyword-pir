@@ -24,6 +24,14 @@ pub const SCHEMA: &str = "keyword-pir/recipe/v1";
 /// The store size of the paper (pins and `n_cells` pins apply only here).
 pub const PAPER_SCALE_M: u64 = 1_000_000;
 
+/// The range of `pir.kappa`, the bits per matrix element (D50). `catalogue/tests/ranges.rs` checks that the
+/// registry states the same range.
+pub const PIR_KAPPA_RANGE: (u32, u32) = (1, 16);
+
+/// The largest `pir.n`, the LWE dimension (the smallest is 1; `"auto"` is the scheme default). The registry
+/// takes the same bound, so a recipe that parses also builds on the erased path.
+pub const PIR_N_MAX: u32 = 65_536;
+
 fn schema_err(base: &str, msg: impl fmt::Display) -> RecipeError {
     RecipeError::Schema(format!("{base}: {msg}"))
 }
@@ -255,13 +263,12 @@ impl FromStr for ShapePolicy {
     }
 }
 
-/// Where the keys and values come from.
+/// Where the keys and values come from. Only the synthetic store exists: a recipe that names a key-value file
+/// is rejected when it is parsed, so no row can carry a recipe hash that claims data it did not measure.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Workload {
-    /// Deterministic synthetic store.
+    /// Deterministic synthetic store (`keyword_pir_zoo::SyntheticKv`, keyed by the recipe seed).
     Synthetic,
-    /// A key-value file.
-    File(String),
 }
 
 /// The execution profile.
@@ -432,11 +439,44 @@ impl Sweep {
         };
         let v = toml::Value::Table(t);
         let e = |e: toml::de::Error| schema_err(base, format!("[sweep] ({driver}): {e}"));
+        let positive = |what: &str, x: u32| {
+            if x == 0 {
+                Err(schema_err(
+                    base,
+                    format!("[sweep] ({driver}): {what} must be positive"),
+                ))
+            } else {
+                Ok(())
+            }
+        };
         let sweep = match driver.as_str() {
-            "expand" => Sweep::Expand(v.try_into().map_err(e)?),
-            "setup" => Sweep::Setup(v.try_into().map_err(e)?),
+            "expand" => {
+                let s: ExpandSweep = v.try_into().map_err(e)?;
+                positive("jobs", s.jobs)?;
+                Sweep::Expand(s)
+            }
+            "setup" => {
+                let s: SetupSweep = v.try_into().map_err(e)?;
+                positive("trials", s.trials)?;
+                if s.value_bytes.contains(&0) {
+                    return Err(schema_err(
+                        base,
+                        format!("[sweep] ({driver}): value_bytes must be positive"),
+                    ));
+                }
+                Sweep::Setup(s)
+            }
             "appb" => Sweep::Appb(v.try_into().map_err(e)?),
-            "plan" => Sweep::Plan(v.try_into().map_err(e)?),
+            "plan" => {
+                let s: PlanSweep = v.try_into().map_err(e)?;
+                if s.value_bytes.contains(&0) {
+                    return Err(schema_err(
+                        base,
+                        format!("[sweep] ({driver}): value_bytes must be positive"),
+                    ));
+                }
+                Sweep::Plan(s)
+            }
             other => {
                 return Err(schema_err(
                     base,
@@ -647,6 +687,12 @@ fn sorted_unique(base: &str, what: &str, v: &[u32]) -> Result<()> {
         return Err(schema_err(
             base,
             format!("[variants] {what} must not be empty"),
+        ));
+    }
+    if v.contains(&0) {
+        return Err(schema_err(
+            base,
+            format!("[variants] {what} must be positive"),
         ));
     }
     let mut s = v.to_vec();
@@ -1033,8 +1079,6 @@ pub struct ResolvedRecipe {
     pub checks: ResolvedChecks,
     /// The sweep table (sweeps only).
     pub sweep: Option<Sweep>,
-    /// `sha256:<hex>` of the canonical resolved form.
-    pub hash: RecipeHash,
 }
 
 impl ResolvedRecipe {
@@ -1057,7 +1101,7 @@ impl ResolvedRecipe {
     }
 
     /// The dev/tiny scale override: the same recipe at `m` pairs. Nothing else
-    /// changes; the hash is recomputed because it covers `store.m`.
+    /// changes; [`hash`](Self::hash) follows because it covers `store.m`.
     ///
     /// # Errors
     /// [`RecipeError::Schema`] when `m` is zero.
@@ -1067,7 +1111,6 @@ impl ResolvedRecipe {
         }
         let mut r = self.clone();
         r.store.m = m;
-        r.hash = r.compute_hash();
         Ok(r)
     }
 
@@ -1113,9 +1156,6 @@ impl ResolvedRecipe {
             Workload::Synthetic => {
                 let _ = writeln!(s, "store.workload = synthetic");
             }
-            Workload::File(f) => {
-                let _ = writeln!(s, "store.workload.file = {f:?}");
-            }
         }
         let _ = writeln!(s, "seeds.master = {}", self.seed_source);
         let _ = writeln!(s, "profile = {}", self.profile.as_str());
@@ -1135,7 +1175,9 @@ impl ResolvedRecipe {
         s
     }
 
-    fn compute_hash(&self) -> RecipeHash {
+    /// `sha256:<hex>` of [`canonical_text`](Self::canonical_text). It is computed from the fields on every call,
+    /// so it can never disagree with them, however a caller changed a public field (D83).
+    pub fn hash(&self) -> RecipeHash {
         RecipeHash(format!("sha256:{}", sha256_hex(&self.canonical_text())))
     }
 }
@@ -1214,12 +1256,16 @@ fn build(base: &str, variant: &VariantId, raw: RawFile) -> Result<ResolvedRecipe
                     )));
                 }
             };
-            if !(1..=16).contains(&p.kappa) {
-                return Err(e("pir.kappa must be in 1..=16".into()));
+            let (k_lo, k_hi) = PIR_KAPPA_RANGE;
+            if !(k_lo..=k_hi).contains(&p.kappa) {
+                return Err(e(format!("pir.kappa must be in {k_lo}..={k_hi}")));
             }
             let n = match p.n {
                 None => kind.default_n(),
                 Some(RawN::Num(0)) => return Err(e("pir.n must be positive".into())),
+                Some(RawN::Num(n)) if n > PIR_N_MAX => {
+                    return Err(e(format!("pir.n must be at most {PIR_N_MAX}")));
+                }
                 Some(RawN::Num(n)) => Some(n),
                 Some(RawN::Auto(s)) if s == "auto" => kind.default_n(),
                 Some(RawN::Auto(s)) => {
@@ -1259,10 +1305,14 @@ fn build(base: &str, variant: &VariantId, raw: RawFile) -> Result<ResolvedRecipe
         RawWorkload::Name(s) if s == "synthetic" => Workload::Synthetic,
         RawWorkload::Name(s) => {
             return Err(e(format!(
-                "store.workload must be \"synthetic\" or {{ file = \"..\" }}, not `{s}`"
+                "store.workload must be \"synthetic\", not `{s}`"
             )));
         }
-        RawWorkload::File { file } => Workload::File(file),
+        RawWorkload::File { file } => {
+            return Err(e(format!(
+                "store.workload = {{ file = {file:?} }} is not supported in v1: only \"synthetic\" (no bench or CLI reads a key-value file)"
+            )));
+        }
     };
     let seed = parse_master_seed(&raw.seeds.master).map_err(e)?;
     let profile = match raw.profile.as_ref().map(|p| p.name.as_str()) {
@@ -1277,6 +1327,11 @@ fn build(base: &str, variant: &VariantId, raw: RawFile) -> Result<ResolvedRecipe
         }
     };
     let delta_target = match raw.checks.delta_target {
+        RawDelta::Int(d) if d >= 0 => {
+            return Err(e(format!(
+                "checks.delta_target = {d} is not a log2 of a probability below 1: use a negative integer or \"none\""
+            )));
+        }
         RawDelta::Int(d) => DeltaTarget::Log2(d),
         RawDelta::Name(s) if s == "none" => DeltaTarget::None,
         RawDelta::Name(s) => {
@@ -1322,7 +1377,7 @@ fn build(base: &str, variant: &VariantId, raw: RawFile) -> Result<ResolvedRecipe
         }
     }
     let expect_failure = meta.expect_failure.filter(|s| !s.is_empty());
-    let mut r = ResolvedRecipe {
+    Ok(ResolvedRecipe {
         variant: variant.clone(),
         title: meta.title,
         construction,
@@ -1346,8 +1401,5 @@ fn build(base: &str, variant: &VariantId, raw: RawFile) -> Result<ResolvedRecipe
             delta_target,
         },
         sweep,
-        hash: RecipeHash(String::new()),
-    };
-    r.hash = r.compute_hash();
-    Ok(r)
+    })
 }

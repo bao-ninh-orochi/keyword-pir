@@ -210,7 +210,7 @@ pub fn explain(ctx: &Ctx, a: &TargetArgs) -> CmdResult {
     let mut s = format!("{}\n", t.label);
     if let Some(r) = &t.recipe {
         s.push_str(&format!("  recipe        {} ({})\n", r.title, r.paper));
-        s.push_str(&format!("  hash          {}\n", r.hash));
+        s.push_str(&format!("  hash          {}\n", r.hash()));
         if let Some(code) = &r.expect_failure {
             s.push_str(&format!("  documented    expected to fail with {code}\n"));
         }

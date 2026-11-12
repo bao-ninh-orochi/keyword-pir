@@ -1098,6 +1098,25 @@ fn check_param(id: &IdDef, def: &ParamDef, pm: &Param) -> Result<(), ExprError> 
     }
 }
 
+/// The one spelling of a number in a canonical expression: a float with no fractional part is written as an
+/// integer (`mean_load=65.0` is `mean_load=65`, `pow2_load(1.0)` is `pow2_load(1)`), also inside function values.
+/// Whole numbers written as integers by every shipped recipe keep their text, hence their recipe hash.
+fn canonical_number(v: Value) -> Value {
+    match v {
+        // 2^53: every smaller whole float is an exact `i64`.
+        #[allow(clippy::cast_possible_truncation)]
+        Value::Float(x)
+            if x.is_finite() && x.fract() == 0.0 && x.abs() < 9_007_199_254_740_992.0 =>
+        {
+            Value::Int(x as i64)
+        }
+        Value::Call(name, args) => {
+            Value::Call(name, args.into_iter().map(canonical_number).collect())
+        }
+        v => v,
+    }
+}
+
 impl AdapterExpr {
     /// Parse `src` (syntax only); see [`parse`].
     ///
@@ -1280,6 +1299,10 @@ impl AdapterExpr {
             let value = match (pd.ty, pd.default, value) {
                 (ParamTy::Bool, ParamDefault::Optional, Some(Value::Bool(false))) => None,
                 (_, _, v) => v,
+            };
+            let value = match pd.ty {
+                ParamTy::Number | ParamTy::Rho | ParamTy::Sizing => value.map(canonical_number),
+                _ => value,
             };
             if let Some(value) = value {
                 params.push(Param {

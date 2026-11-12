@@ -76,7 +76,7 @@ fn every_recipe_file_parses_expands_and_resolves() {
         assert!(!r.variants().is_empty());
         for v in r.variants() {
             let x = r.resolve(v).unwrap_or_else(|e| panic!("{v}: {e}"));
-            assert!(x.hash.as_str().starts_with("sha256:") && x.hash.as_str().len() == 7 + 64);
+            assert!(x.hash().as_str().starts_with("sha256:") && x.hash().as_str().len() == 7 + 64);
             assert_eq!(x.variant, *v);
             assert!(x.holes().is_empty(), "{v} has holes");
         }
@@ -350,7 +350,7 @@ fn recipe_hash_ignores_whitespace_and_comments_but_not_parameters() {
         let r = Recipe::parse(t).unwrap();
         r.resolve(r.find_variant("t-one@1024,d4").unwrap())
             .unwrap()
-            .hash
+            .hash()
     };
     let h0 = h(&base);
     // comments, blank lines, key order, spacing, underscores in numbers
@@ -391,7 +391,7 @@ fn recipe_hash_ignores_whitespace_and_comments_but_not_parameters() {
     let hs: BTreeSet<String> = r
         .variants()
         .iter()
-        .map(|v| r.resolve(v).unwrap().hash.to_string())
+        .map(|v| r.resolve(v).unwrap().hash().to_string())
         .collect();
     assert_eq!(hs.len(), 4);
 }
@@ -401,7 +401,7 @@ fn recipe_hash_of_the_files_is_unique_per_variant() {
     let mut seen = BTreeSet::new();
     for r in all_recipes() {
         for v in r.variants() {
-            assert!(seen.insert(r.resolve(v).unwrap().hash.to_string()), "{v}");
+            assert!(seen.insert(r.resolve(v).unwrap().hash().to_string()), "{v}");
         }
     }
 }
@@ -412,13 +412,13 @@ fn dev_scale_override_changes_only_m() {
     let d = x.with_store_m(8192).unwrap();
     assert_eq!(d.store.m, 8192);
     assert!(x.is_paper_scale() && !d.is_paper_scale());
-    assert_ne!(d.hash, x.hash);
+    assert_ne!(d.hash(), x.hash());
     assert_eq!(d.canonical_expr(), x.canonical_expr());
     assert_eq!(
         (d.pir.clone(), d.checks, d.seed.clone(), d.variant.clone()),
         (x.pir.clone(), x.checks, x.seed.clone(), x.variant.clone())
     );
-    assert_eq!(d.with_store_m(1_000_000).unwrap().hash, x.hash);
+    assert_eq!(d.with_store_m(1_000_000).unwrap().hash(), x.hash());
     assert!(x.with_store_m(0).is_err());
 }
 
@@ -462,6 +462,22 @@ fn schema_rejections() {
     bad(base.replace("tables = []", "tables = [\"I\"]"));
     bad(base.replace("id = \"frodo\"", "id = \"sparse\""));
     bad(base.replace("m = 1_000_000", "m = 0"));
+    // F-TOOLB-01: a key-value file workload is not implemented, so it is refused
+    let file = base.replace(
+        "workload = \"synthetic\"",
+        "workload = { file = \"kv.bin\" }",
+    );
+    let e = Recipe::parse(&file).unwrap_err().to_string();
+    assert!(e.contains("not supported"), "{e}");
+    bad(base.replace("workload = \"synthetic\"", "workload = \"kv.bin\""));
+    // F-TOOLB-09: ranges of the PIR parameters, the correctness target, the value sizes
+    bad(base.replace("kappa = 9", "kappa = 9\nn = 70000"));
+    assert!(Recipe::parse(&base.replace("kappa = 9", "kappa = 9\nn = 65536")).is_ok());
+    bad(base.replace("delta_target = \"none\"", "delta_target = 5"));
+    bad(base.replace("delta_target = \"none\"", "delta_target = 0"));
+    assert!(Recipe::parse(&base.replace("delta_target = \"none\"", "delta_target = -1")).is_ok());
+    bad(base.replace("value_bytes = [256, 1024]", "value_bytes = [0]"));
+    bad(base.replace("value_bytes = [256, 1024]", "value_bytes = [0, 256]"));
     bad(base.replace("name = \"reference\"", "name = \"turbo\""));
     bad(base.replace("delta_target = \"none\"", "delta_target = \"maybe\""));
     bad(base.replace("present = 16\n", ""));
@@ -494,6 +510,102 @@ fn schema_rejections() {
     bad(format!(
         "{base}[[variants.override]]\nwhen = {{ value_bytes = 1024 }}\nset = {{ \"pir.bogus\" = 8 }}\n"
     ));
+}
+
+#[test]
+fn sweep_counts_must_be_positive() {
+    let text = |name: &str| {
+        recipe_texts()
+            .into_iter()
+            .find(|(s, _)| s == name)
+            .unwrap()
+            .1
+    };
+    let setup = text("setup-times");
+    assert!(Recipe::parse(&setup).is_ok());
+    assert!(Recipe::parse(&setup.replace("trials = 3", "trials = 0")).is_err());
+    assert!(
+        Recipe::parse(&setup.replace("value_bytes = [256, 1024]", "value_bytes = [0]")).is_err()
+    );
+    let expand = text("expansion-figure");
+    assert!(Recipe::parse(&expand).is_ok());
+    assert!(Recipe::parse(&expand.replace("jobs = 8", "jobs = 0")).is_err());
+    let plan = text("costs-table1");
+    assert!(Recipe::parse(&plan.replace("value_bytes = [256]", "value_bytes = [0]")).is_err());
+}
+
+/// R3: the hash of every shipped variant is published provenance (`results/aws-20261011`); a change of what is
+/// hashed, of the canonical text or of a recipe file moves it. Regenerate the file only for a deliberate,
+/// announced change of a recipe.
+#[test]
+fn shipped_recipe_hashes_are_frozen() {
+    let mut got = String::new();
+    for r in all_recipes() {
+        for v in r.variants() {
+            got.push_str(&format!("{v} {}\n", r.resolve(v).unwrap().hash()));
+        }
+    }
+    assert_eq!(got, include_str!("frozen_hashes.txt"));
+}
+
+#[test]
+fn the_hash_follows_every_public_field() {
+    let x = recipe("lanepir-s").resolve_default().unwrap();
+    let mut y = x.clone();
+    y.store.m = 5;
+    assert_eq!(y.hash(), x.with_store_m(5).unwrap().hash());
+    assert_ne!(y.hash(), x.hash());
+    let mut z = x.clone();
+    z.store.value_bytes = Some(1024);
+    assert_ne!(z.hash(), x.hash());
+    z.store.value_bytes = x.store.value_bytes;
+    assert_eq!(z.hash(), x.hash());
+    let mut k = x.clone();
+    k.pir.as_mut().unwrap().kappa = 8;
+    assert_ne!(k.hash(), x.hash());
+}
+
+#[test]
+fn equal_numbers_give_one_canonical_text_and_one_hash() {
+    let resolved = |expr: &str| {
+        let t = minimal("")
+            .replace("bff{arity=${arity},f=64}", expr)
+            .replace("arity = [3, 4]\n", "");
+        let r = Recipe::parse(&t).unwrap_or_else(|e| panic!("{expr}: {e}"));
+        r.resolve(r.find_variant("t-one@1024").unwrap()).unwrap()
+    };
+    for (a, b) in [
+        (
+            "hashbins{mean_load=65,f=64}",
+            "hashbins{mean_load=65.0,f=64}",
+        ),
+        (
+            "scf{arity=2,bucket=4,sizing=pow2_load(1),f=64}",
+            "scf{arity=2,bucket=4,sizing=pow2_load(1.0),f=64}",
+        ),
+        (
+            "anylane{eta=4,l0=0,rho=fit_square(1)}(ribbon{beta=128,f=64})",
+            "anylane{eta=4,l0=0,rho=fit_square(1.0)}(ribbon{beta=128,f=64})",
+        ),
+    ] {
+        let (x, y) = (resolved(a), resolved(b));
+        assert_eq!(x.canonical_expr(), y.canonical_expr(), "{a} / {b}");
+        assert_eq!(x.hash(), y.hash(), "{a} / {b}");
+    }
+    // a fractional number keeps its spelling
+    assert_eq!(
+        resolved("hashbins{mean_load=65.5,f=64}")
+            .canonical_expr()
+            .unwrap(),
+        "hashbins{mean_load=65.5,f=64}"
+    );
+    // the integer spelling is the canonical one, so the shipped recipes keep their text
+    assert_eq!(
+        resolved("hashbins{mean_load=65.0,f=64}")
+            .canonical_expr()
+            .unwrap(),
+        "hashbins{mean_load=65,f=64}"
+    );
 }
 
 #[test]

@@ -23,7 +23,7 @@ use keyword_pir_recipe::result::{
     ChecksInfo, CostInfo, DriftEntry, Execution, Provenance, RESULT_SCHEMA, RecipeRef,
     ResolvedInfo, ResultKind, ResultSidecar, Scalar, ShapeInfo, StoreRef, Timing,
 };
-use keyword_pir_recipe::{DeltaTarget, ResolvedRecipe, Workload};
+use keyword_pir_recipe::{DeltaTarget, ResolvedRecipe};
 use keyword_pir_registry::Registry;
 use keyword_pir_zoo::{ArmInfo, BenchKeyword, KeywordVisitor, dispatch};
 use rand_chacha::ChaCha20Rng;
@@ -568,11 +568,6 @@ fn prepare(
             r.variant
         )));
     }
-    if let Workload::File(f) = &r.store.workload {
-        return Err(Failure::usage(format!(
-            "the workload file {f:?} is not supported by the CLI; use the synthetic store"
-        )));
-    }
     let holes = r.holes();
     if !holes.is_empty() {
         let list: Vec<String> = holes.iter().map(|(id, p)| format!("{id}.{p}")).collect();
@@ -749,7 +744,7 @@ fn sidecar(
         recipe: RecipeRef {
             id: r.base_id().to_string(),
             variant: r.variant.to_string(),
-            hash: r.hash.to_string(),
+            hash: r.hash().to_string(),
             table: r.tables.join("+"),
         },
         provenance: Provenance {
