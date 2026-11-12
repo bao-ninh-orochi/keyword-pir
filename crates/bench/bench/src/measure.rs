@@ -814,7 +814,6 @@ mod tests {
             sample_size: 10,
             warmup_secs: 0.02,
             measurement_secs: 0.05,
-            ..ok
         };
         assert!(tiny.validate().is_ok());
         let cases = [

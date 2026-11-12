@@ -335,15 +335,34 @@ fn ibff_hom_s_fails_as_expected_with_the_alignment_text() {
     );
 }
 
+/// A copy of the embedded recipes in `dir` whose `lanepir-s` has no pins at all (an empty `[expect]`), so that
+/// "an unpinned paper-scale recipe" does not depend on which recipes happen to be pinned today (F-BENA-08).
+fn recipes_with_lanepir_s_unpinned(dir: &std::path::Path) -> std::path::PathBuf {
+    use keyword_pir_recipe::PinTable;
+    use keyword_pir_recipe::pins::write_pins;
+    let recipes = dir.join("recipes");
+    std::fs::create_dir_all(&recipes).unwrap();
+    let mut text = keyword_pir_zoo::embedded_text("lanepir-s")
+        .unwrap()
+        .to_string();
+    for key in ["256", "1024"] {
+        text = write_pins(&text, key, &PinTable::new()).unwrap();
+    }
+    std::fs::write(recipes.join("lanepir-s.toml"), text).unwrap();
+    recipes
+}
+
 #[test]
 fn a_paper_scale_recipe_without_pins_is_refused_before_any_work() {
     let dir = tempfile::tempdir().unwrap();
     let mut c = common(dir.path(), 1_000_000);
     c.dev = false;
-    // chalamet-f is not in the AWS run set (D115), so its paper-scale pins stay empty.
+    c.m = None;
+    c.recipes_dir = recipes_with_lanepir_s_unpinned(dir.path());
+    // Refused before any work: at 10^6 keys this would otherwise set up a paper-scale instance.
     let err = run::answer_with(
         &c,
-        "chalamet-f@256",
+        "lanepir-s@256",
         tiny_knobs(),
         None,
         (16, 16),
@@ -353,6 +372,15 @@ fn a_paper_scale_recipe_without_pins_is_refused_before_any_work() {
     )
     .unwrap_err();
     assert!(matches!(err, BenchError::Unpinned { .. }), "{err}");
+    let err = run::setup(&SetupArgs {
+        common: c,
+        recipe: "lanepir-s@256".into(),
+        trials: 1,
+        selfcheck: "none".into(),
+    })
+    .unwrap_err();
+    assert!(matches!(err, BenchError::Unpinned { .. }), "{err}");
+    assert!(!dir.path().join("results").exists());
 }
 
 #[test]
@@ -454,4 +482,64 @@ fn mock_rows_are_flagged_insecure_and_never_contract() {
             .split(';')
             .any(|x| x == "insecure")
     );
+}
+
+/// A genuine contract run: default knobs, so 8 s of Criterion. Ignored by default (`cargo test -- --ignored`).
+/// `PaperSink` takes a row that a real `Measured` vouches for, and refuses it once a knob differs.
+#[test]
+#[ignore = "runs the 8 s Criterion contract"]
+fn a_genuine_contract_measurement_goes_through_the_paper_sink() {
+    use keyword_pir_bench::csv::{PaperSink, RowBuilder};
+    use keyword_pir_bench::measure::criterion_contract;
+    use keyword_pir_recipe::result::ColType;
+    let dir = tempfile::tempdir().unwrap();
+    let m = criterion_contract("pipeline/contract", &ContractKnobs::default(), &[], || {
+        std::hint::black_box(1u64 + std::hint::black_box(1));
+    })
+    .unwrap();
+    assert!(m.contract && m.non_contract.is_empty());
+    let kind = Kind::Bench(Bench::Answer);
+    let mut row = RowBuilder::new(kind);
+    for c in kind.columns() {
+        let v = match c.name {
+            "contract" => "1",
+            "non_contract" => "",
+            "path" => "typed",
+            "insecure" => "0",
+            _ => match c.ty {
+                ColType::Str => "x",
+                ColType::Int => "1",
+                ColType::Float => "1.5",
+                ColType::Flag => "0",
+            },
+        };
+        row.set(c.name, v).unwrap();
+    }
+    PaperSink::open(dir.path())
+        .unwrap()
+        .append(&row, &m)
+        .unwrap();
+    assert_eq!(read_csv(&dir.path().join("answer.csv")).1.len(), 1);
+}
+
+/// F-BENA-10: the default knobs on a dev-scale recipe measure for real, and the row is still not a contract row.
+#[test]
+#[ignore = "runs the 8 s Criterion contract"]
+fn default_knobs_on_a_dev_recipe_are_not_a_contract_row() {
+    let dir = tempfile::tempdir().unwrap();
+    run::answer_with(
+        &common(dir.path(), 1_500),
+        "dev-s",
+        ContractKnobs::default(),
+        None,
+        (16, 16),
+        Vec::new(),
+        false,
+        false,
+    )
+    .unwrap();
+    let (h, rows) = read_csv(&dir.path().join("answer.csv"));
+    assert_eq!(col(&h, &rows[0], "contract"), "0");
+    assert_eq!(col(&h, &rows[0], "non_contract"), "dev");
+    assert_eq!(col(&h, &rows[0], "sample_size"), "100");
 }
