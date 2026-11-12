@@ -1,5 +1,6 @@
-//! Appendix `app:pq`: the plaintext modulus is `p = 2^kappa` with `q = 2^32`, so `p | q` always, and the
-//! choice of `kappa` is guarded by the bound (`max_kappa`, D50).
+//! Appendix `app:pq`: the plaintext modulus is `p = 2^kappa` with `q = 2^32`, so `p | q` always. The
+//! choice of `kappa` is explicit in every recipe (D50) and gated by `check_delta_target` on the composed
+//! bounds (D118); `LwePir::max_kappa` is only an analytic helper over `delta_lin`.
 //!
 //! Checks: only `kappa` in 1..=16 is representable, `Delta * p = q`, the round trip holds at every
 //! small `kappa`, an out-of-range LWE dimension is a typed configuration error, and `max_kappa` at the
