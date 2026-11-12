@@ -167,6 +167,8 @@ impl<S: LweScheme> PublicParams<S> {
 
 /// Output of the offline phase: the public parameters, the database, the
 /// expanded public matrix, and the hint.
+///
+/// `Debug` is short: the three buffers print their shapes only.
 #[derive(Debug)]
 pub struct Setup<S> {
     /// The public parameters (`n`, `κ`, `(ρ, ω)`, seed).

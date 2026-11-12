@@ -82,11 +82,17 @@ use keyword_pir_core::{CellMatrix, Limits};
 ///
 /// Deliberately not `Clone`: every extra copy must be an explicit
 /// `expand_public_matrix*` call.
-#[derive(Debug)]
 pub struct PublicMatrix {
     a_t: Vec<u32>,
     rows: u32,
     lwe_dim: u32,
+}
+
+/// Shape only: the buffer holds up to 2^31 words.
+impl core::fmt::Debug for PublicMatrix {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "PublicMatrix({} x {})", self.rows, self.lwe_dim)
+    }
 }
 
 impl PublicMatrix {
@@ -170,11 +176,17 @@ pub fn expand_public_matrix_parallel_with_threads(
 /// "lifted" cells: canonical `[0, p)` or centered `[−p/2, p/2)` per
 /// [`Centering`] (both flavors default to centered, D116; Appendix C kept
 /// FrodoPIR's canonical).
-#[derive(Debug)]
 pub struct Database {
     shape: Shape,
     lwe: LweParams,
     cells: Vec<u32>,
+}
+
+/// Shape only: the buffer is the server's whole database.
+impl core::fmt::Debug for Database {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "Database({} x {})", self.shape.rows(), self.shape.cols())
+    }
 }
 
 impl Database {
@@ -359,11 +371,18 @@ impl Database {
 /// client. Row-major (not column-major, unlike the sibling
 /// `rewind-replay-incremental-pir` repository) because `sᵀH` and the
 /// full-`ω` recover are each exactly one Answer-kernel call this way.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Hint {
     data: Vec<u32>,
     lwe_dim: u32,
     cols: u32,
+}
+
+/// Shape only: the buffer holds up to 2^32 words.
+impl core::fmt::Debug for Hint {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "Hint({} x {})", self.lwe_dim, self.cols)
+    }
 }
 
 impl Hint {
@@ -810,5 +829,18 @@ mod tests {
             max_buffer_words: 24,
         };
         assert!(compute_hint(&a, &db, &exact).is_ok());
+    }
+
+    /// F-LWEB-18: the `Debug` forms print the shape, never a buffer.
+    #[test]
+    fn debug_forms_are_o1_in_the_buffer_size() {
+        let a = expand_public_matrix(&[0x13u8; 32], 6, 8, &Limits::DEFAULT).unwrap();
+        let lwe = LweParams::from_bits(8, 8, Centering::Canonical).unwrap();
+        let shape = Shape::new(6, 40).unwrap();
+        let db = Database::from_zp(shape, lwe, make_cells(6, 40, 256), &Limits::DEFAULT).unwrap();
+        let h = compute_hint(&a, &db, &Limits::DEFAULT).unwrap();
+        assert_eq!(format!("{a:?}"), "PublicMatrix(6 x 8)");
+        assert_eq!(format!("{db:?}"), "Database(6 x 40)");
+        assert_eq!(format!("{h:?}"), "Hint(8 x 40)");
     }
 }
