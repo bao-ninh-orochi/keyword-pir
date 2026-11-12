@@ -228,6 +228,14 @@ impl<P: IndexPir, A: Adapter + Partite> KeywordPir for PartiteReduction<P, A> {
     }
 
     fn client_init(&self, pp: &Self::Public) -> Result<Self::ClientPriv> {
+        let geo = self.adapter.geometry(&pp.adapter);
+        require(
+            geo.part_lens.len() == pp.pirs.len() && pp.pirs.len() == self.adapter.probes(),
+            "d parts, d instances and d probes are required",
+        )?;
+        for (len, p) in geo.part_lens.iter().zip(&pp.pirs) {
+            check_fits(*len, geo.cell_width, &self.pir.plan_for(p)?.arrangement)?;
+        }
         pp.pirs.iter().map(|p| self.pir.client_init(p)).collect()
     }
 

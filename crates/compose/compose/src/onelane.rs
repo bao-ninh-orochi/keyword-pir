@@ -51,6 +51,12 @@ impl<A: SumDecode> OneLane<A> {
         let n = pp.part_lens.iter().fold(0u64, |a, &l| a.saturating_add(l));
         u32::try_from(n).unwrap_or(u32::MAX)
     }
+
+    /// R1/P8: `part_lens` on the wire must be the lengths the inner parameters give; else the stacked rows
+    /// `locate` computes are not the rows the server stored.
+    fn consistent(&self, pp: &OneLanePublic<A::Public>) -> bool {
+        self.inner.geometry(&pp.inner).part_lens == pp.part_lens
+    }
 }
 
 impl<A: SumDecode> LinearAdapter for OneLane<A> {
@@ -77,8 +83,8 @@ impl<A: SumDecode> LinearAdapter for OneLane<A> {
     ) -> Result<LinearEncoded<Self>> {
         let e = self.inner.encode(kv, codec, ctx)?;
         let part_lens: Vec<u64> = e.db.parts().iter().map(CellArray::len).collect();
-        let n: u64 = part_lens.iter().sum();
-        if u32::try_from(n).is_err() {
+        let n = part_lens.iter().try_fold(0u64, |a, &l| a.checked_add(l));
+        if n.and_then(|n| u32::try_from(n).ok()).is_none() {
             return Err(Error::invalid("OneLane needs N < 2^32 rows"));
         }
         Ok(LinearEncoded {
@@ -105,6 +111,9 @@ impl<A: SumDecode> LinearAdapter for OneLane<A> {
     }
 
     fn locate(&self, pp: &Self::Public, key: &[u8]) -> QueryVector {
+        if !self.consistent(pp) {
+            return QueryVector::Unit(u32::MAX);
+        }
         let geo = Geometry {
             part_lens: pp.part_lens.clone(),
             cell_width: 0,
@@ -141,7 +150,7 @@ impl<A: SumDecode> LinearAdapter for OneLane<A> {
 
     fn decode(&self, pp: &Self::Public, key: &[u8], y: &[u16]) -> Option<Vec<u8>> {
         let w = self.inner.geometry(&pp.inner).cell_width as usize;
-        if y.len() != w {
+        if y.len() != w || !self.consistent(pp) {
             return None;
         }
         self.inner.check(&pp.inner, key, y)
@@ -153,10 +162,13 @@ impl<A: SumDecode> LinearAdapter for OneLane<A> {
 
     fn plan(&self, shape: StoreShape, codec: &PayloadCodec) -> LinearPlan {
         let p = self.inner.plan(shape, codec);
-        let n: u64 = p.parts.iter().sum();
+        // N >= 2^32 (or an empty inner shape) cannot be built: an empty shape, which every PIR's `plan_matrix`
+        // refuses, so the keyword-level plan fails where `encode` does (D107).
+        let n = p.parts.iter().try_fold(0u64, |a, &l| a.checked_add(l));
+        let rows = n.and_then(|n| u32::try_from(n).ok()).unwrap_or(0);
         LinearPlan {
-            rows: u32::try_from(n).unwrap_or(u32::MAX),
-            lanes: 1,
+            rows,
+            lanes: u32::from(rows != 0),
             cell_width: p.cell_width,
             expansion: p.expansion,
             bounds: p.bounds,

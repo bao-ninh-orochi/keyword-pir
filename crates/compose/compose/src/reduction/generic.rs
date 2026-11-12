@@ -141,7 +141,7 @@ impl<P: IndexPir, A: Adapter> KeywordPir for GenericReduction<P, A> {
         let space = self.pir.plain_space();
         let codec = PayloadCodec::new(self.adapter.fingerprint_bits(), store.value_bytes, space)?;
         let ap = self.adapter.plan(*store, &codec);
-        let n: u64 = ap.parts.iter().sum();
+        let n = ap.parts.iter().fold(0u64, |a, &x| a.saturating_add(x));
         let pir = self.pir.plan(&DbShape {
             cells: n,
             width: ap.cell_width,
@@ -190,6 +190,9 @@ impl<P: IndexPir, A: Adapter> KeywordPir for GenericReduction<P, A> {
     }
 
     fn client_init(&self, pp: &Self::Public) -> Result<Self::ClientPriv> {
+        let geo = self.adapter.geometry(&pp.adapter);
+        let shape = self.pir.plan_for(&pp.pir)?.arrangement;
+        check_fits(geo.total_cells(), geo.cell_width, &shape)?;
         self.pir.client_init(&pp.pir)
     }
 
@@ -213,9 +216,9 @@ impl<P: IndexPir, A: Adapter> KeywordPir for GenericReduction<P, A> {
         );
         for p in &probes {
             // [F2.Q2] Pi.Query at the flat position
-            let i = geo
-                .flat_index(p)
-                .ok_or(Error::invariant("probe outside the database"))?;
+            let i = geo.flat_index(p).ok_or(Error::Mismatch {
+                what: "probe outside the database",
+            })?;
             let (q, st) = self.pir.query(&pp.pir, cpriv, i, rng)?;
             qs.push(q);
             sts.push(st);

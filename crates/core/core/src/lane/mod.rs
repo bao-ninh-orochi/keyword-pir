@@ -8,6 +8,8 @@ mod fit;
 mod placer;
 mod structure;
 
-pub use fit::{FitCandidate, FitError, FitResult, fit_square, target_load_no_bump};
+pub use fit::{
+    FitCandidate, FitError, FitResult, fit_square, square_target_lanes, target_load_no_bump,
+};
 pub use placer::{Offer, Placement, PlacementPolicy, PlacementStats, Placer, RhoPolicy};
 pub use structure::{Insertion, LaneRecords, LaneStructure};

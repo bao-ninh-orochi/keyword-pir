@@ -3,6 +3,7 @@
 //!
 //! A row *owns* `stride` consecutive cells and repeats the next `d - 1 + slack`, so a row has
 //! `L = stride + d - 1 + slack` lanes; row `r` holds the cells `[r * stride, r * stride + L)`, zero past `N`.
+use crate::reduction::slots;
 use keyword_pir_core::*;
 
 /// How the rows are chosen.
@@ -103,16 +104,22 @@ impl<A: UnitWindowed> WholeRows<A> {
         if n < u64::from(d) || d == 0 {
             return Err(Error::invalid("WholeRows needs N >= d"));
         }
-        let cover =
-            |rows: u64, stride: u64| rows * stride + u64::from(self.slack) >= n - u64::from(d) + 1;
-        let kpir = || -> Result<(u64, u64)> {
-            let rows = ceil_sqrt(u128::from(n) * u128::from(w)).max(1) as u64;
-            Ok((rows, n.div_ceil(rows).max(u64::from(d))))
+        // `n` comes from a `Public` in `decode`, so no product of it may overflow (u64::MAX - 2 cells is a valid
+        // wire value for some adapters).
+        let cover = |rows: u64, stride: u64| {
+            rows.checked_mul(stride)
+                .and_then(|x| x.checked_add(u64::from(self.slack)))
+                .is_some_and(|c| c > n - u64::from(d))
+        };
+        let kpir = || -> (u64, u64) {
+            let rows =
+                u64::try_from(ceil_sqrt(u128::from(n) * u128::from(w)).max(1)).unwrap_or(u64::MAX);
+            (rows, n.div_ceil(rows).max(u64::from(d)))
         };
         let (rows, stride) = match self.shape {
-            RowShape::Kpir => kpir()?,
+            RowShape::Kpir => kpir(),
             RowShape::Tight => {
-                let (_, stride) = kpir()?;
+                let (_, stride) = kpir();
                 ((n - u64::from(d)) / stride + 1, stride)
             }
             RowShape::Explicit { rows, stride } => (u64::from(rows), u64::from(stride)),
@@ -127,8 +134,20 @@ impl<A: UnitWindowed> WholeRows<A> {
     }
 
     /// Lanes per row.
-    fn lanes(&self, stride: u32, d: u32, slack: u32) -> Option<u32> {
+    fn lanes(stride: u32, d: u32, slack: u32) -> Option<u32> {
         u32::try_from(u64::from(stride) + u64::from(d).saturating_sub(1) + u64::from(slack)).ok()
+    }
+
+    /// The row of a key's window: the row of its first probe; `u32::MAX` (a row no PIR has) if there is none.
+    fn row_of(pp: &WholeRowsPublic<A::Public>, probes: &[Probe]) -> u32 {
+        let Some(first) = probes.iter().map(|p| p.pos).min() else {
+            return u32::MAX;
+        };
+        if first == u64::MAX || pp.stride == 0 || pp.rows == 0 {
+            return u32::MAX;
+        }
+        let r = (first / u64::from(pp.stride)).min(u64::from(pp.rows) - 1);
+        u32::try_from(r).unwrap_or(u32::MAX)
     }
 
     fn describe(&self) -> String {
@@ -177,13 +196,13 @@ impl<A: UnitWindowed> LinearAdapter for WholeRows<A> {
         let n = src.len();
         let w = src.width();
         let (rows, stride) = self.layout(n, win.d, w)?;
-        let lanes = self
-            .lanes(stride, win.d, self.slack)
+        let lanes = Self::lanes(stride, win.d, self.slack)
             .ok_or_else(|| Error::invalid("too many lanes"))?;
-        ctx.limits().check(
-            "whole rows matrix",
-            u64::from(rows) * u64::from(lanes) * u64::from(w),
-        )?;
+        let words = u64::from(rows)
+            .checked_mul(u64::from(lanes))
+            .and_then(|x| x.checked_mul(u64::from(w)))
+            .unwrap_or(u64::MAX);
+        ctx.limits().check("whole rows matrix", words)?;
         let mut m = CellMatrix::zeros(src.space(), rows, lanes, w)?;
         let wz = w as usize;
         for r in 0..rows {
@@ -217,7 +236,7 @@ impl<A: UnitWindowed> LinearAdapter for WholeRows<A> {
         let d = self.inner.window(&pp.inner).d;
         LinearGeometry {
             rows: pp.rows,
-            lanes: self.lanes(pp.stride, d, pp.slack).unwrap_or(0),
+            lanes: Self::lanes(pp.stride, d, pp.slack).unwrap_or(0),
             cell_width: self.inner.geometry(&pp.inner).cell_width,
         }
     }
@@ -225,14 +244,7 @@ impl<A: UnitWindowed> LinearAdapter for WholeRows<A> {
     fn locate(&self, pp: &Self::Public, key: &[u8]) -> QueryVector {
         let mut probes = Vec::new();
         self.inner.locate(&pp.inner, key, &mut probes);
-        let Some(first) = probes.iter().map(|p| p.pos).min() else {
-            return QueryVector::Unit(u32::MAX);
-        };
-        if first == u64::MAX || pp.stride == 0 || pp.rows == 0 {
-            return QueryVector::Unit(u32::MAX);
-        }
-        let r = (first / u64::from(pp.stride)).min(u64::from(pp.rows) - 1);
-        QueryVector::Unit(u32::try_from(r).unwrap_or(u32::MAX))
+        QueryVector::Unit(Self::row_of(pp, &probes))
     }
 
     fn decode(&self, pp: &Self::Public, key: &[u8], y: &[u16]) -> Option<Vec<u8>> {
@@ -243,22 +255,21 @@ impl<A: UnitWindowed> LinearAdapter for WholeRows<A> {
         if (rows, stride, self.slack) != (pp.rows, pp.stride, pp.slack) || win.tau != 1 {
             return None;
         }
-        let lanes = u64::from(self.lanes(stride, win.d, pp.slack)?);
+        let lanes = u64::from(Self::lanes(stride, win.d, pp.slack)?);
         let w = geo.cell_width as usize;
-        if y.len() as u64 != lanes * w as u64 {
+        if u64::try_from(y.len()).ok() != lanes.checked_mul(w as u64) {
             return None;
         }
-        let QueryVector::Unit(r) = self.locate(pp, key) else {
-            return None;
-        };
-        let base = u64::from(r) * u64::from(stride);
         let mut probes = Vec::new();
         self.inner.locate(&pp.inner, key, &mut probes);
+        let r = Self::row_of(pp, &probes);
+        let base = u64::from(r) * u64::from(stride);
         let cells: Option<Vec<&[u16]>> = probes
             .iter()
             .map(|p| {
                 let q = usize::try_from(p.pos.checked_sub(base)?).ok()?;
-                y.get(q * w..(q + 1) * w).filter(|_| (q as u64) < lanes)
+                let lo = q.checked_mul(w)?;
+                y.get(lo..lo.checked_add(w)?).filter(|_| (q as u64) < lanes)
             })
             .collect();
         self.inner.decode(&pp.inner, key, &cells?)
@@ -270,20 +281,20 @@ impl<A: UnitWindowed> LinearAdapter for WholeRows<A> {
 
     fn plan(&self, shape: StoreShape, codec: &PayloadCodec) -> LinearPlan {
         let p = self.inner.plan(shape, codec);
-        let n: u64 = p.parts.iter().sum();
+        let n = p.parts.iter().fold(0u64, |a, &x| a.saturating_add(x));
         // An unbuildable layout (N < d, rows that miss a window, a u32 overflow) is an empty
         // shape, `rows = 0` and `lanes = 0`, which every PIR's `plan_matrix` refuses, so the
         // keyword-level plan fails exactly where `encode` does instead of showing a plausible
         // shape.
         let (rows, lanes) = match self.layout(n, p.d, p.cell_width) {
-            Ok((rows, stride)) => (rows, self.lanes(stride, p.d, self.slack).unwrap_or(0)),
+            Ok((rows, stride)) => (rows, Self::lanes(stride, p.d, self.slack).unwrap_or(0)),
             Err(_) => (0, 0),
         };
         LinearPlan {
             rows,
             lanes,
             cell_width: p.cell_width,
-            expansion: f64::from(rows) * f64::from(lanes) / shape.m.max(1) as f64,
+            expansion: slots(rows, lanes, p.cell_width, codec) / shape.m.max(1) as f64,
             bounds: p.bounds,
             seed_bytes: p.seed_bytes + 12,
             map_bytes: p.map_bytes,
