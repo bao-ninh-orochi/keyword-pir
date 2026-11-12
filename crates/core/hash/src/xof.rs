@@ -18,8 +18,12 @@
 //! # Domain labels
 //!
 //! A domain is any `&str`; the registry is open. The convention is
-//! `"<plugin>/<role>"`. The labels `"seed"`, `"seed/indexed"` and
-//! `"fingerprint"` are used by this crate's own functions.
+//! `"<plugin>/<role>"`. The labels in [`RESERVED_DOMAINS`] (`"seed"`,
+//! `"seed/indexed"` and `"fingerprint"`) belong to this crate's own functions:
+//! [`Xof::new`], [`crate::hash_u64`] and [`crate::hash_below`] reject them with
+//! a `debug_assert!`, so a plugin cannot reproduce a derived seed or a
+//! fingerprint by accident. Release builds do not check, and no output changes.
+//! [`Xof::new_reserved`] is the explicit opt-out.
 //!
 //! # Invariants
 //!
@@ -33,6 +37,11 @@
 
 use crate::error::HashError;
 use shake::{ExtendableOutput, Shake128, Shake128Reader, Update, XofReader};
+
+/// Domains owned by this crate's own functions (`derive_seed`,
+/// `derive_seed_indexed`, `master_from_u64` and `fingerprint`); see the module
+/// docs.
+pub const RESERVED_DOMAINS: [&str; 3] = ["seed", "seed/indexed", "fingerprint"];
 
 /// A 256-bit seed: the unit every keyed derivation in this crate is keyed by.
 pub type Seed32 = [u8; 32];
@@ -61,7 +70,22 @@ impl Xof {
     /// Opens a fresh SHAKE128 stream over
     /// `"keyword-pir/v1" ‖ le64(len(domain)) ‖ domain ‖ seed ‖ le64(index) ‖
     /// le64(len(key)) ‖ key`.
+    ///
+    /// `domain` must not be one of [`RESERVED_DOMAINS`]; that is a
+    /// `debug_assert!` (debug builds panic, release builds proceed unchanged).
+    /// Use [`Xof::new_reserved`] to open a reserved domain on purpose.
     pub fn new(domain: &str, seed: &Seed32, index: u64, key: &[u8]) -> Self {
+        debug_assert!(
+            !RESERVED_DOMAINS.contains(&domain),
+            "domain {domain:?} is reserved for keyword-pir-hash's own functions"
+        );
+        Self::new_reserved(domain, seed, index, key)
+    }
+
+    /// [`Xof::new`] without the reserved-domain check: this crate's own
+    /// derivations and its known-answer tests open the reserved domains
+    /// through it. Outputs are identical to `new` for every input.
+    pub fn new_reserved(domain: &str, seed: &Seed32, index: u64, key: &[u8]) -> Self {
         let mut hasher = Shake128::default();
         hasher.update(PROTOCOL_TAG);
         hasher.update(&(domain.len() as u64).to_le_bytes());
