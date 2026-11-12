@@ -217,6 +217,21 @@ fn nonconformity(r: &Rec, bench: &str) -> String {
 /// row that claims `contract = 1` is checked with [`is_conforming`] or
 /// [`is_conforming_setup`]. `label` names the source in messages.
 pub fn select(rows: &[Rec], tables: &[&str], bench: &str, label: &str) -> Selection {
+    select_with(rows, tables, bench, label, false)
+}
+
+/// [`select`], and with `accept_dev` also the rows of a rescaled run: `contract = 0` whose only reason in
+/// `non_contract` is exactly `dev` (since the bench marks every rescaled row so, a `--dev` rehearsal has no
+/// other kind of row). `report --dev` reads those rows in place of paper rows, and does not hold them to the
+/// contract's knobs, toolchain or security conformance: a rehearsal runs on whatever machine the author has.
+/// A row with any other reason (`samples`, `threads`, `build`, ...) stays excluded.
+pub fn select_with(
+    rows: &[Rec],
+    tables: &[&str],
+    bench: &str,
+    label: &str,
+    accept_dev: bool,
+) -> Selection {
     let strict = bench == "answer" || bench == "setup";
     let mut sel = Selection::default();
     // (recipe, variant, machine) -> run_id -> rows
@@ -229,7 +244,10 @@ pub fn select(rows: &[Rec], tables: &[&str], bench: &str, label: &str) -> Select
         let recipe = r.s("recipe").to_string();
         let variant = r.variant();
         let mut why: Vec<String> = Vec::new();
+        let dev_row =
+            accept_dev && r.flag("contract") == Some(false) && r.s("non_contract") == "dev";
         match r.flag("contract") {
+            Some(false) if dev_row => {}
             Some(false) => {
                 let reasons = r.s("non_contract");
                 why.push(if reasons.is_empty() {
@@ -269,6 +287,7 @@ pub fn select(rows: &[Rec], tables: &[&str], bench: &str, label: &str) -> Select
             continue;
         }
         let conforming = match bench {
+            _ if dev_row => true,
             "answer" => is_conforming(r),
             "setup" => is_conforming_setup(r),
             _ => true,
