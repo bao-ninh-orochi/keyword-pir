@@ -1,4 +1,4 @@
-//! Tests of the tests (design `08` section 2): every check function must return the specific `Failure` kind
+//! Tests of the tests: every check function must return the specific `Failure` kind
 //! for its deliberately broken subject, and pass for the honest one. A suite that cannot fail is worthless.
 use keyword_pir_testkit::checks::{
     adapter, additive, capability, index_pir, lane_structure, linear,
@@ -436,6 +436,13 @@ fn capability_controls() {
         capability::mergeable(&ToyBff::new(3, 32).with_flaw(BffFlaw::LyingMergeable), &k),
         FailureKind::MergeNotOne,
     );
+    // A `merge` that is not the coordinatewise sum, with `decode` still `check` of the sum (D16, #264): only the
+    // comparison of `merge` with the sum sees it.
+    trips_with(
+        capability::mergeable(&ToyBff::new(3, 32).with_flaw(BffFlaw::NonSumMerge), &k),
+        FailureKind::MergeNotOne,
+        "not the coordinatewise sum",
+    );
     // The twin of M1: an all-ones adapter declared non-mergeable is flagged, the Ribbon is not.
     trips(
         capability::not_mergeable_has_nonunit(&ToyBff::new(3, 32), &k),
@@ -533,7 +540,7 @@ fn a_vacuous_pass_is_recorded_as_a_skip() {
 #[test]
 fn counting_with_a_probe_sees_the_work_a_pir_really_does() {
     // The plan-declared cells of `Counting` are the PIR's own claim; with the probe the cells actually
-    // multiplied are measured, so a PIR that works on fewer cells than its plan says is visible (review #202).
+    // multiplied are measured, so a PIR that works on fewer cells than its plan says is visible.
     use keyword_pir_core::rand_core::SeedableRng;
     use keyword_pir_core::{BuildCtx, IndexPir, Seed};
     use keyword_pir_testkit::data::random_cells;
@@ -576,7 +583,7 @@ fn counting_with_a_probe_sees_the_work_a_pir_really_does() {
 #[test]
 fn a_claimed_delta_above_2_pow_minus_30_is_tested_over_many_setups() {
     // D84 (7): failures of the keys of one build are not independent, so the statistical branch of
-    // `present_decode` sums over 16 builds with fresh seeds (review #205).
+    // `present_decode` sums over 16 builds with fresh seeds.
     let k = knobs("ctl-present-stat");
     let honest = Lossy::new(ToyBff::new(3, 32), 0.05);
     passes(adapter::present_decode(&honest, &k));
