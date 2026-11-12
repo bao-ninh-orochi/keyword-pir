@@ -312,6 +312,9 @@ _TOOLCHAIN_RECORD='out="$1"
   (shasum -a 256 Cargo.lock 2>/dev/null || sha256sum Cargo.lock) | cut -d" " -f1
   printf "git describe: "
   git describe --tags --always --dirty 2>/dev/null || echo unknown
+  printf "codegen environment (empty on a contract run): "
+  env | grep -E "$KWPIR_CONTRACT_ENV_RE" | tr "\n" " " || true
+  echo
 } >"$out"
 cargo build --release --locked -p keyword-pir-bench
 cargo bench --no-run --locked -p keyword-pir-bench'
