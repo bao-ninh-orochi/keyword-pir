@@ -235,9 +235,7 @@ impl Adapter for Bff {
     }
 
     fn geometry(&self, pp: &BffPublic) -> Geometry {
-        let cells = self
-            .geometry_of(pp)
-            .map_or(0, |g| u64::from(g.array_len()));
+        let cells = self.geometry_of(pp).map_or(0, |g| u64::from(g.array_len()));
         Geometry {
             part_lens: vec![cells],
             cell_width: pp.codec.width(),
@@ -246,8 +244,7 @@ impl Adapter for Bff {
 
     fn part_len(&self, pp: &BffPublic, part: u32) -> u64 {
         if part == 0 {
-            self.geometry_of(pp)
-                .map_or(0, |g| u64::from(g.array_len()))
+            self.geometry_of(pp).map_or(0, |g| u64::from(g.array_len()))
         } else {
             0
         }

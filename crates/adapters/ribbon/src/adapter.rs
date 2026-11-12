@@ -219,13 +219,15 @@ fn solve_words(m: u64, rho: u64, w: u64, beta: u64) -> u64 {
 /// so the limit is checked at this `rho` before the first call.
 fn max_fit_rho(m: u64, load: f64, step: f64, max_retries: u32, beta: u32) -> u32 {
     let first = (to_f64(m) / load).ceil();
-    let mut rho = u32::try_from(f64_to_u64(first)).unwrap_or(u32::MAX).max(beta);
+    let mut rho = u32::try_from(f64_to_u64(first))
+        .unwrap_or(u32::MAX)
+        .max(beta);
     for _ in 0..max_retries {
         if rho == u32::MAX {
             break;
         }
-        let grown = u32::try_from(f64_to_u64((f64::from(rho) * (1.0 + step)).ceil()))
-            .unwrap_or(u32::MAX);
+        let grown =
+            u32::try_from(f64_to_u64((f64::from(rho) * (1.0 + step)).ceil())).unwrap_or(u32::MAX);
         rho = grown.max(rho.saturating_add(1));
     }
     rho
