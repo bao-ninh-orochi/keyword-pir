@@ -141,9 +141,16 @@ XOF_CASES = [
     ("all_ff_seed", "seed", b"\xff" * 32, 0, b"label", 32),
 ]
 
-BOUNDARY_PAIRS = [  # distinct tuples whose naive concatenation would collide
+_SEED_B = b"b" + bytes(range(1, 32))  # starts with the byte that moves between domain and seed
+BOUNDARY_PAIRS = [
+    # distinct tuples whose naive concatenation (no length prefix on the domain) would collide
     (("ab", SEED_SEQ, 0, b"c"), ("a", SEED_SEQ, 0, b"bc")),
+    # control only: the keys differ in their bytes, so this pair cannot detect a framing bug
     (("a", SEED_SEQ, 0, b"bc"), ("a", SEED_SEQ, 0, b"b")),
+    # a one-byte shift across domain, seed, index and key length: the concatenation without the domain
+    # length prefix is identical (the key length prefix is the last fixed-width field, so only the
+    # domain prefix matters for injectivity)
+    (("a", _SEED_B, 0, b"\x00"), ("ab", _SEED_B[1:] + b"\x00", 1 << 56, b"")),
 ]
 
 DERIVE_LABELS = ["lwe/matrix", "ribbon/free-rows", ""]

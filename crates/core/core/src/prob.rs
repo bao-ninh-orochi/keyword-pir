@@ -59,12 +59,24 @@ mod tests {
         let h = Log2Prob::new(-1.0).unwrap();
         assert!((h.union(h).log2() - 0.0).abs() < 1e-12); // 1/2 + 1/2 = 1
         assert_eq!(h.union(Log2Prob::ZERO), h);
-        assert!((h.times(4).log2() - 1.0f64.min(0.0)).abs() < 1e-12 || h.times(4).log2() == 0.0);
+        assert_eq!(h.times(4), Log2Prob::ONE); // 4 * 1/2 = 2, capped at 1
         let tiny = Log2Prob::new(-100.0).unwrap();
         assert!((tiny.times(4).log2() + 98.0).abs() < 1e-12);
         assert_eq!(tiny.times(0), Log2Prob::ZERO);
         assert_eq!(Log2Prob::new(3.0).unwrap(), Log2Prob::ONE);
         assert!(Log2Prob::new(f64::NAN).is_err());
         assert!(tiny < h);
+    }
+
+    /// Edge cases of the impossible event and of huge counts (review #120).
+    #[test]
+    fn zero_and_huge_counts() {
+        assert_eq!(Log2Prob::ZERO.union(Log2Prob::ZERO), Log2Prob::ZERO);
+        assert_eq!(Log2Prob::ZERO.times(u64::MAX), Log2Prob::ZERO);
+        assert_eq!(Log2Prob::ONE.union(Log2Prob::ONE), Log2Prob::ONE);
+        let tiny = Log2Prob::new(-100.0).unwrap();
+        // u64::MAX as f64 is 2^64, so the union bound is 2^-100 * 2^64 = 2^-36
+        assert!((tiny.times(u64::MAX).log2() + 36.0).abs() < 1e-9);
+        assert_eq!(Log2Prob::ONE.times(u64::MAX), Log2Prob::ONE);
     }
 }
