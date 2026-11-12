@@ -174,6 +174,21 @@ impl<S: LaneStructure> LanePlacement<S> {
             _ => {}
         }
         match rho {
+            RhoPolicy::Explicit(r) if r == 0 || r < structure.min_rows() => {
+                return Err(Error::invalid(
+                    "an explicit rho must be at least the structure's minimum number of rows",
+                ));
+            }
+            RhoPolicy::FitSquare { fill } if !(fill > 0.0 && fill <= 1.0) => {
+                return Err(Error::invalid("fit_square needs a fill in (0, 1]"));
+            }
+            RhoPolicy::TargetLoadNoBump { load, step, .. }
+                if !(load > 0.0 && load <= 1.0 && step > 0.0 && step.is_finite()) =>
+            {
+                return Err(Error::invalid(
+                    "target_load needs a load in (0, 1] and a positive finite step",
+                ));
+            }
             RhoPolicy::FitSquare { .. }
                 if !matches!(
                     policy,
@@ -288,6 +303,11 @@ impl<S: LaneStructure> LanePlacement<S> {
         let min = self.structure.min_rows();
         let mf = m.max(1) as f64;
         let target = lane_target(&self.policy);
+        // The fill a lane reaches: the fit's own target for `fit_square`, else the paper's 0.99 (D94).
+        let fill = match self.rho {
+            RhoPolicy::FitSquare { fill } => fill,
+            _ => 0.99,
+        };
         let rho = match self.rho {
             RhoPolicy::Explicit(r) => r,
             RhoPolicy::FitSquare { fill } => {
@@ -304,13 +324,40 @@ impl<S: LaneStructure> LanePlacement<S> {
             PlacementPolicy::FirstFit { cap: Some(c) } => c,
             PlacementPolicy::Single => 1,
             PlacementPolicy::AnyLane { l0, .. } => {
-                l0.max((mf / (0.99 * f64::from(rho))).ceil().max(1.0) as u32)
+                l0.max((mf / (fill * f64::from(rho))).ceil().max(1.0) as u32)
             }
             PlacementPolicy::FirstFit { cap: None } => {
-                (mf / (0.99 * f64::from(rho))).ceil().max(1.0) as u32
+                (mf / (fill * f64::from(rho))).ceil().max(1.0) as u32
             }
         };
         (rho, lanes)
+    }
+
+    /// `(delta_R, xi_R)` of a decode that walks (or hashes to) `lanes` lanes with `f` fingerprint bits.
+    fn walk_bounds(&self, rule: LaneRule, lanes: u32, f: u32) -> AdapterBounds {
+        let f = f64::from(f);
+        let l = f64::from(lanes.max(1));
+        let p = |v: f64| Log2Prob::new(v).unwrap_or(Log2Prob::ZERO);
+        match rule {
+            LaneRule::Hash => AdapterBounds {
+                log2_delta: Log2Prob::ZERO,
+                log2_xi: p(-f),
+                basis: Basis::Derived,
+            },
+            LaneRule::Walk => AdapterBounds {
+                log2_delta: if lanes <= 1 {
+                    Log2Prob::ZERO
+                } else {
+                    p((l - 1.0).log2() - f)
+                },
+                log2_xi: p(l.log2() - f),
+                basis: if matches!(self.policy, PlacementPolicy::AnyLane { .. }) {
+                    Basis::Proven("Prop. 4")
+                } else {
+                    Basis::Derived
+                },
+            },
+        }
     }
 
     fn describe(&self) -> String {
@@ -665,57 +712,13 @@ impl<S: LaneStructure> LinearAdapter for LanePlacement<S> {
     }
 
     fn bounds(&self, pp: &Self::Public) -> AdapterBounds {
-        let f = f64::from(pp.codec.fingerprint_bits());
-        let l = f64::from(pp.lanes.max(1));
-        let p = |v: f64| Log2Prob::new(v).unwrap_or(Log2Prob::ZERO);
-        match pp.rule {
-            LaneRule::Hash => AdapterBounds {
-                log2_delta: Log2Prob::ZERO,
-                log2_xi: p(-f),
-                basis: Basis::Derived,
-            },
-            LaneRule::Walk => AdapterBounds {
-                log2_delta: if pp.lanes <= 1 {
-                    Log2Prob::ZERO
-                } else {
-                    p((l - 1.0).log2() - f)
-                },
-                log2_xi: p(l.log2() - f),
-                basis: if matches!(self.policy, PlacementPolicy::AnyLane { .. }) {
-                    Basis::Proven("Prop. 4")
-                } else {
-                    Basis::Derived
-                },
-            },
-        }
+        self.walk_bounds(pp.rule, pp.lanes, pp.codec.fingerprint_bits())
     }
 
     fn plan(&self, shape: StoreShape, codec: &PayloadCodec) -> LinearPlan {
         let (rho, lanes) = self.model(shape.m, codec.width());
         let pp = self.structure.derive_public(&Seed::from_u64(0));
-        let f = f64::from(self.f);
-        let l = f64::from(lanes.max(1));
-        let p = |v: f64| Log2Prob::new(v).unwrap_or(Log2Prob::ZERO);
-        let bounds = match rule_of(&self.policy) {
-            LaneRule::Hash => AdapterBounds {
-                log2_delta: Log2Prob::ZERO,
-                log2_xi: p(-f),
-                basis: Basis::Derived,
-            },
-            LaneRule::Walk => AdapterBounds {
-                log2_delta: if lanes <= 1 {
-                    Log2Prob::ZERO
-                } else {
-                    p((l - 1.0).log2() - f)
-                },
-                log2_xi: p(l.log2() - f),
-                basis: if matches!(self.policy, PlacementPolicy::AnyLane { .. }) {
-                    Basis::Proven("Prop. 4")
-                } else {
-                    Basis::Derived
-                },
-            },
-        };
+        let bounds = self.walk_bounds(rule_of(&self.policy), lanes, self.f);
         LinearPlan {
             rows: rho,
             lanes,
