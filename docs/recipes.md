@@ -28,7 +28,7 @@ expect_failure = ""               # an error code (E-ALIGN) for a documented why
 [pir]
 id = "frodo"                      # frodo | simple (mock for the insecure smoke recipes)
 kappa = 9                         # 1..=16, always explicit (D50)
-n = "auto"                        # 1..=65536, or "auto": 1275 simple, 1566 frodo
+n = "auto"                        # 1..=8192 (the LWE crate's limit), or "auto": 1275 simple, 1566 frodo
 shape = "auto"                    # one_per_row | square | lanes(L) | auto
 [adapter]
 expr = "bff{arity=${arity},f=64}" # grammar below; ${..} comes from [variants]
@@ -54,7 +54,7 @@ delta_target = "none"             # "none" or a negative log2 (a probability bel
 ```
 
 Unknown fields are errors, and so are values out of range: `pir.kappa` outside 1..=16,
-`pir.n` above 65536, `delta_target` of 0 or more, a value size of 0, a sweep `jobs` or
+`pir.n` above 8192, `delta_target` of 0 or more, a value size of 0, a sweep `jobs` or
 `trials` of 0. `label:<text>` derives the master seed from a fixed root; a hex seed is used
 as it is.
 
@@ -96,7 +96,7 @@ appended. The recipes of the AWS run (D115) carry their paper-scale pins; the ot
 | `expand` | `expansion-figure` | `lanes`, `eta`, `seeds`, `jobs`; `gate_band` (refused unless it equals the report's D70 band) | `policies`, `single_lanes` (a test checks the shipped values), `output`, `columns` |
 | `setup` | `setup-times` | `recipes`, `value_bytes` | `trials` (a test checks it equals the `setup` default of 3), `setup_mode`, `phases`, `derived`, `check_digests_equal` |
 | `appb` | `appb-servable` | `lanes`, `seeds` (and the recipe's `adapter.expr` arity) | `layout`, `count` |
-| `plan` | `costs-table1` | none by the bench | `value_bytes`, `rows`, `columns` |
+| `plan` | `costs-table1` | none: no bench subcommand or report step runs this driver | `value_bytes`, `rows`, `columns` (all informational; the recipe is kept because every sweep field is hashed and the shipped hashes are frozen, D83) |
 
 Every sweep field is hashed, so editing an informational field changes the recipe hash and
 nothing else; the bench does not act on it. `[checks] present/absent` of a keyword recipe
@@ -106,28 +106,33 @@ its self-check (D40).
 ## Adapter expressions
 
 ```text
-expr   := ident [ '{' params '}' ] [ '(' expr ')' ]
+expr   := ident [ '{' [ params ] '}' ] [ '(' expr ')' ]
 params := param { ',' param }          param := ident '=' value
 value  := int | float | bool | string | ident | '?' | 'auto'
         | ident '(' [ value { ',' value } ] ')'
+int    := [ '-' ] digit { [ '_' ] digit }
 ```
+
+`bff{}` is `bff`. Digits may be separated by single underscores (`1_000`, as in TOML); the printed form never has
+them.
 
 A leaf has no `( )`; a compiler needs one inner expression. Policy parameters go on the
 compiler, structure parameters on the leaf; a misplaced one is answered with, for
 example, "`eta` belongs to `anylane`". Whitespace is free, and the printed form is
-canonical (`parse(print(e)) == e`). `?` is a hole (an error in `run`). `auto` is
+canonical (`parse(print(e)) == e` for every tree the parser produces, and for any hand-built tree whose
+identifiers fit the grammar and whose floats are finite). `?` is a hole (an error in `run`). `auto` is
 resolved per PIR flavor: `simple` gives `rho=fit_square(0.99), l0=0`; `frodo` gives
 `rho=target_load(0.99,0.0025,8), l0=4`.
 
 | id | kind | parameters (default) |
 |---|---|---|
-| `bff` | leaf | `arity` 3 or 4 (3), `f` (64) |
+| `bff` | leaf | `arity` 3 or 4 (3), `f` 1 to 64 (64; the same range on every leaf) |
 | `ribbon` | leaf | `beta` 32, 64, 128 or 256 (128; 32 only under a lane compiler), `f` |
 | `scf` | leaf | `arity` 2 to 8 (4), `bucket` 1 to 4 (1), `sizing` (required, D45), `f`, `grow` (off; printed only when `true`) |
 | `pla` | leaf | `eps` 0 to 4096 (4), `f` |
 | `hashbins` | leaf | `mean_load` (required), `f` |
 | `mphf` | leaf | `algo` phast or fmph (phast), `f` |
-| `toy-bff`, `toy-ribbon-lane` | leaf, mock recipes | as `bff`, `ribbon` |
+| `toy-bff`, `toy-ribbon-lane` | leaf, mock recipes | `toy-bff` as `bff`; `toy-ribbon-lane` takes `beta` 1 to 4096 (128) and ignores it, `f` |
 | `interleave`, `stack`, `onelane`, `single` | compiler | none |
 | `wholerows` | compiler | `shape` kpir or tight (required), `slack` -1 to 64 (1 for kpir, 0 for tight, D46; -1 means the same as omitted) |
 | `anylane` | compiler | `eta` (4), `l0` (auto), `rho` (auto) |
@@ -145,8 +150,10 @@ canonical form a whole float prints as an integer, also inside a function value.
 ## Result schema
 
 `keyword_pir_recipe::result` defines the JSON sidecar (`keyword-pir/result/v1`) and the
-CSV columns. `schema/{answer,setup,params,expansion}.v1.toml` list the columns of the
-four bench CSVs; a test checks that they equal the Rust definitions. The `table` column
+CSV columns. `schema/{answer,setup,params,expansion,appb}.v1.toml` list the columns of the
+five bench CSVs (`appb` is the count of Appendix B, `result::appb_columns`). The files are
+generated: `KWPIR_BLESS=1 cargo test -p keyword-pir-recipe --test result_schema` rewrites them,
+and without it the test fails unless each file equals the generated text. The `table` column
 takes `t2`, `t3`, `setup`, `exp` or `dev`, written by the bench as a string. The CLI `run`
 writes the JSON sidecar only (`--out`), no CSV; its provenance block is filled from the
 `KWPIR_*` variables the bench reads (`KWPIR_RUN_ID`, `KWPIR_GIT_COMMIT`, `KWPIR_MACHINE`,

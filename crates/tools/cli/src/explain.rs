@@ -12,6 +12,7 @@ use keyword_pir_registry::{AdapterDesc, AdapterExpr, AdapterShape, Registry};
 use serde_json::{Map, Value, json};
 
 /// `12345678` as `12,345,678`.
+#[must_use]
 pub fn group(n: u64) -> String {
     let s = n.to_string();
     let mut out = String::new();
@@ -126,6 +127,9 @@ fn chain_json(reg: &Registry, recipe: &RecipeExpr, expr: &AdapterExpr) -> Vec<Va
 }
 
 /// `explain-expr`.
+///
+/// # Errors
+/// A [`Failure`] with its exit code: usage (4) for a bad argument, incompatible (2) for a refused combination, internal (1) otherwise.
 pub fn explain_expr(ctx: &Ctx, a: &ExplainExprArgs) -> CmdResult {
     if ctx.reg.pir(&a.pir).is_none() {
         return Err(Failure::usage(format!("unknown PIR `{}`", a.pir)));
@@ -156,14 +160,13 @@ pub fn explain_expr(ctx: &Ctx, a: &ExplainExprArgs) -> CmdResult {
             "chain": chain,
             "desc": desc_v,
             "holes": holes.iter().map(|(id, p)| json!({"id": id, "param": p})).collect::<Vec<_>>(),
-            "notes": [],
         });
         return Ok(Output::ok(format!(
             "{}\n",
             serde_json::to_string_pretty(&v).unwrap_or_default()
         )));
     }
-    let mut s = format!("{}\n", recipe);
+    let mut s = format!("{recipe}\n");
     for c in &chain {
         s.push_str(&format!(
             "  {:<10} {:<9} {}\n",
@@ -199,6 +202,9 @@ pub fn explain_expr(ctx: &Ctx, a: &ExplainExprArgs) -> CmdResult {
 }
 
 /// `explain`.
+///
+/// # Errors
+/// A [`Failure`] with its exit code: usage (4) for a bad argument, incompatible (2) for a refused combination, internal (1) otherwise.
 pub fn explain(ctx: &Ctx, a: &TargetArgs) -> CmdResult {
     let t = resolve_target(ctx, &a.target, &[])?;
     let reg = &ctx.reg;
@@ -427,6 +433,9 @@ fn estimate_csv(t: &Target, c: &CostReport) -> String {
 }
 
 /// `estimate`.
+///
+/// # Errors
+/// A [`Failure`] with its exit code: usage (4) for a bad argument, incompatible (2) for a refused combination, internal (1) otherwise.
 pub fn estimate(ctx: &Ctx, a: &EstimateArgs) -> CmdResult {
     for (flag, on) in [
         ("--sweep", a.sweep.is_some()),

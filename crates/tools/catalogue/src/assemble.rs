@@ -83,7 +83,11 @@ impl fmt::Display for AssembleError {
     }
 }
 
-impl std::error::Error for AssembleError {}
+impl std::error::Error for AssembleError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.source)
+    }
+}
 
 type Res<T> = std::result::Result<T, AssembleError>;
 
@@ -346,7 +350,12 @@ fn eval(
             DynAdapterAny::Probe(a) => AdapterValue::Probe(a),
             DynAdapterAny::Linear(l) => AdapterValue::Linear(l),
             DynAdapterAny::Lane(s) => {
-                AdapterValue::Lane(s, p.int("f").map_or(64, |f| u32::try_from(f).unwrap_or(64)))
+                let f = match p.int("f") {
+                    None => 64,
+                    Some(f) => u32::try_from(f)
+                        .map_err(|_| Error::invalid(format!("fingerprint width f = {f}")))?,
+                };
+                AdapterValue::Lane(s, f)
             }
         });
     };
@@ -388,10 +397,11 @@ fn reduction_error(e: Error) -> AssembleError {
     match e.kind() {
         ErrorKind::Misaligned => AssembleError::coded(Code::Align, e),
         ErrorKind::Unsupported => {
-            let code = if e.to_string().contains("additive") {
-                Code::AdditiveNeeded
-            } else {
-                Code::Unservable
+            let code = match &e {
+                Error::Unsupported {
+                    capability: "additive",
+                } => Code::AdditiveNeeded,
+                _ => Code::Unservable,
             };
             AssembleError::coded(code, e)
         }
@@ -541,4 +551,31 @@ pub fn assemble_recipe(reg: &Registry, r: &ResolvedRecipe) -> Res<Box<dyn Erased
     )?;
     let pir = build_pir(reg, pir_id, &pir_params(r)?)?;
     assemble(reg, kind, pir, &expr)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::error::Error as _;
+
+    #[test]
+    fn the_additive_code_follows_the_capability_not_the_text() {
+        let e = reduction_error(Error::unsupported("additive"));
+        assert_eq!(e.code, Some(Code::AdditiveNeeded));
+        // A message that merely mentions "additive" is not the additive capability.
+        let e = reduction_error(Error::unsupported("non-additive hint"));
+        assert_eq!(e.code, Some(Code::Unservable));
+        let e = reduction_error(Error::unsupported("linear-answer"));
+        assert_eq!(e.code, Some(Code::Unservable));
+        let e = reduction_error(Error::invalid("additive"));
+        assert_eq!(e.code, None);
+    }
+
+    #[test]
+    fn the_assemble_error_exposes_its_source() {
+        let e = AssembleError::coded(Code::Unservable, Error::unsupported("linear-answer"));
+        let src = e.source().expect("source");
+        assert!(src.to_string().contains("linear-answer"));
+        assert!(AssembleError::from(Error::invalid("x")).source().is_some());
+    }
 }

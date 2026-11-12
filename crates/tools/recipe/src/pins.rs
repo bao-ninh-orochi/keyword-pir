@@ -71,6 +71,7 @@ fn pin_from_toml(key: &str, v: &toml::Value) -> Result<PinValue> {
 }
 
 /// Valid pin key: `<value_bytes>` or `<value_bytes>,d<arity>`.
+#[must_use]
 pub fn valid_pin_key(k: &str) -> bool {
     let (vb, ar) = match k.split_once(',') {
         Some((a, b)) => (a, Some(b)),
@@ -153,12 +154,20 @@ fn is_header(line: &str) -> bool {
 /// every other key must be unchanged, or the write is refused.
 ///
 /// # Errors
-/// [`RecipeError::Pins`] for a bad key, a duplicate block or a failed self-check;
+/// [`RecipeError::Pins`] for a bad key, a NaN pin, a duplicate block or a failed self-check;
 /// [`RecipeError::Toml`] when `text` or the result is not valid TOML.
 pub fn write_pins(text: &str, key: &str, pins: &PinTable) -> Result<String> {
     if !valid_pin_key(key) {
         return Err(RecipeError::Pins(format!(
             "`{key}` is not a pin key (<value_bytes> or <value_bytes>,d<arity>)"
+        )));
+    }
+    if let Some((name, _)) = pins
+        .iter()
+        .find(|(_, v)| matches!(v, PinValue::Float(x) if x.is_nan()))
+    {
+        return Err(RecipeError::Pins(format!(
+            "pin `{name}` is NaN: a NaN never equals itself, so it can be neither written nor checked"
         )));
     }
     let before = read_pins(text)?;
@@ -187,42 +196,39 @@ pub fn write_pins(text: &str, key: &str, pins: &PinTable) -> Result<String> {
         })
         .collect();
     let mut out = String::with_capacity(text.len() + 64);
-    match found {
-        Some(h) => {
-            let end = lines
-                .iter()
-                .enumerate()
-                .skip(h + 1)
-                .find(|(_, l)| is_header(l))
-                .map_or(lines.len(), |(i, _)| i);
-            for l in &lines[..=h] {
-                out.push_str(l);
-            }
-            if !lines[h].ends_with('\n') {
-                out.push_str(eol);
-            }
-            for l in &new_lines {
-                out.push_str(l);
-            }
-            for l in &lines[h + 1..end] {
-                let t = l.trim();
-                if t.is_empty() || t.starts_with('#') {
-                    out.push_str(l);
-                }
-            }
-            for l in &lines[end..] {
+    if let Some(h) = found {
+        let end = lines
+            .iter()
+            .enumerate()
+            .skip(h + 1)
+            .find(|(_, l)| is_header(l))
+            .map_or(lines.len(), |(i, _)| i);
+        for l in &lines[..=h] {
+            out.push_str(l);
+        }
+        if !lines[h].ends_with('\n') {
+            out.push_str(eol);
+        }
+        for l in &new_lines {
+            out.push_str(l);
+        }
+        for l in &lines[h + 1..end] {
+            let t = l.trim();
+            if t.is_empty() || t.starts_with('#') {
                 out.push_str(l);
             }
         }
-        None => {
-            out.push_str(text);
-            if !text.is_empty() && !text.ends_with('\n') {
-                out.push_str(eol);
-            }
-            out.push_str(&format!("[expect.\"{key}\"]{eol}"));
-            for l in &new_lines {
-                out.push_str(l);
-            }
+        for l in &lines[end..] {
+            out.push_str(l);
+        }
+    } else {
+        out.push_str(text);
+        if !text.is_empty() && !text.ends_with('\n') {
+            out.push_str(eol);
+        }
+        out.push_str(&format!("[expect.\"{key}\"]{eol}"));
+        for l in &new_lines {
+            out.push_str(l);
         }
     }
     let after = read_pins(&out)?;

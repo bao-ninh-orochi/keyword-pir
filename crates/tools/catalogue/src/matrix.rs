@@ -48,6 +48,7 @@ pub const CONSTRUCTIONS: [ConstructionKind; 4] = [
 pub const PIRS: [&str; 2] = ["frodo", "simple"];
 
 /// The id of a construction as recipes and the CLI spell it.
+#[must_use]
 pub fn construction_id(k: ConstructionKind) -> &'static str {
     match k {
         ConstructionKind::Generic => "generic",
@@ -59,6 +60,7 @@ pub fn construction_id(k: ConstructionKind) -> &'static str {
 }
 
 /// The construction with this id.
+#[must_use]
 pub fn construction_of(id: &str) -> Option<ConstructionKind> {
     CONSTRUCTIONS
         .into_iter()
@@ -66,6 +68,7 @@ pub fn construction_of(id: &str) -> Option<ConstructionKind> {
 }
 
 /// What `auto` means for the PIR with this catalogue id.
+#[must_use]
 pub fn flavor_of(pir: &str) -> Option<Flavor> {
     Flavor::from_pir_id(pir)
 }
