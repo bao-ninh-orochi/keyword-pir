@@ -103,3 +103,14 @@ debug    = true
 opt-level        = 2
 debug-assertions = true
 overflow-checks  = true
+
+[profile.heavy]
+# The Small and Heavy conformance tiers (`cargo test --profile heavy`, docs/testing.md): the test
+# profile's guards (an accidental `+` on a Z_q or Z_2^kappa value must trap) at opt-level 3, without
+# the fat LTO and single codegen unit of `release`. Never used for measurement: `release` and
+# `bench` stay as above.
+inherits         = "test"
+opt-level        = 3
+debug            = 0
+debug-assertions = true
+overflow-checks  = true
