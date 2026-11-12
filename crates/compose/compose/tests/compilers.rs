@@ -22,12 +22,14 @@ adapter_conformance!(
 adapter_conformance!(
     il_ribbon,
     Interleave::new(ribbon()),
-    small_f = Interleave::new(ToyRibbon::new(8))
+    small_f = Interleave::new(ToyRibbon::new(8)),
+    mismatch = Interleave::new(ToyRibbon::new(16))
 );
 adapter_conformance!(
     il_unitpick,
     Interleave::new(ToyUnitPick::new(4, 32)),
     small_f = Interleave::new(ToyUnitPick::new(4, 8)),
+    mismatch = Interleave::new(ToyUnitPick::new(3, 32)),
     min_store = 11
 );
 partite_conformance!(il_bff_partite, Interleave::new(bff()));
@@ -66,17 +68,20 @@ compiler_conformance!(
 adapter_conformance!(
     stack_bff,
     Stack::new(bff()),
-    small_f = Stack::new(ToyBff::new(3, 8))
+    small_f = Stack::new(ToyBff::new(3, 8)),
+    mismatch = Stack::new(ToyBff::new(4, 32))
 );
 adapter_conformance!(
     stack_il,
     Stack::new(Interleave::new(bff())),
-    small_f = Stack::new(Interleave::new(ToyBff::new(3, 8)))
+    small_f = Stack::new(Interleave::new(ToyBff::new(3, 8))),
+    mismatch = Stack::new(Interleave::new(ToyBff::new(4, 32)))
 );
 adapter_conformance!(
     stack_cuckoo,
     Stack::new(ToyCuckoo::new(3, 32)),
-    small_f = Stack::new(ToyCuckoo::new(3, 8))
+    small_f = Stack::new(ToyCuckoo::new(3, 8)),
+    mismatch = Stack::new(ToyCuckoo::new(4, 32))
 );
 compiler_conformance!(
     stack_like_inner,
@@ -90,17 +95,20 @@ linear_adapter_conformance!(
     onelane_bff,
     OneLane::new(bff()),
     small_f = OneLane::new(ToyBff::new(3, 8)),
+    mismatch = OneLane::new(ToyBff::new(4, 32)),
     max_support = 3
 );
 linear_adapter_conformance!(
     onelane_il,
     OneLane::new(Interleave::new(bff())),
-    small_f = OneLane::new(Interleave::new(ToyBff::new(3, 8)))
+    small_f = OneLane::new(Interleave::new(ToyBff::new(3, 8))),
+    mismatch = OneLane::new(Interleave::new(ToyBff::new(4, 32)))
 );
 linear_adapter_conformance!(
     onelane_ribbon,
     OneLane::new(ribbon()),
     small_f = OneLane::new(ToyRibbon::new(8)),
+    mismatch = OneLane::new(ToyRibbon::new(16)),
     max_support = 32
 );
 compiler_conformance!(
@@ -151,12 +159,20 @@ linear_adapter_conformance!(
         },
         0
     )
-    .unwrap()
+    .unwrap(),
+    mismatch = wr(
+        RowShape::Explicit {
+            rows: support::explicit_rows(),
+            stride: 8
+        },
+        0
+    )
 );
 linear_adapter_conformance!(
     wr_pick,
     WholeRows::new(ToyUnitPick::new(4, 32), RowShape::Kpir, 1).unwrap(),
     small_f = WholeRows::new(ToyUnitPick::new(4, 8), RowShape::Kpir, 1).unwrap(),
+    mismatch = WholeRows::new(ToyUnitPick::new(3, 32), RowShape::Kpir, 1).unwrap(),
     min_store = 11
 );
 compiler_conformance!(
@@ -222,6 +238,7 @@ linear_adapter_conformance!(
         .unwrap()
         .with_fingerprint_bits(8)
         .unwrap(),
+    mismatch = hash(4, 32),
     plan_tolerance = 0.5
 );
 linear_adapter_conformance!(
@@ -233,7 +250,8 @@ linear_adapter_conformance!(
     small_f = LanePlacement::single(support::lane(), RhoPolicy::Explicit(support::single_rho()))
         .unwrap()
         .with_fingerprint_bits(8)
-        .unwrap()
+        .unwrap(),
+    mismatch = hash(4, 32)
 );
 linear_adapter_conformance!(
     lane_rank1,
@@ -245,6 +263,18 @@ linear_adapter_conformance!(
         .unwrap()
         .with_fingerprint_bits(8)
         .unwrap(),
+    mismatch = LanePlacement::hash_lane(
+        ToyLaneStruct::new(),
+        4,
+        RhoPolicy::TargetLoadNoBump {
+            load: 0.6,
+            step: 0.1,
+            max_retries: 20
+        }
+    )
+    .unwrap()
+    .with_fingerprint_bits(32)
+    .unwrap(),
     plan_tolerance = 0.9
 );
 compiler_conformance!(lane_any_decodes, any(support::lane()), kind = laneplacement);

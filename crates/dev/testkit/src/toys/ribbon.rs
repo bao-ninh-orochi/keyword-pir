@@ -274,6 +274,10 @@ impl SumDecode for ToyRibbon {
     }
 
     fn check(&self, pp: &RibbonPublic, key: &[u8], merged: &[u16]) -> Option<Vec<u8>> {
+        // `check` is also the decoder of `OneLane`, which never calls `decode` (ADP-A9, as in `ToyBff`).
+        if pp.codec.fingerprint_bits() != self.f {
+            return None;
+        }
         (pp.codec.fingerprint(merged) == pp.fp(key)).then(|| value_of(&pp.codec, merged))
     }
 }
