@@ -22,8 +22,9 @@ use keyword_pir_core::{
 use keyword_pir_core::{Basis, ct::ct_eq_u64_mask};
 
 use crate::band::Band;
+use crate::error::RibbonError;
 use crate::lanes::{BAND_LABEL, RibbonLanes, RibbonLanesPublic};
-use crate::word::BandWord;
+use crate::word::{BandWord, supported_beta};
 
 /// `derive` label of a build attempt: `ctx.seed().derive_indexed(ATTEMPT_LABEL, a)`.
 pub const ATTEMPT_LABEL: &str = "ribbon/attempt";
@@ -102,8 +103,12 @@ impl<W: BandWord> Ribbon<W> {
     /// A Ribbon with fingerprint width `f` and an explicit target load in `(0, 1]`.
     ///
     /// # Errors
-    /// [`Error::InvalidParams`] if `f` is outside `1..=64` or the load is outside `(0, 1]`.
+    /// [`Error::InvalidParams`] if `W::BITS` is not a supported band width (`32`, `64`, `128` or
+    /// `256`), if `f` is outside `1..=64`, or if the load is outside `(0, 1]`.
     pub fn with_load(fingerprint_bits: u32, load: f64) -> Result<Self> {
+        if !supported_beta(W::BITS) {
+            return Err(RibbonError::UnsupportedBeta { beta: W::BITS }.into());
+        }
         if !(1..=64).contains(&fingerprint_bits) {
             return Err(Error::invalid("fingerprint bits must be in 1..=64"));
         }

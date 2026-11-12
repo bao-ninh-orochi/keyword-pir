@@ -420,3 +420,66 @@ fn an_absurd_load_is_refused_before_the_fit_allocates() {
     );
     assert!(tight.phases().is_empty());
 }
+
+/// A band word of `B` bits backed by a `U256` (every method total), for widths the crate does not
+/// support.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Odd<const B: u32>(keyword_pir_ribbon::U256);
+
+impl<const B: u32> BandWord for Odd<B> {
+    const BITS: u32 = B;
+    const ZERO: Self = Odd(keyword_pir_ribbon::U256([0; 4]));
+    fn from_le_bytes(bytes: &[u8]) -> Self {
+        Odd(<keyword_pir_ribbon::U256 as BandWord>::from_le_bytes(bytes))
+    }
+    fn is_zero(self) -> bool {
+        self.0.is_zero()
+    }
+    fn xor(self, rhs: Self) -> Self {
+        Odd(self.0.xor(rhs.0))
+    }
+    fn trailing_zeros(self) -> u32 {
+        self.0.trailing_zeros().min(B)
+    }
+    fn shr(self, n: u32) -> Self {
+        Odd(self.0.shr(n))
+    }
+    fn bit(self, j: u32) -> bool {
+        self.0.bit(j)
+    }
+    fn clear_lowest_set_bit(self) -> Self {
+        Odd(self.0.clear_lowest_set_bit())
+    }
+    fn count_ones(self) -> u32 {
+        self.0.count_ones()
+    }
+}
+
+/// #244: a `BandWord` of an unsupported width is refused by `with_load` (typed error), and the band
+/// hash is total for it (no slice out of range for a width above 256 bits).
+#[test]
+fn an_unsupported_band_width_is_refused_and_the_band_hash_never_panics() {
+    for load in [0.5, 1.0] {
+        for e in [
+            Ribbon::<Odd<3>>::with_load(F, load).err(),
+            Ribbon::<Odd<100>>::with_load(F, load).err(),
+            Ribbon::<Odd<512>>::with_load(F, load).err(),
+        ] {
+            assert_eq!(
+                e.expect("unsupported width").kind(),
+                ErrorKind::InvalidParams
+            );
+        }
+        assert!(Ribbon::<u64>::with_load(F, load).is_ok());
+    }
+    let pp = keyword_pir_ribbon::RibbonLanesPublic {
+        beta: 512,
+        band_seed: [7; 32],
+    };
+    for rho in [0u32, 5, 600, 10_000] {
+        let b = keyword_pir_ribbon::RibbonLanes::<Odd<512>>::new().band(&pp, rho, b"key");
+        assert!(b.coeffs().bit(0));
+    }
+    let b = keyword_pir_ribbon::RibbonLanes::<Odd<3>>::new().band(&pp, 10, b"key");
+    assert!(b.coeffs().bit(0));
+}
