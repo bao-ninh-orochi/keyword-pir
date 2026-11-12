@@ -29,6 +29,7 @@ pub mod docs;
 pub mod explain;
 pub mod fmtx;
 pub mod matrix_cmds;
+pub mod provenance;
 pub mod run;
 pub mod target;
 
@@ -97,9 +98,18 @@ impl std::fmt::Display for Failure {
 
 impl std::error::Error for Failure {}
 
+/// A core error by what it says about the caller: bad parameters are a usage error (4), a combination the
+/// framework refuses is incompatible (2, with the `E-ALIGN` code of a misaligned one), anything else internal (1).
 impl From<keyword_pir_core::Error> for Failure {
     fn from(e: keyword_pir_core::Error) -> Self {
-        Failure::internal(e.to_string())
+        use keyword_pir_core::ErrorKind;
+        let msg = e.to_string();
+        match e.kind() {
+            ErrorKind::Misaligned => Failure::incompatible(format!("E-ALIGN: {msg}")),
+            ErrorKind::Unsupported => Failure::incompatible(msg),
+            ErrorKind::InvalidParams => Failure::usage(msg),
+            _ => Failure::internal(msg),
+        }
     }
 }
 

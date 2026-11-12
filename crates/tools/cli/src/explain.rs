@@ -455,13 +455,16 @@ pub fn estimate(ctx: &Ctx, a: &EstimateArgs) -> CmdResult {
         )));
     }
     let pir = build_pir(&ctx.reg, &t.pir, &t.pir_params)?;
-    let k = assemble(&ctx.reg, t.kind, pir, &t.expr).map_err(|e| {
-        Failure::incompatible(format!(
+    let k = assemble(&ctx.reg, t.kind, pir, &t.expr).map_err(|e| match e.code {
+        // A refusal of the matrix: incompatible, with the way to read why.
+        Some(_) => Failure::incompatible(format!(
             "{e}\n  see `keyword-pir why-not {} {} \"{}\"`",
             construction_id(t.kind),
             t.pir,
             t.expr
-        ))
+        )),
+        // A bad parameter or a failed build: by the kind of the error (usage for a parameter).
+        None => Failure::from(e.source),
     })?;
     let plan = k.plan(&t.store)?;
     let text = match a.format {

@@ -8,24 +8,26 @@
 use crate::args::{MAX_RUN_KEYS, MAX_RUN_M, RunArgs, TraceArgs, TraceFormat};
 use crate::explain::group;
 use crate::target::{is_insecure, resolve_variant};
-use crate::{CmdResult, Ctx, Failure, Output, exit};
+use crate::{CmdResult, Ctx, Failure, Output, exit, provenance};
 use keyword_pir_catalogue::{AdapterValue, assemble_adapter, assemble_recipe, to_registry_expr};
 use keyword_pir_core::rand_core::SeedableRng;
 use keyword_pir_core::{
-    Bounds, BuildCtx, ConstructionKind, CostReport, Error, ErrorKind, KeywordPir, KeywordPlan,
-    KvSource, PayloadCodec, PlainSpace, Result as CoreResult, SetupReport, Stopwatch, StoreShape,
-    VecKv, Wire,
+    Bounds, BuildCtx, ConstructionKind, CostReport, KeywordPir, KeywordPlan, KvSource,
+    PayloadCodec, PlainSpace, Result as CoreResult, SetupReport, Stopwatch, StoreShape, Wire,
 };
 use keyword_pir_erased::{
     ClientBox, DynPublic, ErasedKeywordPir, Msg, ServerBox, StateBox, TraceTree,
 };
 use keyword_pir_recipe::result::{
-    ChecksInfo, CostInfo, DriftEntry, Execution, Provenance, RESULT_SCHEMA, RecipeRef,
-    ResolvedInfo, ResultKind, ResultSidecar, Scalar, ShapeInfo, StoreRef, Timing,
+    ChecksInfo, CostInfo, DriftEntry, Execution, RESULT_SCHEMA, RecipeRef, ResolvedInfo,
+    ResultKind, ResultSidecar, Scalar, ShapeInfo, StoreRef, Timing,
 };
-use keyword_pir_recipe::{DeltaTarget, ResolvedRecipe};
+use keyword_pir_recipe::{DeltaTarget, PinTable, ResolvedRecipe};
 use keyword_pir_registry::Registry;
-use keyword_pir_zoo::{ArmInfo, BenchKeyword, KeywordVisitor, dispatch};
+use keyword_pir_zoo::{
+    ArmInfo, BenchKeyword, KeywordVisitor, PinFacts, SyntheticKv, absent_key_bytes, dispatch,
+    key_bytes,
+};
 use rand_chacha::ChaCha20Rng;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -258,38 +260,17 @@ impl Scheme for Dyn {
 // The synthetic store
 // ---------------------------------------------------------------------------------------------------------
 
-/// Present key `i` of the synthetic store.
-pub fn present_key(i: u64) -> Vec<u8> {
-    format!("user:{i}").into_bytes()
+/// The synthetic store of a recipe: the bench's own (`le64(i)` keys, values from the recipe seed), so a recipe
+/// names one store whichever tool builds it and the paper-scale pins are checked on the keys that wrote them.
+pub fn synthetic_store(r: &ResolvedRecipe) -> Result<SyntheticKv, Failure> {
+    let m = usize::try_from(r.store.m).map_err(|_| Failure::usage("--m does not fit in memory"))?;
+    let vb = usize::try_from(r.store.value_bytes.unwrap_or(0))
+        .map_err(|_| Failure::usage("the value size does not fit in memory"))?;
+    Ok(SyntheticKv::new(&r.seed, m, vb))
 }
 
-/// An absent key.
-pub fn absent_key(j: u64) -> Vec<u8> {
-    format!("absent:{j}").into_bytes()
-}
-
-/// The value of present key `i`: a deterministic pseudo-random string of `len` bytes.
-pub fn value_of(i: u64, len: usize) -> Vec<u8> {
-    let mut x = i.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
-    (0..len)
-        .map(|_| {
-            x ^= x << 13;
-            x ^= x >> 7;
-            x ^= x << 17;
-            u8::try_from((x >> 24) & 0xff).unwrap_or(0)
-        })
-        .collect()
-}
-
-/// A store of `m` pairs.
-pub fn synthetic_store(m: u64, value_bytes: usize) -> Result<VecKv, Failure> {
-    let pairs = (0..m)
-        .map(|i| (present_key(i), value_of(i, value_bytes)))
-        .collect();
-    Ok(VecKv::new(value_bytes, pairs)?)
-}
-
-/// A key given on the command line: text, or `0x` and hex digits.
+/// A key given on the command line: text, or `0x` and hex digits. The present keys of the synthetic store are
+/// the 8-byte little-endian indices, so key 7 is `0x0700000000000000`.
 pub fn parse_key(s: &str) -> Result<Vec<u8>, Failure> {
     let Some(hex) = s.strip_prefix("0x") else {
         return Ok(s.as_bytes().to_vec());
@@ -357,7 +338,7 @@ pub enum Job<'a> {
         /// The recipe.
         recipe: &'a ResolvedRecipe,
         /// The store.
-        store: &'a VecKv,
+        store: &'a SyntheticKv,
         /// Keys to check of each kind.
         keys: u32,
     },
@@ -366,7 +347,7 @@ pub enum Job<'a> {
         /// The recipe.
         recipe: &'a ResolvedRecipe,
         /// The store.
-        store: &'a VecKv,
+        store: &'a SyntheticKv,
         /// The key.
         key: &'a [u8],
         /// Attach the server's view.
@@ -401,7 +382,7 @@ fn run_checks<S: Scheme>(
     s: &S,
     path: &'static str,
     r: &ResolvedRecipe,
-    store: &VecKv,
+    store: &SyntheticKv,
     keys: u32,
 ) -> Result<RunReport, Failure> {
     let m = r.store.m;
@@ -446,18 +427,17 @@ fn run_checks<S: Scheme>(
         .map(|n| (n.to_string(), phases.get(n).copied().unwrap_or(0)))
         .collect();
     let step = (m / u64::from(keys.max(1))).max(1);
-    let vlen = usize::try_from(vb).unwrap_or(0);
     for t in 0..u64::from(keys) {
         let i = (t * step).min(m.saturating_sub(1));
-        let got = one_lookup(s, &mut b, &present_key(i), &mut rng, &mut report)?;
+        let got = one_lookup(s, &mut b, &key_bytes(i), &mut rng, &mut report)?;
         report.wire.0 = got.query_bytes;
         report.wire.1 = got.answer_bytes;
-        if got.value.as_deref() == Some(value_of(i, vlen).as_slice()) {
+        if got.value.as_deref() == Some(store.value(i).as_slice()) {
             report.present.0 += 1;
         }
     }
     for j in 0..u64::from(keys) {
-        let got = one_lookup(s, &mut b, &absent_key(j), &mut rng, &mut report)?;
+        let got = one_lookup(s, &mut b, &absent_key_bytes(m, j), &mut rng, &mut report)?;
         if got.value.is_none() {
             report.absent.0 += 1;
         }
@@ -514,26 +494,15 @@ impl KeywordVisitor for Visit<'_, '_> {
     }
 }
 
-/// Map a build error to the CLI's exit codes.
-fn build_failure(e: &Error) -> Failure {
-    let msg = e.to_string();
-    match e.kind() {
-        ErrorKind::Misaligned => Failure::incompatible(format!("E-ALIGN: {msg}")),
-        ErrorKind::Unsupported => Failure::incompatible(msg),
-        ErrorKind::InvalidParams => Failure::usage(msg),
-        _ => Failure::internal(msg),
-    }
-}
-
 /// Run `job` through the typed dispatcher, or through `assemble` when no arm exists.
 fn execute_job(reg: &Registry, r: &ResolvedRecipe, job: &Job<'_>) -> Result<Done, Failure> {
     match dispatch(r, Visit(job)) {
         Some(Ok(done)) => done,
-        Some(Err(e)) => Err(build_failure(&e)),
+        Some(Err(e)) => Err(Failure::from(e)),
         None => {
             let k = assemble_recipe(reg, r).map_err(|e| match e.code {
                 Some(code) => Failure::incompatible(format!("{code}: {}", e.source)),
-                None => build_failure(&e.source),
+                None => Failure::from(e.source),
             })?;
             job.go(&Dyn(k), "dyn")
         }
@@ -587,6 +556,20 @@ fn prepare(
     Ok(r)
 }
 
+/// The verdict of the pins of a variant on the built shape: the bench's check (`PinFacts::drift`), every pin key
+/// of `PIN_KEYS` compared, `(text, ok)`. `pins` is `None` or empty for an unpinned variant.
+pub fn judge_pins(pins: Option<&PinTable>, built: &CostReport) -> (String, bool) {
+    let Some(pins) = pins.filter(|p| !p.is_empty()) else {
+        return ("unpinned".to_string(), true);
+    };
+    let drift = PinFacts::from_cost(built).drift(pins);
+    if drift.is_empty() {
+        ("ok".to_string(), true)
+    } else {
+        (format!("drift ({})", drift.join("; ")), false)
+    }
+}
+
 fn pin_status(ctx: &Ctx, r: &ResolvedRecipe, built: &CostReport) -> (String, bool) {
     if !r.is_paper_scale() {
         return (
@@ -602,23 +585,34 @@ fn pin_status(ctx: &Ctx, r: &ResolvedRecipe, built: &CostReport) -> (String, boo
         .iter()
         .find(|x| x.base_id() == r.base_id())
         .and_then(|x| x.pins(&r.variant));
-    let Some(pins) = pins.filter(|p| !p.is_empty()) else {
-        return ("unpinned".to_string(), true);
-    };
-    let mut ok = true;
-    for (k, v) in pins {
-        let got = match k.as_str() {
-            "rho" => built.rho.map(i64::from),
-            "lanes" => built.lanes.map(i64::from),
-            "w" => Some(i64::from(built.w)),
-            "n_cells" => i64::try_from(built.n_cells).ok(),
-            _ => continue,
-        };
-        if let keyword_pir_recipe::PinValue::Int(want) = v {
-            ok &= got == Some(*want);
-        }
+    judge_pins(pins, built)
+}
+
+/// The names of the checks of `run` that failed (empty: the run passes, exit 0).
+pub fn failed_checks(
+    present: (u32, u32),
+    absent: (u32, u32),
+    wire_ok: bool,
+    pins_ok: bool,
+    delta_missed: bool,
+) -> Vec<&'static str> {
+    let mut f = Vec::new();
+    if present.0 != present.1 {
+        f.push("present keys");
     }
-    (if ok { "ok" } else { "drift" }.to_string(), ok)
+    if absent.0 != absent.1 {
+        f.push("absent keys");
+    }
+    if !wire_ok {
+        f.push("wire bytes differ from the cost columns");
+    }
+    if !pins_ok {
+        f.push("pins");
+    }
+    if delta_missed {
+        f.push("delta target");
+    }
+    f
 }
 
 fn secs(ns: u64) -> String {
@@ -747,13 +741,7 @@ fn sidecar(
             hash: r.hash().to_string(),
             table: r.tables.join("+"),
         },
-        provenance: Provenance {
-            framework_version: env!("CARGO_PKG_VERSION").to_string(),
-            catalogue_hash: catalogue_hash(ctx),
-            os: std::env::consts::OS.to_string(),
-            cpu: std::env::consts::ARCH.to_string(),
-            ..Provenance::default()
-        },
+        provenance: provenance::from_env(catalogue_hash(ctx)),
         execution: Execution {
             path: rep.path.to_string(),
             profile: r.profile.as_str().to_string(),
@@ -827,8 +815,7 @@ pub fn run(ctx: &Ctx, a: &RunArgs) -> CmdResult {
         )));
     }
     let r = prepare(ctx, &a.variant, a.m, a.allow_insecure)?;
-    let vb = usize::try_from(r.store.value_bytes.unwrap_or(0)).unwrap_or(0);
-    let store = synthetic_store(r.store.m, vb)?;
+    let store = synthetic_store(&r)?;
     let job = Job::Run {
         recipe: &r,
         store: &store,
@@ -851,6 +838,13 @@ pub fn run(ctx: &Ctx, a: &RunArgs) -> CmdResult {
         }
         Err(f) => return Err(f),
     };
+    if let Some(want) = &r.expect_failure {
+        // A documented why-not that builds is no longer one: the recipe or the code changed.
+        return Err(Failure {
+            code: exit::CHECK,
+            message: format!("expected {want}, but the build succeeded"),
+        });
+    }
     let Done::Run(rep) = done else {
         return Err(Failure::internal("run produced a trace"));
     };
@@ -897,13 +891,11 @@ pub fn run(ctx: &Ctx, a: &RunArgs) -> CmdResult {
         b.delta.total.log2(),
         b.xi.total.log2()
     );
+    let wire_ok = rep.wire.0 == rep.built.query_bytes && rep.wire.1 == rep.built.answer_bytes;
     let _ = writeln!(
         s,
-        "wire     query {} B, answer {} B, public {} B (payload bytes; equal to the cost columns: {})",
-        rep.wire.0,
-        rep.wire.1,
-        rep.wire.2,
-        rep.wire.0 == rep.built.query_bytes && rep.wire.1 == rep.built.answer_bytes
+        "wire     query {} B, answer {} B, public {} B (payload bytes; equal to the cost columns: {wire_ok})",
+        rep.wire.0, rep.wire.1, rep.wire.2
     );
     let _ = writeln!(
         s,
@@ -941,14 +933,17 @@ pub fn run(ctx: &Ctx, a: &RunArgs) -> CmdResult {
             rep.path
         );
     }
-    let ok =
-        rep.present.0 == rep.present.1 && rep.absent.0 == rep.absent.1 && pins_ok && !delta_missed;
-    if !ok {
-        let _ = writeln!(s, "FAILED   a check failed (exit 3)");
+    let failed = failed_checks(rep.present, rep.absent, wire_ok, pins_ok, delta_missed);
+    if !failed.is_empty() {
+        let _ = writeln!(s, "FAILED   {} (exit 3)", failed.join(", "));
     }
     Ok(Output {
         text: s,
-        code: if ok { exit::OK } else { exit::CHECK },
+        code: if failed.is_empty() {
+            exit::OK
+        } else {
+            exit::CHECK
+        },
     })
 }
 
@@ -959,7 +954,7 @@ pub fn run(ctx: &Ctx, a: &RunArgs) -> CmdResult {
 fn trace_scheme<S: Scheme>(
     s: &S,
     r: &ResolvedRecipe,
-    store: &VecKv,
+    store: &SyntheticKv,
     key: &[u8],
     server: bool,
 ) -> Result<TraceTree, Failure> {
@@ -978,7 +973,7 @@ fn trace_scheme<S: Scheme>(
 fn adapter_tree(
     reg: &Registry,
     r: &ResolvedRecipe,
-    store: &VecKv,
+    store: &SyntheticKv,
     key: &[u8],
     server: bool,
 ) -> Result<TraceTree, Failure> {
@@ -1096,8 +1091,7 @@ fn tree_ascii(t: &TraceTree, depth: usize, out: &mut String) {
 pub fn trace(ctx: &Ctx, a: &TraceArgs) -> CmdResult {
     let key = parse_key(&a.key)?;
     let r = prepare(ctx, &a.variant, a.m, a.allow_insecure)?;
-    let vb = usize::try_from(r.store.value_bytes.unwrap_or(0)).unwrap_or(0);
-    let store = synthetic_store(r.store.m, vb)?;
+    let store = synthetic_store(&r)?;
     let job = Job::Trace {
         recipe: &r,
         store: &store,
@@ -1126,6 +1120,100 @@ pub fn trace(ctx: &Ctx, a: &TraceArgs) -> CmdResult {
     Ok(Output::ok(text))
 }
 
-fn store_has(store: &VecKv, key: &[u8]) -> bool {
-    store.get(key).is_some()
+fn store_has(store: &SyntheticKv, key: &[u8]) -> bool {
+    store.index_of(key).is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use keyword_pir_core::CostOrigin;
+    use keyword_pir_recipe::PinValue;
+
+    fn built() -> CostReport {
+        CostReport {
+            schema: 1,
+            construction: ConstructionKind::Linear,
+            pir: "simple".into(),
+            adapter: "pla".into(),
+            origin: CostOrigin::Built,
+            m: 1_000_000,
+            value_bytes: 256,
+            kappa: 9,
+            w: 235,
+            instances: 1,
+            queries: 1,
+            answers: 1,
+            n_cells: 1_180_000,
+            expansion: 1.18,
+            rho: Some(1000),
+            lanes: Some(7),
+            answer_cells: 1,
+            work_multiple: 1.0,
+            server_extra_ops: 0,
+            padding_cells: 0,
+            query_bytes: 8,
+            answer_bytes: 16,
+            hint_bytes: 0,
+            pir_public_bytes: 0,
+            client_key_bytes: 0,
+            adapter_seed_bytes: 0,
+            client_map_bytes: 311_280,
+            server_storage_bytes: 0,
+        }
+    }
+
+    fn pins() -> PinTable {
+        PinFacts::from_cost(&built()).to_table()
+    }
+
+    #[test]
+    fn matching_pins_are_ok_and_missing_pins_are_unpinned() {
+        assert_eq!(
+            judge_pins(Some(&pins()), &built()),
+            ("ok".to_string(), true)
+        );
+        assert_eq!(judge_pins(None, &built()), ("unpinned".to_string(), true));
+        assert_eq!(
+            judge_pins(Some(&PinTable::new()), &built()),
+            ("unpinned".to_string(), true)
+        );
+    }
+
+    #[test]
+    fn a_difference_in_any_pin_key_alone_is_drift() {
+        // the bench's five keys: each differing alone, including the two the CLI used to skip
+        for (key, value) in [
+            ("map_bytes", PinValue::Int(311_281)),
+            ("expansion", PinValue::Float(1.19)),
+            ("n_cells", PinValue::Int(1)),
+            ("rho", PinValue::Int(1)),
+            ("lanes", PinValue::Int(1)),
+        ] {
+            let mut t = pins();
+            t.insert(key.into(), value);
+            let (text, ok) = judge_pins(Some(&t), &built());
+            assert!(!ok && text.starts_with("drift"), "{key}: {text}");
+            assert!(text.contains(key), "{key}: {text}");
+        }
+    }
+
+    #[test]
+    fn a_pin_that_is_not_a_number_of_the_right_type_is_drift() {
+        let mut t = PinTable::new();
+        t.insert("expansion".into(), PinValue::Str("1.18".into()));
+        assert!(!judge_pins(Some(&t), &built()).1);
+        let mut t = PinTable::new();
+        t.insert("n_cells".into(), PinValue::Float(1_180_000.0));
+        assert!(!judge_pins(Some(&t), &built()).1);
+    }
+
+    #[test]
+    fn a_wire_size_that_differs_from_the_cost_columns_fails_the_run() {
+        assert!(failed_checks((4, 4), (4, 4), true, true, false).is_empty());
+        let f = failed_checks((4, 4), (4, 4), false, true, false);
+        assert_eq!(f, ["wire bytes differ from the cost columns"]);
+        let f = failed_checks((3, 4), (4, 4), true, false, true);
+        assert_eq!(f, ["present keys", "pins", "delta target"]);
+    }
 }
