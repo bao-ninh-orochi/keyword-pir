@@ -222,7 +222,7 @@ pub fn answer_with(
     println!("answer: {}", out.summary);
     let contract = out.row.get("contract") == Some("1");
     match &out.measured {
-        Some(m) if m.contract => PaperSink::open(&results)?.append(&out.row, m)?,
+        Some(m) if m.contract() => PaperSink::open(&results)?.append(&out.row, m)?,
         _ => PlainSink::open(&results, Kind::Bench(Bench::Answer))?.append(&out.row)?,
     }
     // After the append: a row that is refused leaves no pin behind.

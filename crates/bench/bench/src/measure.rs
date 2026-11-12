@@ -446,16 +446,31 @@ pub struct ContractToken(());
 
 /// What [`criterion_contract`] returns: the statistics, whether the run meets the contract, and the reasons when
 /// it does not (`non_contract` column, `;`-joined).
+///
+/// The fields are private and only [`criterion_contract_watched`] fills them, so the verdict cannot be edited
+/// after the run: a holder of a non-contract `Measured` has no way to turn it into a contract one. The paper
+/// sink also compares the knob and timing columns of the row with [`Measured::columns`], so the row must be the
+/// run that the proof vouches for.
+///
+/// ```compile_fail
+/// // The verdict is private: it cannot be assigned.
+/// fn forge(m: &mut keyword_pir_bench::measure::Measured) {
+///     m.contract = true;
+/// }
+/// ```
+///
+/// ```
+/// // Control of the case above: the same value is readable through its getter.
+/// fn verdict(m: &keyword_pir_bench::measure::Measured) -> bool {
+///     m.contract()
+/// }
+/// ```
 #[derive(Debug)]
 pub struct Measured {
-    /// The contract and measurement-only statistics.
-    pub stats: ContractStats,
-    /// The knobs the run used.
-    pub knobs: ContractKnobs,
-    /// True when the knobs are the contract's and no override was given.
-    pub contract: bool,
-    /// Why not, when `contract` is false.
-    pub non_contract: Vec<&'static str>,
+    stats: ContractStats,
+    knobs: ContractKnobs,
+    contract: bool,
+    non_contract: Vec<&'static str>,
     token: ContractToken,
 }
 
@@ -482,6 +497,51 @@ impl Measured {
     #[must_use]
     pub fn token(&self) -> &ContractToken {
         &self.token
+    }
+
+    /// The contract and measurement-only statistics.
+    #[must_use]
+    pub fn stats(&self) -> &ContractStats {
+        &self.stats
+    }
+
+    /// The knobs the run used.
+    #[must_use]
+    pub fn knobs(&self) -> &ContractKnobs {
+        &self.knobs
+    }
+
+    /// True when the knobs are the contract's and no override was given.
+    #[must_use]
+    pub fn contract(&self) -> bool {
+        self.contract
+    }
+
+    /// Why not, when [`contract`](Self::contract) is false.
+    #[must_use]
+    pub fn non_contract(&self) -> &[&'static str] {
+        &self.non_contract
+    }
+
+    /// The knob and timing columns of an `answer` row that this run produced, as the exact text the row carries
+    /// (`Display` of the number). The answer visitor writes the row from this list and the paper sink compares
+    /// the row with it, so a row cannot carry numbers other than the proof's.
+    #[must_use]
+    pub fn columns(&self) -> [(&'static str, String); 11] {
+        let (k, s) = (&self.knobs, &self.stats);
+        [
+            ("sample_size", k.sample_size.to_string()),
+            ("warmup_s", k.warmup_secs.to_string()),
+            ("measurement_s", k.measurement_secs.to_string()),
+            ("samples_total", s.total_samples.to_string()),
+            ("answer_mean_ns", s.all.mean_ns.to_string()),
+            ("answer_min_ns", s.all.min_ns.to_string()),
+            ("answer_max_ns", s.all.max_ns.to_string()),
+            ("answer_stddev_ns", s.all.stddev_ns.to_string()),
+            ("answer_median_ns", s.all.median_ns.to_string()),
+            ("answer_meas_mean_ns", s.measurement.mean_ns.to_string()),
+            ("answer_meas_stddev_ns", s.measurement.stddev_ns.to_string()),
+        ]
     }
 }
 

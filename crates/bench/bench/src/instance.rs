@@ -388,7 +388,7 @@ impl KeywordVisitor for AnswerVisitor {
         };
 
         let (contract, non_contract): (bool, Vec<&'static str>) = match &measured {
-            Some(m) => (m.contract, m.non_contract.clone()),
+            Some(m) => (m.contract(), m.non_contract().to_vec()),
             None => (false, {
                 let mut v = reasons.clone();
                 v.push("dry-run");
@@ -428,18 +428,9 @@ impl KeywordVisitor for AnswerVisitor {
         row.set("selfcheck_absent", n_absent)?;
         match &measured {
             Some(mm) => {
-                let s = &mm.stats;
-                row.set("sample_size", mm.knobs.sample_size)?;
-                row.set("warmup_s", mm.knobs.warmup_secs)?;
-                row.set("measurement_s", mm.knobs.measurement_secs)?;
-                row.set("samples_total", s.total_samples)?;
-                row.set("answer_mean_ns", s.all.mean_ns)?;
-                row.set("answer_min_ns", s.all.min_ns)?;
-                row.set("answer_max_ns", s.all.max_ns)?;
-                row.set("answer_stddev_ns", s.all.stddev_ns)?;
-                row.set("answer_median_ns", s.all.median_ns)?;
-                row.set("answer_meas_mean_ns", s.measurement.mean_ns)?;
-                row.set("answer_meas_stddev_ns", s.measurement.stddev_ns)?;
+                for (column, text) in mm.columns() {
+                    row.set(column, text)?;
+                }
             }
             None => {
                 row.set("sample_size", spec.knobs.sample_size)?;
@@ -492,7 +483,7 @@ impl KeywordVisitor for AnswerVisitor {
 
         let mean = measured.as_ref().map_or_else(
             || "dry run".to_string(),
-            |mm| format!("{} ms", crate::fmt::time_ms(mm.stats.all.mean_ns / 1e6)),
+            |mm| format!("{} ms", crate::fmt::time_ms(mm.stats().all.mean_ns / 1e6)),
         );
         let summary = format!(
             "{}: {} (rho={:?} lanes={:?} cells={} e={:.4}), contract={}",

@@ -110,12 +110,12 @@ impl KeywordVisitor for ParityVisitor {
 /// The mean of a measurement, unless a thread ran inside the timed body: then the timing is not that of the
 /// single-threaded kernel and the gate has nothing to say.
 fn mean_ns(m: measure::Measured) -> Result<f64, BenchError> {
-    if m.non_contract.contains(&"threads") {
+    if m.non_contract().contains(&"threads") {
         return Err(BenchError::Invariant {
             what: "kernel_parity: a thread ran inside the timed body".into(),
         });
     }
-    Ok(m.stats.all.mean_ns)
+    Ok(m.stats().all.mean_ns)
 }
 
 /// The verdict of the gate on the mean nanoseconds of the typed `answer` (`typed`) and of the PIR's own

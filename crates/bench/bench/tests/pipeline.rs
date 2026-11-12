@@ -520,20 +520,25 @@ fn a_genuine_contract_measurement_goes_through_the_paper_sink() {
         std::hint::black_box(1u64 + std::hint::black_box(1));
     })
     .unwrap();
-    assert!(m.contract && m.non_contract.is_empty());
+    assert!(m.contract() && m.non_contract().is_empty());
     let kind = Kind::Bench(Bench::Answer);
+    let proof_columns = m.columns();
     let mut row = RowBuilder::new(kind);
     for c in kind.columns() {
         let v = match c.name {
-            "contract" => "1",
-            "non_contract" => "",
-            "path" => "typed",
-            "insecure" => "0",
-            _ => match c.ty {
-                ColType::Str => "x",
-                ColType::Int => "1",
-                ColType::Float => "1.5",
-                ColType::Flag => "0",
+            "contract" => "1".to_string(),
+            "non_contract" => String::new(),
+            "path" => "typed".to_string(),
+            "insecure" => "0".to_string(),
+            name => match proof_columns.iter().find(|(n, _)| *n == name) {
+                Some((_, text)) => text.clone(),
+                None => match c.ty {
+                    ColType::Str => "x",
+                    ColType::Int => "1",
+                    ColType::Float => "1.5",
+                    ColType::Flag => "0",
+                }
+                .to_string(),
             },
         };
         row.set(c.name, v).unwrap();
