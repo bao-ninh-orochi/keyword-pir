@@ -40,12 +40,13 @@ fn words_of(bytes: &[u8]) -> Vec<u32> {
         .collect()
 }
 
-/// The zero-secret, zero-error LWE: wire-compatible with `frodo`, and `qu = Delta * u_row` in the clear.
+/// The zero-secret, zero-error LWE: the same shape as `frodo` (its own wire id), and `qu = Delta * u_row` in the clear.
 #[derive(Clone, Copy, Debug, Default)]
 struct LeakyLwe;
 
 impl LweScheme for LeakyLwe {
     const NAME: &'static str = "frodo";
+    const WIRE_ID: u8 = 0x80;
     const DEFAULT_LWE_DIM: u32 = 64;
     const DEFAULT_CENTERING: Centering = Frodo::DEFAULT_CENTERING;
     const ERROR: ErrorDist = ErrorDist::Ternary;
@@ -67,6 +68,7 @@ struct SpyFrodo;
 
 impl LweScheme for SpyFrodo {
     const NAME: &'static str = "frodo";
+    const WIRE_ID: u8 = 0x81;
     const DEFAULT_LWE_DIM: u32 = 64;
     const DEFAULT_CENTERING: Centering = Frodo::DEFAULT_CENTERING;
     const ERROR: ErrorDist = ErrorDist::Ternary;

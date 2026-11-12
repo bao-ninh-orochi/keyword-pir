@@ -17,6 +17,7 @@
 //! reference path is single-threaded and the parallel twins (used when `BuildCtx::threads() > 1`)
 //! are bit-identical.
 
+use core::any::TypeId;
 use core::marker::PhantomData;
 
 use keyword_pir_core::rand_core::CryptoRng;
@@ -164,13 +165,20 @@ impl<S: LweScheme> core::fmt::Debug for LwePir<S> {
     }
 }
 
-/// The wire id of a flavor (frodo = 1, simple = 2; D82 (5)).
+/// Whether `S` is one of the two flavors this crate ships (the only holders of wire ids 1 and 2).
+fn is_builtin<S: LweScheme>() -> bool {
+    TypeId::of::<S>() == TypeId::of::<Frodo>() || TypeId::of::<S>() == TypeId::of::<Simple>()
+}
+
+/// The wire id of a flavor (frodo = 1, simple = 2; D82 (5)): `S::WIRE_ID`, where the two shipped ids
+/// belong to the two shipped types only.
 fn flavor_id<S: LweScheme>() -> Result<u8> {
-    match S::NAME {
-        "frodo" => Ok(1),
-        "simple" => Ok(2),
-        _ => Err(Error::unsupported("wire id for this LWE flavor")),
+    if !is_builtin::<S>() && matches!(S::WIRE_ID, 1 | 2) {
+        return Err(Error::unsupported(
+            "an LWE flavor other than Frodo and Simple with a reserved wire id (1, 2)",
+        ));
     }
+    Ok(S::WIRE_ID)
 }
 
 /// The default arrangement of a flavor.
@@ -859,7 +867,10 @@ impl<S: LweScheme> IndexPir for LwePir<S> {
                 KernelProfile::Fast => Profile::Fast,
             },
             // LanePIR's docs/parameters.md records the estimate for the default parameters only.
-            security: (self.cfg.lwe_dim == S::DEFAULT_LWE_DIM
+            // Only the shipped flavors have an estimate; a scheme of another type (whatever its
+            // `NAME`) has none (F-LWEA-09).
+            security: (is_builtin::<S>()
+                && self.cfg.lwe_dim == S::DEFAULT_LWE_DIM
                 && self.cfg.centering == S::DEFAULT_CENTERING)
                 .then_some(SecurityClaim {
                     bits: 128.0,

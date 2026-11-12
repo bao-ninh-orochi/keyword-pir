@@ -546,6 +546,70 @@ fn client_limits_bound_the_expansion_of_a() {
     assert!(pir.query(&s.public, &mut exact, 0, &mut rng(2)).is_ok());
 }
 
+/// F-LWEA-09: the wire ids 1 and 2 belong to `Frodo` and `Simple`; a scheme of another type that
+/// claims one (or just the name `"frodo"`) neither poses as FrodoPIR nor gets its security claim.
+#[test]
+fn reserved_wire_ids_belong_to_the_shipped_flavors() {
+    use crate::scheme::ErrorDist;
+
+    macro_rules! scheme {
+        ($name:ident, $id:expr) => {
+            #[derive(Clone, Copy, Debug, Default)]
+            struct $name;
+            impl LweScheme for $name {
+                const NAME: &'static str = "frodo";
+                const DEFAULT_LWE_DIM: u32 = Frodo::DEFAULT_LWE_DIM;
+                const DEFAULT_CENTERING: crate::Centering = Frodo::DEFAULT_CENTERING;
+                const ERROR: ErrorDist = ErrorDist::Ternary;
+                const WIRE_ID: u8 = $id;
+                fn sample_secret<R: rand_core::CryptoRng + ?Sized>(r: &mut R, o: &mut [u32]) {
+                    Frodo::sample_secret(r, o);
+                }
+                fn sample_error<R: rand_core::CryptoRng + ?Sized>(r: &mut R, o: &mut [u32]) {
+                    Frodo::sample_error(r, o);
+                }
+            }
+        };
+    }
+    scheme!(PosesAsFrodo, 1);
+    scheme!(PosesAsSimple, 2);
+    scheme!(OwnId, 0x80);
+
+    let sp = space(8);
+    for (what, kind) in [
+        ("posing as frodo", {
+            let pir = LwePir::<PosesAsFrodo>::new(sp).unwrap().with_lwe_dim(64);
+            let setup = pir.setup(cells(8, 4, 1, 1), &mut ctx(1), &mut rng(1));
+            err_of(setup).kind()
+        }),
+        ("posing as simple", {
+            let pir = LwePir::<PosesAsSimple>::new(sp).unwrap().with_lwe_dim(64);
+            let setup = pir.setup(cells(8, 4, 1, 1), &mut ctx(1), &mut rng(1));
+            err_of(setup).kind()
+        }),
+    ] {
+        assert_eq!(kind, ErrorKind::Unsupported, "{what}");
+    }
+    // A scheme with its own id works in process but has no security claim, even at the default n.
+    let own = LwePir::<OwnId>::new(sp).unwrap();
+    assert!(own.info().security.is_none());
+    let tiny = own.with_lwe_dim(64);
+    let s = tiny
+        .setup(cells(8, 4, 1, 1), &mut ctx(2), &mut rng(2))
+        .unwrap();
+    assert_eq!(s.public.flavor, 0x80);
+    // The shipped flavors keep theirs.
+    assert!(FrodoPir::new(sp).unwrap().info().security.is_some());
+    assert_eq!(
+        FrodoPir::tiny()
+            .setup(cells(8, 4, 1, 1), &mut ctx(3), &mut rng(3))
+            .unwrap()
+            .public
+            .flavor,
+        1
+    );
+}
+
 #[test]
 fn aggregate_rejects_disagreeing_or_malformed_input() {
     let pir = FrodoPir::tiny().with_shape(ShapePolicy::Lanes(3));

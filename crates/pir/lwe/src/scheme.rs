@@ -102,6 +102,15 @@ pub trait LweScheme: Copy + Default + Send + Sync + core::fmt::Debug + 'static {
     /// The scheme's error distribution (and, for FrodoPIR, its secret
     /// distribution too).
     const ERROR: ErrorDist;
+    /// The flavor id written to the header of a `Public` (byte 0) and checked by every client.
+    ///
+    /// `1` is [`Frodo`] and `2` is [`Simple`]; **both are reserved** to those two types, and
+    /// `LwePir` refuses any other scheme that claims them (`Unsupported`), so a scheme of
+    /// your own can neither pose as FrodoPIR or SimplePIR nor inherit their 128-bit security claim
+    /// by choosing the name `"frodo"`. Pick another id (for example `0x80` and up). The wire
+    /// decoder accepts only the two reserved ids, so the `Public` of another scheme works in
+    /// process but does not round-trip through bytes.
+    const WIRE_ID: u8;
 
     /// Fill `out` with a fresh LWE secret of length `out.len()` (uniform
     /// over `Z_q` for SimplePIR, uniform ternary for FrodoPIR).
@@ -130,6 +139,7 @@ impl LweScheme for Simple {
     const ERROR: ErrorDist = ErrorDist::Gaussian {
         sigma: Simple::SIGMA,
     };
+    const WIRE_ID: u8 = 2;
 
     fn sample_secret<R: rand_core::CryptoRng + ?Sized>(rng: &mut R, out: &mut [u32]) {
         sampler::sample_uniform_zq_into(rng, out);
@@ -150,6 +160,7 @@ impl LweScheme for Frodo {
     const DEFAULT_LWE_DIM: u32 = 1566;
     const DEFAULT_CENTERING: Centering = Centering::Centered;
     const ERROR: ErrorDist = ErrorDist::Ternary;
+    const WIRE_ID: u8 = 1;
 
     fn sample_secret<R: rand_core::CryptoRng + ?Sized>(rng: &mut R, out: &mut [u32]) {
         sampler::sample_ternary_into(rng, out);
@@ -174,6 +185,7 @@ mod tests {
         assert_eq!(Simple::DEFAULT_LWE_DIM, 1275);
         assert_eq!(Simple::DEFAULT_CENTERING, Centering::Centered);
         assert_eq!(Simple::ERROR, ErrorDist::Gaussian { sigma: 6.4 });
+        assert_eq!(Simple::WIRE_ID, 2);
     }
 
     #[test]
@@ -183,6 +195,7 @@ mod tests {
         // D116: centered as SimplePIR (LanePIR stored FrodoPIR cells canonical).
         assert_eq!(Frodo::DEFAULT_CENTERING, Centering::Centered);
         assert_eq!(Frodo::ERROR, ErrorDist::Ternary);
+        assert_eq!(Frodo::WIRE_ID, 1);
     }
 
     #[test]
