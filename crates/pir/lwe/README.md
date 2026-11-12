@@ -80,6 +80,28 @@ pass, centering included), `expand` (ChaCha20 from `ctx.seed().derive("lwe/matri
 twins run and are bit-identical. The library reads no environment variable. `rng` is
 unused: LWE secrets are drawn per query.
 
+## Security claim
+
+`PirInfo.security` is `128 bits` with the assumption string `LWE (classical core-SVP, LanePIR
+docs/parameters.md)`, reported exactly for the default `n` and centering of each flavor (D105,
+D82 (7)) and `None` otherwise. What the repository and the final paper state about the estimate:
+
+| | `FrodoPir` | `SimplePir` |
+|---|---|---|
+| LWE dimension `n` | 1566 | 1275 |
+| modulus | `q = 2^32` | `q = 2^32` |
+| secret | ternary | uniform over `Z_q` |
+| error | ternary | discrete Gaussian, sigma = 6.4 |
+| claim | 128 bits of core-SVP hardness | 128 bits of core-SVP hardness |
+
+The paper (Section VII-A, "Parameters") takes `n = 1275` and `n = 1566` from RisePIR "for 128 bits of
+core-SVP hardness" and cites the lattice estimator; the secret and error laws are in its appendix
+"Settings". **Not recorded in this repository:** the estimator invocation and its output, namely the
+number of samples `m` the estimate assumes (the query uses `m = rho` samples), the cost model, the
+estimator version and the reported bit-security per row. The LanePIR page that the claim string cites
+also states only the 128-bit figure. The author must supply the script and output before the claim is
+reproducible from this repository; until then it is the paper's claim, not a measured one.
+
 ## Limits, targets, secrets
 
 The crate builds on 64-bit targets only (`compile_error!` otherwise): `Limits::DEFAULT`
