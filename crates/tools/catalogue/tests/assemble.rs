@@ -7,6 +7,7 @@ use keyword_pir_catalogue::{
 };
 use keyword_pir_core::rand_core::SeedableRng;
 use keyword_pir_core::{BuildCtx, CostReport, ErrorKind, KvSource, Result, StoreShape, Wire};
+use keyword_pir_erased::DynPublic;
 use keyword_pir_recipe::{Flavor, Recipe, ResolvedRecipe};
 use keyword_pir_registry::ParamMap;
 use keyword_pir_zoo::{ArmInfo, BenchKeyword, KeywordVisitor, dispatch};
@@ -222,4 +223,102 @@ fn the_fast_profile_is_refused_by_the_erased_path() {
     assert_eq!(e.source.kind(), ErrorKind::Unsupported, "{e}");
     assert!(e.to_string().contains("profile fast"), "{e}");
     assert!(keyword_pir_catalogue::pir_params(&r).is_err());
+}
+
+/// The erased boundary works for every assembled scheme (generic, partite, homomorphic and linear, and the
+/// compilers between): the public a transport delivers is bound once, with its nested adapter and PIR parts, and
+/// then serves the whole protocol, decoding a present key and giving bottom for an absent one.
+#[test]
+fn every_assembled_scheme_binds_its_transported_public() {
+    let reg = registry();
+    let mut bound = 0;
+    for (base, _) in keyword_pir_zoo::EMBEDDED {
+        let text = keyword_pir_zoo::embedded_text(base).unwrap();
+        let recipe = Recipe::parse_named(base, text).unwrap();
+        let probe = recipe.resolve_default().unwrap();
+        if probe.construction.is_none()
+            || probe.tags.iter().any(|t| t == "mock")
+            || probe.expect_failure.is_some()
+        {
+            continue;
+        }
+        let r = scaled(base);
+        let k = assemble_recipe(&reg, &r).unwrap_or_else(|e| panic!("{base}: {e}"));
+        let kv = store(M as usize, VB as usize);
+        let mut ctx = BuildCtx::new(r.seed.clone());
+        let mut rng = ChaCha20Rng::seed_from_u64(9);
+        let mut s = k.setup(&kv, &mut ctx, &mut rng).unwrap();
+
+        // the transport form: framed bytes decode to a raw public, which no call accepts
+        let raw = DynPublic::from_bytes(&s.public.to_bytes()).unwrap();
+        assert!(!raw.is_bound(), "{base}");
+        assert_eq!(
+            k.cost(&raw).unwrap_err().kind(),
+            ErrorKind::Mismatch,
+            "{base}: a raw public is never used"
+        );
+        let pp = k
+            .bind_public(&s.public.inner_bytes())
+            .unwrap_or_else(|e| panic!("{base}: bind_public: {e}"));
+        assert!(pp.is_bound(), "{base}");
+        assert_eq!(pp.inner_bytes(), s.public.inner_bytes(), "{base}");
+        assert_eq!(k.cost(&pp).unwrap(), k.cost(&s.public).unwrap(), "{base}");
+
+        // the re-bound public serves the protocol
+        let (q, st) = k.query(&pp, &mut s.client, &key(5), &mut rng).unwrap();
+        let a = k.answer(&pp, &*s.server, &q).unwrap();
+        let v = k.recover(&pp, &mut s.client, st, &a).unwrap();
+        assert_eq!(v, Some(value(5, VB as usize)), "{base}: present key");
+        let (q, st) = k.query(&pp, &mut s.client, &absent(5), &mut rng).unwrap();
+        let a = k.answer(&pp, &*s.server, &q).unwrap();
+        assert_eq!(
+            k.recover(&pp, &mut s.client, st, &a).unwrap(),
+            None,
+            "{base}: absent key"
+        );
+
+        // a corrupt public is an error at the boundary, never a panic
+        let inner = s.public.inner_bytes();
+        for bad in [
+            &inner[..inner.len() - 1],
+            &inner[..inner.len() / 2],
+            &[][..],
+        ] {
+            assert!(k.bind_public(bad).is_err(), "{base}: truncated public");
+        }
+        bound += 1;
+    }
+    assert!(bound >= 20, "only {bound} recipes bound");
+}
+
+/// A `Stack` public whose part lengths disagree with the inner geometry has an empty stacked geometry, which the
+/// adapter-level `bind_public` refuses (it used to bind). The honest public binds, with its nested part.
+#[test]
+fn a_corrupt_stack_public_does_not_bind() {
+    use keyword_pir_compose::StackPublic;
+    use keyword_pir_core::{Adapter, PayloadCodec};
+    let reg = registry();
+    let (_, e) = parse_resolved("stack(bff{arity=3})", Flavor::Frodo).unwrap();
+    let AdapterValue::Probe(a) = assemble_adapter(&reg, &e).unwrap() else {
+        panic!("stack of a probe adapter is a probe adapter")
+    };
+    let kv = store(M as usize, VB as usize);
+    let codec = PayloadCodec::new(64, VB, keyword_pir_core::PlainSpace::pow2(9).unwrap()).unwrap();
+    let enc = a
+        .encode(
+            &kv,
+            &codec,
+            &mut BuildCtx::new(keyword_pir_core::Seed::from_u64(1)),
+        )
+        .unwrap();
+    let inner = enc.public.inner_bytes();
+    let bound = a.bind_public(&inner).expect("the honest public binds");
+    assert_eq!(bound.inner_bytes(), inner);
+
+    let mut pp = StackPublic::<DynPublic>::from_bytes(&inner).unwrap();
+    pp.part_lens[0] += 1;
+    let err = a.bind_public(&pp.to_bytes()).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::Mismatch, "{err}");
+    pp.part_lens.clear();
+    assert!(a.bind_public(&pp.to_bytes()).is_err());
 }
