@@ -418,3 +418,86 @@ fn name_and_accessors() {
     assert_eq!(a.algo(), MphfAlgo::Phast);
     assert_eq!(MphfAlgo::default(), MphfAlgo::Phast);
 }
+
+/// `decode` takes exactly one cell (`probes() == 1`): two cells are `None`, even when the second is all zero or a
+/// copy of the first (F-ADPB-06).
+#[test]
+fn decode_rejects_a_cell_count_other_than_one() {
+    for algo in ALGOS {
+        let a = Mphf::new(algo, 32).unwrap();
+        let enc = build(&a, 500, 4, 32, 3);
+        let k = key(17);
+        let mut probes = Vec::new();
+        a.locate(&enc.public, &k, &mut probes);
+        let cell = enc.db.cell(&probes[0]).unwrap();
+        assert_eq!(a.decode(&enc.public, &k, &[cell]), Some(value(17, 4)));
+        let zeros = vec![0u16; cell.len()];
+        assert_eq!(a.decode(&enc.public, &k, &[cell, cell]), None);
+        assert_eq!(a.decode(&enc.public, &k, &[cell, &zeros]), None);
+        assert_eq!(a.decode(&enc.public, &k, &[&zeros, cell]), None);
+        assert_eq!(a.decode(&enc.public, &k, &[]), None);
+    }
+}
+
+/// A value length that differs from the codec's is a `ShapeMismatch`, as in Scf, Pla, Bff and Ribbon (F-ADPB-13).
+#[test]
+fn value_length_mismatch_is_a_shape_mismatch() {
+    for algo in ALGOS {
+        let a = Mphf::new(algo, 32).unwrap();
+        let err = a
+            .encode(
+                &store(10, 5),
+                &codec(32, 4, 9),
+                &mut BuildCtx::new(Seed::from_u64(1)),
+            )
+            .err()
+            .unwrap();
+        assert_eq!(err.kind(), ErrorKind::ShapeMismatch, "{err}");
+    }
+}
+
+/// The ceiling is checked before the duplicate-key set is allocated: a store with a repeated key is refused for its
+/// size, and no phase has run (F-ADPB-07).
+#[test]
+fn limits_are_checked_before_the_duplicate_set() {
+    struct Dup;
+    impl KvSource for Dup {
+        fn len(&self) -> usize {
+            100
+        }
+        fn value_len(&self) -> usize {
+            1
+        }
+        fn key_into(&self, i: usize, out: &mut Vec<u8>) -> keyword_pir_core::Result<()> {
+            out.clear();
+            out.extend_from_slice(format!("k{}", i.min(98)).as_bytes());
+            Ok(())
+        }
+        fn value_into(&self, _i: usize, out: &mut [u8]) -> keyword_pir_core::Result<()> {
+            out.fill(7);
+            Ok(())
+        }
+    }
+    for algo in ALGOS {
+        let a = Mphf::new(algo, 8).unwrap();
+        assert_eq!(codec(8, 1, 9).width(), 2);
+        // 100 keys of width 2: the cells take 200 elements, the duplicate set about 800 words
+        for max in [8u64, 700] {
+            let mut ctx = BuildCtx::new(Seed::from_u64(1)).with_limits(keyword_pir_core::Limits {
+                max_buffer_words: max,
+            });
+            let err = a
+                .encode(&Dup, &codec(8, 1, 9), &mut ctx)
+                .err()
+                .expect("refused");
+            assert_eq!(err.kind(), ErrorKind::TooLarge, "max {max}: {err}");
+            assert!(ctx.phases().is_empty(), "{:?}", ctx.phases());
+        }
+        // with room, the duplicate is what is reported
+        let err = a
+            .encode(&Dup, &codec(8, 1, 9), &mut BuildCtx::new(Seed::from_u64(1)))
+            .err()
+            .unwrap();
+        assert_eq!(err.kind(), ErrorKind::InvalidParams);
+    }
+}
