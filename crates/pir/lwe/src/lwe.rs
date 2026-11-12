@@ -484,6 +484,27 @@ impl<S: LweScheme> LwePir<S> {
         })
     }
 
+    /// `client_init` with an explicit allocation ceiling for the client's expansion of `A`.
+    ///
+    /// The first query expands `A` to `rho·n` words, where `rho` comes from the received `Public`
+    /// (the server's header): under [`Limits::DEFAULT`] a few-KB `Public` can make the client
+    /// allocate and fill 8 GiB. A client that wants a tighter bound than that, or a larger one
+    /// (a tall FrodoPIR database of more than about 1.37 M rows at `n = 1566` needs more than the
+    /// default), passes it here. A `rho·n` above `limits` is refused with [`Error::TooLarge`]
+    /// before anything is allocated.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Mismatch`] if `pp` is of another flavor or configuration than this PIR's.
+    pub fn client_init_with_limits(&self, pp: &LwePublic, limits: Limits) -> Result<LweClient> {
+        self.engine_params(pp)?;
+        Ok(LweClient {
+            a: None,
+            seed: *pp.matrix_seed.as_bytes(),
+            limits,
+        })
+    }
+
     /// Warm path (bench only): the offline half of a query, `b0 = sᵀA + eᵀ` and `c = sᵀH`.
     ///
     /// # Errors
@@ -885,13 +906,10 @@ impl<S: LweScheme> IndexPir for LwePir<S> {
         self.build(matrix, ctx)
     }
 
+    /// A client under [`Limits::DEFAULT`] (2^31 words, D82 (4)); see
+    /// [`LwePir::client_init_with_limits`] to choose the ceiling.
     fn client_init(&self, pp: &LwePublic) -> Result<LweClient> {
-        self.engine_params(pp)?;
-        Ok(LweClient {
-            a: None,
-            seed: *pp.matrix_seed.as_bytes(),
-            limits: Limits::DEFAULT,
-        })
+        self.client_init_with_limits(pp, Limits::DEFAULT)
     }
 
     fn query<R: CryptoRng + ?Sized>(

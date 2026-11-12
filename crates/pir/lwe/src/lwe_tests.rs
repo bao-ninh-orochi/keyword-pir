@@ -502,6 +502,50 @@ fn prepared_queries_are_bound_to_their_instance() {
     assert_eq!(e.kind(), ErrorKind::Mismatch);
 }
 
+/// F-SEC-08 / F-LWEA-08: the client's ceiling for `A` is the caller's: a tampered `rows` is refused before
+/// any allocation under tight limits, and a larger ceiling admits what the default refuses.
+#[test]
+fn client_limits_bound_the_expansion_of_a() {
+    let pir = FrodoPir::tiny();
+    let s = pir
+        .setup(cells(8, 8, 2, 1), &mut ctx(80), &mut rng(0))
+        .unwrap();
+    // A server header with a huge `rows` (hint and seed untouched): 2^30 * 64 words = 2^36.
+    let mut tampered = s.public.clone();
+    tampered.rows = 1 << 30;
+    let tight = keyword_pir_core::Limits {
+        max_buffer_words: 1 << 12,
+    };
+    let mut c = pir.client_init_with_limits(&tampered, tight).unwrap();
+    let e = err_of(pir.query(&tampered, &mut c, 0, &mut rng(1)));
+    assert_eq!(e.kind(), ErrorKind::TooLarge);
+    // The default is unchanged: 2^36 words is refused there too.
+    let mut c = pir.client_init(&tampered).unwrap();
+    let e = err_of(pir.query(&tampered, &mut c, 0, &mut rng(1)));
+    assert_eq!(e.kind(), ErrorKind::TooLarge);
+    // A ceiling below the honest `rho * n` refuses, one at it admits.
+    let rn = u64::from(s.public.rows()) * u64::from(s.public.lwe_dim());
+    let mut low = pir
+        .client_init_with_limits(
+            &s.public,
+            keyword_pir_core::Limits {
+                max_buffer_words: rn - 1,
+            },
+        )
+        .unwrap();
+    let e = err_of(pir.query(&s.public, &mut low, 0, &mut rng(2)));
+    assert_eq!(e.kind(), ErrorKind::TooLarge);
+    let mut exact = pir
+        .client_init_with_limits(
+            &s.public,
+            keyword_pir_core::Limits {
+                max_buffer_words: rn,
+            },
+        )
+        .unwrap();
+    assert!(pir.query(&s.public, &mut exact, 0, &mut rng(2)).is_ok());
+}
+
 #[test]
 fn aggregate_rejects_disagreeing_or_malformed_input() {
     let pir = FrodoPir::tiny().with_shape(ShapePolicy::Lanes(3));
