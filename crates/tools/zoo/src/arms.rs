@@ -5,7 +5,8 @@
 //! Ribbon band width other than 128) makes `dispatch` return `None`, so the caller falls back to the erased layer.
 
 use crate::params::{
-    HASHLANE_RHO, TYPED_BETA, adapter, float, ident, lwe, rho_policy, segment_rule, uint, value,
+    HASHLANE_RHO, TYPED_BETA, adapter, float, ident, lwe, node, rho_policy, segment_rule, uint,
+    value,
 };
 use keyword_pir_bff::Bff;
 use keyword_pir_bins::HashBins;
@@ -20,7 +21,7 @@ use keyword_pir_core::{
 use keyword_pir_lwe::{Frodo, LwePir, LweScheme, Simple};
 use keyword_pir_mphf::{Mphf, MphfAlgo};
 use keyword_pir_pla::Pla;
-use keyword_pir_recipe::{Construction, PirKind, ResolvedRecipe};
+use keyword_pir_recipe::{Construction, PirKind, ResolvedRecipe, Value};
 use keyword_pir_ribbon::RibbonLanes;
 use keyword_pir_scf::Scf;
 use std::any::Any;
@@ -315,12 +316,15 @@ fn bff(r: &ResolvedRecipe) -> Result<Bff> {
 
 fn scf(r: &ResolvedRecipe) -> Result<Scf> {
     let e = adapter(r)?;
-    Scf::new(
+    // `grow` is optional (absent = false), like the catalogue's `scf` entry (D107).
+    let grow = matches!(node(e, "scf")?.param("grow"), Some(Value::Bool(true)));
+    Ok(Scf::new(
         uint(e, "scf", "arity")?,
         uint(e, "scf", "bucket")?,
         uint(e, "scf", "f")?,
         segment_rule(value(e, "scf", "sizing")?)?,
-    )
+    )?
+    .with_grow(grow))
 }
 
 fn whole_rows(r: &ResolvedRecipe) -> Result<WholeRows<Pla>> {
