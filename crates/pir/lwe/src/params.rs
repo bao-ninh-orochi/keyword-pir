@@ -4,7 +4,8 @@
 // `Seed` becomes a crate-private alias (the engine takes the 32 raw matrix-seed bytes), and
 // `LweParams`, `Shape` and the constants are `pub(crate)`; `Centering` stays public. One new test
 // pins `MAX_PLAINTEXT_BITS == PlainSpace::MAX_KAPPA`. `for_scheme_uses_scheme_defaults` expects
-// FrodoPIR's default centering to be `Centered` (D116; LanePIR: `Canonical`).
+// FrodoPIR's default centering to be `Centered` (D116; LanePIR: `Canonical`). `LweParams::new`,
+// `for_scheme` and `delta` are `#[cfg(test)]` (no production caller).
 
 //! Parameter and shape types for the LA-PIR schemes: `LweParams`, `Shape`,
 //! and the seed and modulus constants (paper notation: `ρ`, `ω`,
@@ -135,6 +136,7 @@ impl LweParams {
     ///   `2^κ`).
     /// - Everything [`LweParams::from_bits`] can return, for the derived
     ///   `κ = log2(p)`.
+    #[cfg(test)]
     pub fn new(
         lwe_dim: u32,
         plaintext_modulus: u32,
@@ -190,6 +192,7 @@ impl LweParams {
     /// # Errors
     ///
     /// Everything [`LweParams::from_bits`] can return.
+    #[cfg(test)]
     pub fn for_scheme<S: crate::scheme::LweScheme>(plaintext_bits: u32) -> Result<Self, LweError> {
         Self::from_bits(S::DEFAULT_LWE_DIM, plaintext_bits, S::DEFAULT_CENTERING)
     }
@@ -210,6 +213,7 @@ impl LweParams {
     }
 
     /// `Δ = q / p = 2^(32 − κ)`, exact since `p | q`.
+    #[cfg(test)]
     pub fn delta(&self) -> u32 {
         1u32 << (Q_BITS - self.plaintext_bits)
     }

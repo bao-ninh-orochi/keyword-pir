@@ -1,7 +1,8 @@
 // PORTED-FROM: LanePIR crates/lanepir-lwe/src/pir.rs @ 13b6a5a4cc3f17970893baf998638be9bd0509ad (Apache-2.0)
 // Changed: crate-private engine module (was `pir.rs`). `Limits` comes from core and is checked with
 // `check_limit`; `setup_parallel` (the env-var wrapper) is deleted, `setup`/`setup_parallel_with_threads`
-// stay as the golden-digest entry points and the tests' oracles. `QueryState.neg_secret`,
+// stay as the golden-digest entry points and the tests' oracles (`#[cfg(test)]` with `Setup`; the
+// blanket `allow(dead_code)` is gone, D82 (1)). `QueryState.neg_secret`,
 // `PreparedQuery.c` and `PreparedState.c` are `Zeroizing`, with hand-written redacted `Debug`.
 // `sample_public_half` is split into `sample_secret` + `public_half` (RNG order unchanged: secret
 // first, then error). Adds `Answer::add_assign` and `recover_sum` (one `matvec_accumulate(y, H_j, -s_j)` per instance, independent secrets, D82 (2)).
@@ -78,7 +79,9 @@ use core::marker::PhantomData;
 use crate::arith;
 use crate::error::LweError;
 use crate::kernel::matvec;
-use crate::matrix::{self, Database, Hint, PublicMatrix};
+#[cfg(test)]
+use crate::matrix;
+use crate::matrix::{Database, Hint, PublicMatrix};
 use crate::params::{LweParams, Seed, Shape, check_limit};
 use crate::scheme::LweScheme;
 use keyword_pir_core::Limits;
@@ -109,6 +112,9 @@ pub fn check_hint_wire_words(lwe_dim: u32, cols: u32) -> Result<(), LweError> {
 pub struct PublicParams<S> {
     lwe: LweParams,
     shape: Shape,
+    // The public-matrix seed, recorded with the instance. Nothing reads it back: production keeps the
+    // seed in `LwePublic`, and the engine functions take `A` as an argument.
+    #[allow(dead_code)]
     seed: Seed,
     _scheme: PhantomData<S>,
 }
@@ -163,17 +169,13 @@ impl<S: LweScheme> PublicParams<S> {
     pub fn shape(&self) -> Shape {
         self.shape
     }
-
-    /// The public-matrix seed.
-    pub fn seed(&self) -> &Seed {
-        &self.seed
-    }
 }
 
 /// Output of the offline phase: the public parameters, the database, the
 /// expanded public matrix, and the hint.
 ///
-/// `Debug` is short: the three buffers print their shapes only.
+/// `Debug` is short: the three buffers print their shapes only. Test-only: see [`setup`].
+#[cfg(test)]
 #[derive(Debug)]
 pub struct Setup<S> {
     /// The public parameters (`n`, `κ`, `(ρ, ω)`, seed).
@@ -191,7 +193,7 @@ pub struct Setup<S> {
 ///
 /// # Purpose
 ///
-/// A reference Setup pipeline (expand, then hint) that the golden digests of
+/// A test-only reference Setup pipeline (expand, then hint) that the golden digests of
 /// `engine_tests/golden.rs` pin. Production `LwePir::build` runs the same phases
 /// inline (`lift`, `expand`, `hint`) rather than calling this function. Returns `A`
 /// so an in-process client can reuse it without a second expansion; a server drops it.
@@ -204,6 +206,7 @@ pub struct Setup<S> {
 /// # Complexity
 ///
 /// `Θ(ρ·n)` to expand `A`, `Θ(ρ·n·ω)` to compute `H`.
+#[cfg(test)]
 pub fn setup<S: LweScheme>(
     db: Database,
     seed: Seed,
@@ -224,7 +227,7 @@ pub fn setup<S: LweScheme>(
 
 /// Bit-identical parallel twin of [`setup`] with an explicit worker count,
 /// so a test can force the fan-out regardless of the machine's core count.
-#[doc(hidden)]
+#[cfg(test)]
 pub fn setup_parallel_with_threads<S: LweScheme>(
     db: Database,
     seed: Seed,

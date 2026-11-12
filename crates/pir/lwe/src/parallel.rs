@@ -80,18 +80,15 @@ pub const MAX_SETUP_THREADS: usize = 1024;
 /// out over. Below it, the reference schedule runs instead — thread
 /// spawn would dominate the arithmetic at unit-test shapes.
 ///
-/// `#[doc(hidden)]` (not `pub(crate)`) so integration tests outside this
-/// crate can assert their fixture is large enough to actually exercise
+/// The in-crate tests assert their fixture is large enough to actually exercise
 /// the parallel path — a test that quietly falls back to the reference
 /// schedule pins nothing (IKPIR PR #23).
-#[doc(hidden)]
-pub const PAR_MIN_HINT_MACS: u64 = 1 << 20;
+pub(crate) const PAR_MIN_HINT_MACS: u64 = 1 << 20;
 
 /// Minimum keystream length, in `u32` words, worth fanning the public
 /// matrix expansion out over. Below it, the reference schedule runs
-/// instead. See [`PAR_MIN_HINT_MACS`] for why it is `#[doc(hidden)] pub`.
-#[doc(hidden)]
-pub const PAR_MIN_WORDS: usize = 1 << 18;
+/// instead. See [`PAR_MIN_HINT_MACS`] for why tests read it.
+pub(crate) const PAR_MIN_WORDS: usize = 1 << 18;
 
 /// ChaCha20's refill-buffer size in `u32` words — the indivisible unit of
 /// the keystream partition, so every worker's `set_word_pos` seek lands

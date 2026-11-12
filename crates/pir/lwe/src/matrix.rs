@@ -9,7 +9,8 @@
 // `centered_database_stores_negatives_for_frodo` is added; the `Database` doc says both flavors center.
 // Review round 2026-11-12: `lift` checks every cell against `p` in release builds too (the OR of
 // all cells, one pass; `CellOutOfRange`); `compute_hint*` take a `&Limits` and check `n·ω` before
-// allocating; `Database`, `PublicMatrix` and `Hint` have a short hand-written `Debug`.
+// allocating; `Database`, `PublicMatrix` and `Hint` have a short hand-written `Debug`. `Database::zp_cell`
+// and `into_zp` are `#[cfg(test)]` like `from_zp`; `expand_public_matrix_parallel_with_threads` is `pub(crate)`.
 
 // PORTED-FROM: IKPIR crates/ikpir-common/src/backend/frodo/backend.rs @ fcfb2b5 (Apache-2.0)
 // Changed: only `compute_hint`/`compute_hint_parallel` are ported (the FrodoPIR and SimplePIR
@@ -162,8 +163,7 @@ pub fn expand_public_matrix(
 /// Bit-identical parallel twin of [`expand_public_matrix`] with an explicit
 /// worker count, so a test can force the fan-out regardless of the machine's
 /// core count.
-#[doc(hidden)]
-pub fn expand_public_matrix_parallel_with_threads(
+pub(crate) fn expand_public_matrix_parallel_with_threads(
     seed: &Seed,
     rows: u32,
     lwe_dim: u32,
@@ -330,6 +330,7 @@ impl Database {
     /// # Errors
     ///
     /// [`LweError::IndexOutOfRange`] if `row ≥ ρ` or `col ≥ ω`.
+    #[cfg(test)]
     pub fn zp_cell(&self, row: u32, col: u32) -> Result<u32, LweError> {
         if row >= self.shape.rows() {
             return Err(LweError::IndexOutOfRange {
@@ -355,6 +356,7 @@ impl Database {
 
     /// Undo the lift: every cell, back to its canonical `[0, p)`
     /// representative. Test/diagnostic use.
+    #[cfg(test)]
     pub fn into_zp(self) -> Vec<u32> {
         let bits = self.lwe.plaintext_bits();
         let centering = self.lwe.centering();

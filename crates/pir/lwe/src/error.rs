@@ -50,6 +50,10 @@ pub(crate) enum LweError {
     /// The plaintext modulus `p` must be a power of two, i.e. `p = 2^κ`:
     /// the LA-PIR correctness lemma needs `p | q`, and this workspace only
     /// ever selects `q = 2^32`.
+    ///
+    /// Constructed only by the test-only `LweParams::new`: `PlainSpace::pow2` makes a modulus
+    /// that is not a power of two unrepresentable on the production path.
+    #[cfg_attr(not(test), allow(dead_code))]
     PlaintextModulusNotPowerOfTwo {
         /// The value that was rejected.
         got: u32,
