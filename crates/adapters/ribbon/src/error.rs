@@ -1,5 +1,5 @@
 // PORTED-FROM: LanePIR crates/lanepir-ribbon/src/error.rs @ 13b6a5a4cc3f17970893baf998638be9bd0509ad (Apache-2.0)
-// Changed: the placer variants (`InvalidPolicy`, `PublicLaneOutOfRange`, `LaneLimit`) and `PlaintextBitsOutOfRange` are removed (placement lives in core and the solver takes kappa from the records' `PlainSpace`); `From<RibbonError> for Error` is added (D9); the Display text and the other variants are unchanged.
+// Changed: the placer variants (`InvalidPolicy`, `PublicLaneOutOfRange`, `LaneLimit`), `PlaintextBitsOutOfRange` and the never-constructed `Invariant` are removed (placement lives in core and the solver takes kappa from the records' `PlainSpace`); `From<RibbonError> for Error` is added (D9); `RowShapeMismatch` is added (a solution's row count, which `verify_lane` reported as a record-cell mismatch); the Display text and the other variants are unchanged.
 
 //! `RibbonError`: this crate's private-style error enum (D9). Every public entry point of the
 //! framework traits returns [`keyword_pir_core::Error`]; this type stays `Copy` so the band, lane
@@ -56,17 +56,19 @@ pub enum RibbonError {
         /// Record width actually supplied.
         got: u32,
     },
+    /// A solution's row count does not match the lane's `rho`.
+    RowShapeMismatch {
+        /// Expected row count (`rho`).
+        expected: u32,
+        /// Row count actually supplied.
+        got: u32,
+    },
     /// `verify_lane`'s independent check `M D = R` failed at a specific record and cell.
     VerifyFailed {
         /// The insertion-order position of the failing record.
         position: usize,
         /// The column (cell) index within the record that mismatched.
         cell: u32,
-    },
-    /// An internal invariant was violated: a bug in this crate, returned rather than panicking.
-    Invariant {
-        /// A short, human-readable description of what was expected.
-        what: &'static str,
     },
 }
 
@@ -98,11 +100,14 @@ impl fmt::Display for RibbonError {
                 f,
                 "record shape mismatch: expected {expected} cells, got {got}"
             ),
+            Self::RowShapeMismatch { expected, got } => write!(
+                f,
+                "solution row count mismatch: expected {expected} rows, got {got}"
+            ),
             Self::VerifyFailed { position, cell } => write!(
                 f,
                 "verification failed at record {position}, cell {cell}: M*D != R"
             ),
-            Self::Invariant { what } => write!(f, "internal invariant violated: {what}"),
         }
     }
 }
@@ -123,7 +128,11 @@ impl From<RibbonError> for Error {
                 expected: u64::from(expected),
                 got: u64::from(got),
             },
-            RibbonError::Invariant { what } => Error::Invariant { what },
+            RibbonError::RowShapeMismatch { expected, got } => Error::ShapeMismatch {
+                what: "solution rows",
+                expected: u64::from(expected),
+                got: u64::from(got),
+            },
             RibbonError::DependentBands { .. } | RibbonError::VerifyFailed { .. } => {
                 Error::plugin("ribbon", e)
             }
@@ -155,12 +164,13 @@ mod tests {
                 expected: 235,
                 got: 200,
             },
+            RibbonError::RowShapeMismatch {
+                expected: 128,
+                got: 100,
+            },
             RibbonError::VerifyFailed {
                 position: 3,
                 cell: 7,
-            },
-            RibbonError::Invariant {
-                what: "pivot count exceeded row count",
             },
         ]
     }
@@ -198,8 +208,8 @@ mod tests {
                 ErrorKind::InvalidParams,
                 ErrorKind::Plugin,
                 ErrorKind::ShapeMismatch,
+                ErrorKind::ShapeMismatch,
                 ErrorKind::Plugin,
-                ErrorKind::Invariant,
             ]
         );
     }
