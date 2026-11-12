@@ -98,6 +98,14 @@ branches on acceptance, so it is **not** constant time (a constant-time sampler 
 the RNG stream and every pinned answer). The reference profile is not otherwise hardened
 against co-located cache or branch observers.
 
+## Concurrent serving
+
+Outside the timed contract, one `LweDb` can serve many threads: `answer` takes `&self` and the
+server state by reference and writes nothing shared, `LwePir`, `LweDb` and `LwePublic` are `Sync`, and
+each thread gets the answers a serial run gives (`threads_answering_one_server_state_get_the_serial_answers`).
+The timed paths stay single-threaded; `KernelProfile::Fast` only fans one answer out over row blocks.
+A client (`LweClient`, `query`, `recover`) is per-user mutable state and is not shared.
+
 ## Features
 
 `fast-kernel` enables `KernelProfile::Fast`: threaded row blocks over the same kernel,

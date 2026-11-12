@@ -999,6 +999,60 @@ fn frodo_default_stores_centered_cells_and_round_trips() {
     }
 }
 
+/// F-QUAL-E19: concurrent serving outside the timed contract. `answer(&self, ..)` reads the server
+/// state and writes nothing shared, and `LwePir` and `LweDb` are `Sync`, so any number of threads may
+/// answer against one `LweDb`; each thread gets the answers the serial run gave (the timed runs
+/// stay single-threaded). Checked for the reference kernel and, with the feature, the fast one.
+#[test]
+fn threads_answering_one_server_state_get_the_serial_answers() {
+    fn assert_sync<T: Sync>() {}
+    assert_sync::<LwePir<Frodo>>();
+    assert_sync::<LwePir<Simple>>();
+    assert_sync::<crate::LweDb>();
+    assert_sync::<LwePublic>();
+
+    fn check<S: LweScheme>(pir: LwePir<S>) {
+        let db = cells(8, 60, 4, 21);
+        let mut s = pir.setup(db, &mut ctx(41), &mut rng(41)).unwrap();
+        let queries: Vec<_> = (0..24u64)
+            .map(|i| {
+                pir.query(&s.public, &mut s.client, i, &mut rng(i as u8))
+                    .unwrap()
+                    .0
+            })
+            .collect();
+        let serial: Vec<_> = queries
+            .iter()
+            .map(|q| pir.answer(&s.public, &s.server, q).unwrap())
+            .collect();
+        std::thread::scope(|scope| {
+            let workers: Vec<_> = (0..8usize)
+                .map(|t| {
+                    let (pir, pp, server, queries) = (&pir, &s.public, &s.server, &queries);
+                    scope.spawn(move || {
+                        // Each worker walks the queries from its own offset.
+                        (0..queries.len())
+                            .map(|k| {
+                                let i = (k + 3 * t) % queries.len();
+                                (i, pir.answer(pp, server, &queries[i]).unwrap())
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            for w in workers {
+                for (i, ans) in w.join().unwrap() {
+                    assert_eq!(ans, serial[i], "{} query {i}", S::NAME);
+                }
+            }
+        });
+    }
+    check(FrodoPir::tiny());
+    check(SimplePir::tiny());
+    #[cfg(feature = "fast-kernel")]
+    check(FrodoPir::tiny().with_kernel(KernelProfile::Fast).unwrap());
+}
+
 /// SHA-256 (hex) of a byte string.
 fn sha256_hex(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
