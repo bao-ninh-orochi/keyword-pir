@@ -74,8 +74,8 @@ fn dispatch_or_err<V: KeywordVisitor>(r: &ResolvedRecipe, v: V) -> Result<V::Out
     }
 }
 
-fn pin_label(existing: bool, r: &ResolvedRecipe) -> &'static str {
-    match (existing, r.is_paper_scale()) {
+fn pin_label(existing: bool, in_recipe: bool) -> &'static str {
+    match (existing, in_recipe) {
         (true, _) => "ok",
         (false, true) => "unpinned",
         (false, false) => "written",
@@ -186,7 +186,8 @@ pub fn answer_with(
     let results = common.results();
     let store = PinStore::new(&catalog, &results);
     let existing = store.lookup(&variant, &r)?;
-    if r.is_paper_scale() && existing.is_none() && !common.allow_unpinned {
+    let in_recipe = PinStore::in_recipe(&variant, &r);
+    if in_recipe && existing.is_none() && !common.allow_unpinned {
         return Err(BenchError::Unpinned {
             variant: variant.id.to_string(),
         });
@@ -201,6 +202,7 @@ pub fn answer_with(
         overrides,
         selfcheck,
         pins: existing.clone(),
+        pins_in_recipe: in_recipe,
         max_mem_gb: max_mem(common)?,
         setup_threads: setup_threads(),
         require_single_thread,
@@ -209,7 +211,7 @@ pub fn answer_with(
     println!("answer: {} (m = {}, table {table})", r.variant, r.store.m);
     let out = dispatch_or_err(&r, AnswerVisitor { spec })??;
     println!("answer: {}", out.summary);
-    if existing.is_none() && !r.is_paper_scale() {
+    if existing.is_none() && !in_recipe {
         store.store(&variant, &r, &out.facts)?;
     }
     let contract = out.row.get("contract") == Some("1");
@@ -221,7 +223,7 @@ pub fn answer_with(
         &results,
         &meta,
         &r,
-        pin_label(existing.is_some(), &r),
+        pin_label(existing.is_some(), in_recipe),
         &table,
         contract,
     )?;
@@ -247,7 +249,8 @@ pub fn setup(a: &SetupArgs) -> Result<(), BenchError> {
     let results = a.common.results();
     let store = PinStore::new(&catalog, &results);
     let existing = store.lookup(&variant, &r)?;
-    if r.is_paper_scale() && existing.is_none() && !a.common.allow_unpinned {
+    let in_recipe = PinStore::in_recipe(&variant, &r);
+    if in_recipe && existing.is_none() && !a.common.allow_unpinned {
         return Err(BenchError::Unpinned {
             variant: variant.id.to_string(),
         });
@@ -270,6 +273,7 @@ pub fn setup(a: &SetupArgs) -> Result<(), BenchError> {
         trials: a.trials,
         overrides,
         pins: existing.clone(),
+        pins_in_recipe: in_recipe,
         max_mem_gb: max_mem(&a.common)?,
         selfcheck,
     };
@@ -278,7 +282,7 @@ pub fn setup(a: &SetupArgs) -> Result<(), BenchError> {
         r.variant, r.store.m, a.trials
     );
     let (rows, facts) = dispatch_or_err(&r, SetupVisitor { spec })??;
-    if existing.is_none() && !r.is_paper_scale() {
+    if existing.is_none() && !in_recipe {
         store.store(&variant, &r, &facts)?;
     }
     let mut sink = PlainSink::open(&results, Kind::Bench(Bench::Setup))?;
@@ -331,7 +335,7 @@ pub fn setup(a: &SetupArgs) -> Result<(), BenchError> {
         &results,
         &meta,
         &r,
-        pin_label(existing.is_some(), &r),
+        pin_label(existing.is_some(), in_recipe),
         &table,
         contract,
     )
@@ -420,7 +424,7 @@ pub fn pins(common: &Common, select: &Select, mode: PinMode) -> Result<PinsRepor
         let probe = dispatch_or_err(&r, ProbeVisitor)??;
         let facts = PinFacts::from_probe(&probe);
         let status = store.apply(&v, &r, &facts, mode)?;
-        let place = if r.is_paper_scale() {
+        let place = if PinStore::in_recipe(&v, &r) {
             "recipe"
         } else {
             "dev cache"

@@ -49,7 +49,8 @@ fn answer_writes_one_well_formed_row_the_pin_cache_and_the_sidecar() {
     assert_eq!(col(&h, r, "contract"), "0");
     assert_eq!(
         col(&h, r, "non_contract"),
-        "samples;warmup-secs;measurement-secs"
+        "samples;warmup-secs;measurement-secs;dev",
+        "a dev-scale recipe is never a contract row (F-BENA-10)"
     );
     assert_eq!(col(&h, r, "pool"), "64");
     assert_eq!(col(&h, r, "selfcheck_present"), "16");
@@ -91,6 +92,97 @@ fn answer_writes_one_well_formed_row_the_pin_cache_and_the_sidecar() {
             .unwrap()
             .starts_with("sha256:")
     );
+}
+
+/// F-BENA-02: a seeded run neither fails on nor poisons the pins of the default seed, in either order.
+#[test]
+fn a_seed_override_has_its_own_pins_and_never_poisons_the_default_ones() {
+    let dir = tempfile::tempdir().unwrap();
+    let seeded = |dir: &std::path::Path| {
+        run::answer_with(
+            &common(dir, 1_500),
+            "dev-s",
+            tiny_knobs(),
+            Some(7),
+            (16, 16),
+            vec!["seed"],
+            false,
+            false,
+        )
+    };
+    seeded(dir.path()).unwrap();
+    // Before the fix the default-seed run failed with PinDrift (expansion 1.012 against 1.008).
+    answer_tiny(dir.path(), "dev-s", 1_500).unwrap();
+    seeded(dir.path()).unwrap();
+    answer_tiny(dir.path(), "dev-s", 1_500).unwrap();
+    let cache = std::fs::read_to_string(dir.path().join("pins.dev.toml")).unwrap();
+    let entries = cache
+        .lines()
+        .filter(|l| l.starts_with("[\"dev-s@32#"))
+        .count();
+    assert_eq!(entries, 2, "one entry per seed:\n{cache}");
+    assert!(cache.contains("#seed=u64:7"), "{cache}");
+    let (h, rows) = read_csv(&dir.path().join("answer.csv"));
+    assert_eq!(rows.len(), 4);
+    assert!(
+        col(&h, &rows[0], "non_contract")
+            .split(';')
+            .any(|x| x == "seed")
+    );
+    assert_eq!(col(&h, &rows[0], "seed"), "u64:7");
+    assert!(!col(&h, &rows[1], "non_contract").contains("seed"));
+    assert_eq!(col(&h, &rows[3], "basis"), "pinned");
+}
+
+/// The archived paper run (`results/aws-20261011`) must stay classified as it is: every row is a contract row of
+/// the recipe as written, so a run with the same flags has no `dev`, `fast`, `seed` or `unpinned` reason.
+#[test]
+fn the_archived_paper_rows_are_still_classified_as_contract_rows() {
+    use keyword_pir_bench::catalog::{Catalog, Scale};
+    use keyword_pir_bench::instance::{ScaleFacts, run_reasons};
+    use keyword_pir_bench::pins::PinStore;
+    let root =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../results/aws-20261011");
+    let files = [
+        "kwpir-a/aws-answer/answer.csv",
+        "kwpir-a/aws-setup-256/setup.csv",
+        "kwpir-b/aws-setup-1024/setup.csv",
+    ];
+    let catalog = Catalog::load(None).unwrap();
+    let mut seen = 0;
+    for f in files {
+        let (h, rows) = read_csv(&root.join(f));
+        for r in &rows {
+            let v = catalog.find(col(&h, r, "variant")).unwrap();
+            let resolved = Scale::default().apply(&v.resolved).unwrap();
+            let facts = ScaleFacts {
+                dev: false,
+                pins_in_recipe: PinStore::in_recipe(&v, &resolved),
+                pinned: true,
+            };
+            assert!(facts.pins_in_recipe, "{f}: {}", v.id);
+            assert!(
+                run_reasons(&[], false, &facts, &resolved).is_empty(),
+                "{f}: {}",
+                v.id
+            );
+            assert_eq!(
+                (
+                    col(&h, r, "dev"),
+                    col(&h, r, "contract"),
+                    col(&h, r, "non_contract")
+                ),
+                ("0", "1", ""),
+                "{f}: {}",
+                v.id
+            );
+            assert_eq!(col(&h, r, "m"), resolved.store.m.to_string());
+            assert_eq!(col(&h, r, "seed"), resolved.seed_source);
+            assert_eq!(col(&h, r, "profile"), resolved.profile.as_str());
+            seen += 1;
+        }
+    }
+    assert_eq!(seen, 26 + 39 + 39);
 }
 
 #[test]
