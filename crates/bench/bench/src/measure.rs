@@ -110,6 +110,40 @@ pub struct ContractKnobs {
     pub measurement_secs: f64,
 }
 
+/// Criterion asserts `sample_size >= 10`.
+pub const MIN_SAMPLE_SIZE: usize = 10;
+/// The longest warm-up or measurement time accepted, in seconds (a sanity cap; the contract is 3 s and 5 s).
+pub const MAX_KNOB_SECS: f64 = 3600.0;
+
+impl ContractKnobs {
+    /// Check what Criterion would otherwise assert on (`sample_size >= 10`, a positive warm-up and measurement
+    /// time) or `Duration::from_secs_f64` would panic on (a negative or NaN number of seconds), plus a cap on
+    /// the times, so a bad flag is an error before any setup instead of a panic after it (F-BENA-05).
+    ///
+    /// # Errors
+    /// [`BenchError::InvalidArgs`] naming the flag.
+    pub fn validate(&self) -> Result<(), BenchError> {
+        let bad = |what: String| Err(BenchError::InvalidArgs { what });
+        if self.sample_size < MIN_SAMPLE_SIZE {
+            return bad(format!(
+                "--samples must be at least {MIN_SAMPLE_SIZE} (Criterion's minimum), got {}",
+                self.sample_size
+            ));
+        }
+        for (flag, x) in [
+            ("--warmup-secs", self.warmup_secs),
+            ("--measurement-secs", self.measurement_secs),
+        ] {
+            if !(x.is_finite() && x > 0.0 && x <= MAX_KNOB_SECS) {
+                return bad(format!(
+                    "{flag} must be a finite number of seconds in (0, {MAX_KNOB_SECS}], got {x}"
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Default for ContractKnobs {
     fn default() -> Self {
         Self {
@@ -275,7 +309,8 @@ pub fn reduce_contract_samples(
 ///
 /// # Errors
 ///
-/// Propagates [`reduce_contract_samples`]'s errors; in practice unreachable
+/// [`BenchError::InvalidArgs`] for knobs Criterion would panic on ([`ContractKnobs::validate`]); propagates
+/// [`reduce_contract_samples`]'s errors, which are in practice unreachable
 /// given a genuine `Criterion` run, since Criterion always drives at least
 /// `knobs.sample_size` measurement calls through `body`.
 ///
@@ -297,6 +332,7 @@ pub fn criterion_contract<F>(
 where
     F: FnMut(),
 {
+    knobs.validate()?;
     let samples: Arc<Mutex<Vec<f64>>> = Arc::new(Mutex::new(Vec::new()));
     {
         let mut c = Criterion::default()
@@ -689,6 +725,88 @@ mod tests {
         assert!((WARN_MEAN_GAP - 0.02).abs() < f64::EPSILON);
         assert_eq!(MAX_POOL, 64);
         assert_eq!(MIN_SAMPLE_NS, 10_000);
+    }
+
+    #[test]
+    fn knobs_criterion_would_panic_on_are_typed_errors() {
+        let ok = ContractKnobs::default();
+        assert!(ok.validate().is_ok());
+        let tiny = ContractKnobs {
+            sample_size: 10,
+            warmup_secs: 0.02,
+            measurement_secs: 0.05,
+            ..ok
+        };
+        assert!(tiny.validate().is_ok());
+        let cases = [
+            (
+                "--samples",
+                ContractKnobs {
+                    sample_size: 5,
+                    ..ok
+                },
+            ),
+            (
+                "--samples",
+                ContractKnobs {
+                    sample_size: 0,
+                    ..ok
+                },
+            ),
+            (
+                "--warmup-secs",
+                ContractKnobs {
+                    warmup_secs: 0.0,
+                    ..ok
+                },
+            ),
+            (
+                "--warmup-secs",
+                ContractKnobs {
+                    warmup_secs: -1.0,
+                    ..ok
+                },
+            ),
+            (
+                "--warmup-secs",
+                ContractKnobs {
+                    warmup_secs: f64::NAN,
+                    ..ok
+                },
+            ),
+            (
+                "--measurement-secs",
+                ContractKnobs {
+                    measurement_secs: -1.0,
+                    ..ok
+                },
+            ),
+            (
+                "--measurement-secs",
+                ContractKnobs {
+                    measurement_secs: f64::INFINITY,
+                    ..ok
+                },
+            ),
+            (
+                "--measurement-secs",
+                ContractKnobs {
+                    measurement_secs: MAX_KNOB_SECS * 2.0,
+                    ..ok
+                },
+            ),
+        ];
+        for (flag, k) in cases {
+            match k.validate() {
+                Err(BenchError::InvalidArgs { what }) => assert!(what.contains(flag), "{what}"),
+                other => panic!("{k:?}: {other:?}"),
+            }
+            // the measurement itself refuses too, before Criterion's asserts or `from_secs_f64` can panic
+            assert!(matches!(
+                criterion_contract("bad", &k, &[], || {}),
+                Err(BenchError::InvalidArgs { .. })
+            ));
+        }
     }
 
     #[test]

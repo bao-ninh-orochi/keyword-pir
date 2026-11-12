@@ -12,7 +12,7 @@ use keyword_pir_zoo::{KeywordVisitor, dispatch};
 use crate::appb;
 use crate::catalog::{Catalog, Variant, table_tag};
 use crate::cli::{AnswerArgs, Common, ParityArgs, Select, SetupArgs, parse_seeds};
-use crate::csv::{Kind, PaperSink, PlainSink, RowBuilder};
+use crate::csv::{self, Kind, PaperSink, PlainSink, RowBuilder};
 use crate::env::RunMeta;
 use crate::error::BenchError;
 use crate::expand;
@@ -170,6 +170,8 @@ pub fn answer_with(
     dry_run: bool,
     require_single_thread: bool,
 ) -> Result<(), BenchError> {
+    // Everything a row or a knob can be refused for is checked before the first allocation of the run.
+    knobs.validate()?;
     let catalog = catalog_of(common)?;
     let variant = catalog.find(recipe)?;
     let scale = common.scale();
@@ -194,6 +196,8 @@ pub fn answer_with(
     }
     let meta = RunMeta::from_env();
     let table = table_tag(&meta.table, &r, scaled);
+    csv::check_meta(&meta, &table)?;
+    csv::preflight(&results, Kind::Bench(Bench::Answer))?;
     let spec = AnswerSpec {
         meta: meta.clone(),
         table: table.clone(),
@@ -211,13 +215,14 @@ pub fn answer_with(
     println!("answer: {} (m = {}, table {table})", r.variant, r.store.m);
     let out = dispatch_or_err(&r, AnswerVisitor { spec })??;
     println!("answer: {}", out.summary);
-    if existing.is_none() && !in_recipe {
-        store.store(&variant, &r, &out.facts)?;
-    }
     let contract = out.row.get("contract") == Some("1");
     match &out.measured {
         Some(m) if m.contract => PaperSink::open(&results)?.append(&out.row, m)?,
         _ => PlainSink::open(&results, Kind::Bench(Bench::Answer))?.append(&out.row)?,
+    }
+    // After the append: a row that is refused leaves no pin behind.
+    if existing.is_none() && !in_recipe {
+        store.store(&variant, &r, &out.facts)?;
     }
     sidecar::record(
         &results,
@@ -241,6 +246,11 @@ pub fn answer_with(
 /// Any [`BenchError`].
 pub fn setup(a: &SetupArgs) -> Result<(), BenchError> {
     guard::refuse_debug_build(a.common.allow_debug)?;
+    if a.trials == 0 {
+        return Err(BenchError::InvalidArgs {
+            what: "--trials must be at least 1".into(),
+        });
+    }
     let catalog = catalog_of(&a.common)?;
     let variant = catalog.find(&a.recipe)?;
     let scale = a.common.scale();
@@ -266,6 +276,8 @@ pub fn setup(a: &SetupArgs) -> Result<(), BenchError> {
     }
     let meta = RunMeta::from_env();
     let table = table_tag(&meta.table, &r, scaled);
+    csv::check_meta(&meta, &table)?;
+    csv::preflight(&results, Kind::Bench(Bench::Setup))?;
     let spec = SetupSpec {
         meta: meta.clone(),
         table: table.clone(),
@@ -537,6 +549,8 @@ pub fn expand_cmd(
         list.len(),
         run.jobs
     );
+    csv::check_meta(&meta, &table)?;
+    csv::preflight(&common.results(), Kind::Bench(Bench::Expansion))?;
     let outcomes = expand::run(&list, &run.study, run.jobs)?;
     let rows: Vec<RowBuilder> = outcomes
         .iter()
@@ -650,6 +664,8 @@ pub fn appb_cmd(
     let canonical =
         recipe_arity == Some(arity) && same_set(&lanes, &ap.lanes) && same_set(&seeds, &ap.seeds);
     let table = study_table(common.dev, m, recipe.store.m, canonical);
+    csv::check_meta(&meta, table)?;
+    csv::preflight(&common.results(), Kind::Appb)?;
     let rows = appb::run(m, arity, &lanes, &seeds, &meta, &recipe, table)?;
     let mut sink = PlainSink::open(&common.results(), Kind::Appb)?;
     for r in &rows {
@@ -669,14 +685,15 @@ pub fn appb_cmd(
 /// Any [`BenchError`]; [`BenchError::InvalidArgs`] for a recipe that is not a linear construction.
 pub fn kernel_parity(a: &ParityArgs) -> Result<(), BenchError> {
     guard::refuse_debug_build(a.common.allow_debug)?;
-    let catalog = catalog_of(&a.common)?;
-    let variant = catalog.find(&a.recipe)?;
-    let r = a.common.scale().apply(&variant.resolved)?;
     let knobs = ContractKnobs {
         sample_size: a.knobs.samples,
         warmup_secs: a.knobs.warmup_secs,
         measurement_secs: a.knobs.measurement_secs,
     };
+    knobs.validate()?;
+    let catalog = catalog_of(&a.common)?;
+    let variant = catalog.find(&a.recipe)?;
+    let r = a.common.scale().apply(&variant.resolved)?;
     let max_mem_gb = max_mem(&a.common)?;
     let out = dispatch_or_err(
         &r,

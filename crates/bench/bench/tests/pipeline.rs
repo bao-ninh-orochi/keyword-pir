@@ -185,6 +185,121 @@ fn the_archived_paper_rows_are_still_classified_as_contract_rows() {
     assert_eq!(seen, 26 + 39 + 39);
 }
 
+/// F-BENA-05: a knob Criterion would panic on is a typed error before any setup; nothing is written.
+#[test]
+fn bad_criterion_knobs_are_refused_before_any_setup() {
+    let dir = tempfile::tempdir().unwrap();
+    for (flag, knobs) in [
+        (
+            "--samples",
+            ContractKnobs {
+                sample_size: 5,
+                ..tiny_knobs()
+            },
+        ),
+        (
+            "--warmup-secs",
+            ContractKnobs {
+                warmup_secs: 0.0,
+                ..tiny_knobs()
+            },
+        ),
+        (
+            "--measurement-secs",
+            ContractKnobs {
+                measurement_secs: -1.0,
+                ..tiny_knobs()
+            },
+        ),
+        (
+            "--warmup-secs",
+            ContractKnobs {
+                warmup_secs: f64::NAN,
+                ..tiny_knobs()
+            },
+        ),
+    ] {
+        let err = run::answer_with(
+            &common(dir.path(), 1_500),
+            "dev-s",
+            knobs,
+            None,
+            (16, 16),
+            Vec::new(),
+            false,
+            false,
+        )
+        .unwrap_err();
+        assert!(
+            matches!(&err, BenchError::InvalidArgs { what } if what.contains(flag)),
+            "{err}"
+        );
+    }
+    assert_eq!(
+        std::fs::read_dir(dir.path()).unwrap().count(),
+        0,
+        "nothing was set up or written"
+    );
+}
+
+/// F-BENA-09: a header of another schema, and a provenance value the CSV cannot hold, fail before the setup and
+/// write no pin.
+#[test]
+fn a_run_whose_row_would_be_refused_fails_before_it_measures() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("answer.csv"), "old,header\n1,2\n").unwrap();
+    let err = answer_tiny(dir.path(), "dev-s", 1_500).unwrap_err();
+    assert!(matches!(err, BenchError::CsvHeaderMismatch { .. }), "{err}");
+    assert!(
+        !dir.path().join("pins.dev.toml").exists(),
+        "no pin before a failed append"
+    );
+    assert!(!dir.path().join("run.json").exists());
+
+    let bin = |args: &[&str], env: &[(&str, &str)]| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_keyword-pir-bench"))
+            .args(args)
+            .envs(env.iter().copied())
+            .output()
+            .unwrap()
+    };
+    let d = dir.path().join("setup");
+    let base = [
+        "setup",
+        "--recipe",
+        "dev-s",
+        "--dev",
+        "--m",
+        "1200",
+        "--allow-debug",
+        "--results-dir",
+        d.to_str().unwrap(),
+    ];
+    let o = bin(&base, &[("KWPIR_RUSTFLAGS", "-Ctarget-feature=+avx2,+fma")]);
+    assert_eq!(o.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&o.stderr);
+    assert!(stderr.contains("KWPIR_RUSTFLAGS"), "{stderr}");
+    assert!(
+        !d.exists(),
+        "nothing was created: the run failed before it set up"
+    );
+    // --trials 0 is a usage error.
+    let mut zero = base.to_vec();
+    zero.extend(["--trials", "0"]);
+    assert_eq!(bin(&zero, &[]).status.code(), Some(2));
+    assert_eq!(
+        run::setup(&SetupArgs {
+            common: common(&d, 1_200),
+            recipe: "dev-s".into(),
+            trials: 0,
+            selfcheck: "last".into(),
+        })
+        .unwrap_err()
+        .exit_code(),
+        1
+    );
+}
+
 #[test]
 fn sigma_hom_records_the_aggregation_alone() {
     let dir = tempfile::tempdir().unwrap();
