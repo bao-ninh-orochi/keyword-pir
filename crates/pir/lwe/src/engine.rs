@@ -661,12 +661,11 @@ pub fn recover<S: LweScheme>(
             got: st.neg_secret.len(),
         });
     }
-    let mut y = ans.as_slice().to_vec();
+    // `y = ans − sᵀH` (before rounding) with the public answer reveals `sᵀH`: wipe it on drop.
+    let mut y = Zeroizing::new(ans.as_slice().to_vec());
     matvec::matvec_accumulate(&mut y, hint.as_slice(), &st.neg_secret);
     let kappa = params.lwe().plaintext_bits();
-    Ok(y.into_iter()
-        .map(|v| arith::round_q_to_p(v, kappa))
-        .collect())
+    Ok(y.iter().map(|&v| arith::round_q_to_p(v, kappa)).collect())
 }
 
 /// Recover of the SUM of `d` answers: `y = ans`, then one
@@ -703,7 +702,7 @@ pub fn recover_sum<S: LweScheme>(
             got: ans.as_slice().len(),
         });
     }
-    let mut y = ans.as_slice().to_vec();
+    let mut y = Zeroizing::new(ans.as_slice().to_vec());
     for ((p, h), st) in params.iter().zip(hints).zip(states) {
         check_hint_matches(p, h)?;
         if p.shape().cols() as usize != cols {
@@ -722,9 +721,7 @@ pub fn recover_sum<S: LweScheme>(
         matvec::matvec_accumulate(&mut y, h.as_slice(), &st.neg_secret);
     }
     let kappa = params[0].lwe().plaintext_bits();
-    Ok(y.into_iter()
-        .map(|v| arith::round_q_to_p(v, kappa))
-        .collect())
+    Ok(y.iter().map(|&v| arith::round_q_to_p(v, kappa)).collect())
 }
 
 /// Warm recover of all `ω` columns: `round(ans − c)`.

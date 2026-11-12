@@ -441,6 +441,67 @@ fn misaligned_states_and_single_partial_identity() {
     );
 }
 
+/// F-LWEB-10 / F-LWEA-10: a state of another instance, or `recover_sum` states out of order, is a typed
+/// `Mismatch`, never a wrong value; a state's `Debug` does not print the queried lane (F-SEC-07).
+#[test]
+fn states_are_bound_to_their_instance() {
+    let pir = FrodoPir::tiny().with_shape(ShapePolicy::Lanes(3));
+    let mut a = pir
+        .setup(cells(8, 12, 4, 1), &mut ctx(70), &mut rng(0))
+        .unwrap();
+    let mut b = pir
+        .setup(cells(8, 12, 4, 2), &mut ctx(71), &mut rng(0))
+        .unwrap();
+    // Same slot (lane 1) in both instances, so only the instance binding can tell the states apart.
+    let (qa, sta) = pir.query(&a.public, &mut a.client, 1, &mut rng(1)).unwrap();
+    let (qb, stb) = pir.query(&b.public, &mut b.client, 4, &mut rng(2)).unwrap();
+    let ans_a = pir.answer(&a.public, &a.server, &qa).unwrap();
+    let ans_b = pir.answer_partial(&b.public, &b.server, &qb).unwrap();
+
+    // The lane is not printed.
+    assert!(!format!("{sta:?}").contains("lane"), "{sta:?}");
+
+    // `recover` with the state of the other instance.
+    let (_, foreign) = pir.query(&b.public, &mut b.client, 4, &mut rng(3)).unwrap();
+    let e = err_of(pir.recover(&a.public, &mut a.client, foreign, &ans_a));
+    assert_eq!(e.kind(), ErrorKind::Mismatch);
+    // The right state still decodes.
+    let got = pir.recover(&a.public, &mut a.client, sta, &ans_a).unwrap();
+    assert_eq!(got, cells(8, 12, 4, 1).cell(1).unwrap());
+
+    // `recover_sum` with the states swapped.
+    let (qa, sta) = pir.query(&a.public, &mut a.client, 1, &mut rng(4)).unwrap();
+    let ans_a = pir.answer_partial(&a.public, &a.server, &qa).unwrap();
+    let sum = pir
+        .aggregate(&[&a.public, &b.public], vec![ans_a, ans_b])
+        .unwrap();
+    let pps = [&a.public, &b.public];
+    let mut cps = [&mut a.client, &mut b.client];
+    let e = err_of(pir.recover_sum(&pps, &mut cps, vec![stb, sta], &sum, 1));
+    assert_eq!(e.kind(), ErrorKind::Mismatch);
+}
+
+/// The warm path is bound too: a `LwePrepared` made for one instance is refused by another.
+#[test]
+fn prepared_queries_are_bound_to_their_instance() {
+    let pir = FrodoPir::tiny();
+    let mut a = pir
+        .setup(cells(8, 8, 2, 1), &mut ctx(72), &mut rng(0))
+        .unwrap();
+    let b = pir
+        .setup(cells(8, 8, 2, 2), &mut ctx(73), &mut rng(0))
+        .unwrap();
+    let prep = pir.prepare(&a.public, &mut a.client, &mut rng(1)).unwrap();
+    let e = err_of(pir.query_prepared(&b.public, prep, 0));
+    assert_eq!(e.kind(), ErrorKind::Mismatch);
+    // A prepared state of `a` is refused by `recover_prepared` against `b`.
+    let prep = pir.prepare(&a.public, &mut a.client, &mut rng(2)).unwrap();
+    let (q, st) = pir.query_prepared(&a.public, prep, 3).unwrap();
+    let ans = pir.answer(&a.public, &a.server, &q).unwrap();
+    let e = err_of(pir.recover_prepared(&b.public, st, &ans));
+    assert_eq!(e.kind(), ErrorKind::Mismatch);
+}
+
 #[test]
 fn aggregate_rejects_disagreeing_or_malformed_input() {
     let pir = FrodoPir::tiny().with_shape(ShapePolicy::Lanes(3));

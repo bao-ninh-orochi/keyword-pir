@@ -6,6 +6,13 @@
 //! and shape are orthogonal: LanePIR-F is Frodo noise on four lanes, LanePIR-S is Simple noise on
 //! the square shape, ChalametPIR is Frodo on one tall column.
 //!
+//! Secret lifecycle (one policy for every path). Wiped on drop: the negated secret of a query state,
+//! the `c = sᵀH` of a warm query, the pre-rounding vector `ans − sᵀH` inside `recover*`, and the
+//! decoded `ω`-vector (the queried cell and its lane neighbours) that `recover`, `recover_vector`,
+//! `recover_prepared` and `recover_sum` slice the returned cells from. Not wiped: the cells handed
+//! back to the caller (the caller asked for them) and everything public (the matrix seed a state
+//! carries to bind it to its instance). No `Debug` prints a secret or the queried lane.
+//!
 //! Setup follows design 04 section 10.4 (limits first, then `lift`, `expand`, `hint`); the
 //! reference path is single-threaded and the parallel twins (used when `BuildCtx::threads() > 1`)
 //! are bit-identical.
@@ -490,9 +497,10 @@ impl<S: LweScheme> LwePir<S> {
     ) -> Result<LwePrepared> {
         let params = self.engine_params(pp)?;
         let a = self.ensure_a(pp, cpriv)?;
-        Ok(LwePrepared(engine::prepare::<S, R>(
-            &params, a, &pp.hint, rng,
-        )?))
+        Ok(LwePrepared(
+            engine::prepare::<S, R>(&params, a, &pp.hint, rng)?,
+            *pp.matrix_seed.as_bytes(),
+        ))
     }
 
     /// Warm path (bench only): the online half, `qu = b0 + Δ·u_row`.
@@ -507,10 +515,12 @@ impl<S: LweScheme> LwePir<S> {
         index: u64,
     ) -> Result<(LweQuery, LwePreparedState)> {
         let params = self.engine_params(pp)?;
+        check_instance(pp, &prepared.1)?;
         let (row, lane) = self.shape_of(pp).locate(index)?;
         let (q, st) =
             engine::query_prepared::<S>(&params, prepared.0, engine::QueryVector::Unit(row))?;
-        Ok((LweQuery(q), LwePreparedState { st, lane }))
+        let seed = *pp.matrix_seed.as_bytes();
+        Ok((LweQuery(q), LwePreparedState { st, lane, seed }))
     }
 
     /// Warm path (bench only): decode the cell of a prepared query.
@@ -525,7 +535,10 @@ impl<S: LweScheme> LwePir<S> {
         answer: &LweAnswer,
     ) -> Result<Vec<u16>> {
         let params = self.engine_params(pp)?;
-        let y = engine::recover_prepared::<S>(&params, &state.st, &answer.0)?;
+        check_instance(pp, &state.seed)?;
+        let y = Zeroizing::new(engine::recover_prepared::<S>(
+            &params, &state.st, &answer.0,
+        )?);
         Self::lane_cells(pp, state.lane, &y)
     }
 
@@ -737,21 +750,59 @@ impl LweAnswer {
 }
 
 /// `st`: the negated secret (wiped on drop, never printed) and the lane of the queried cell.
-#[derive(Debug)]
+///
+/// The state also carries the matrix seed of the instance it was made for (public, in-memory
+/// only, never on a wire): `recover*` and `recover_sum` refuse a state of another instance, or one
+/// out of order, with [`Error::Mismatch`] instead of returning noise (F-LWEB-10).
 pub struct LweState {
     st: QueryState,
     lane: u32,
+    seed: [u8; 32],
 }
 
-/// The offline half of a warm query (bench only).
-#[derive(Debug)]
-pub struct LwePrepared(PreparedQuery);
+/// The offline half of a warm query (bench only), bound to the instance it was prepared for.
+pub struct LwePrepared(PreparedQuery, [u8; 32]);
 
 /// The state of a warm query (bench only).
-#[derive(Debug)]
 pub struct LwePreparedState {
     st: PreparedState,
     lane: u32,
+    seed: [u8; 32],
+}
+
+// The queried lane is `index mod L` of the secret cell, so no `Debug` prints it (F-SEC-07).
+impl core::fmt::Debug for LweState {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("LweState")
+            .field("st", &self.st)
+            .finish_non_exhaustive()
+    }
+}
+
+impl core::fmt::Debug for LwePrepared {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_tuple("LwePrepared").field(&self.0).finish()
+    }
+}
+
+impl core::fmt::Debug for LwePreparedState {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("LwePreparedState")
+            .field("st", &self.st)
+            .finish_non_exhaustive()
+    }
+}
+
+/// `Mismatch` unless a state (or prepared query) made for the instance with matrix seed `made_for`
+/// is used with `pp`.
+fn check_instance(pp: &LwePublic, made_for: &[u8; 32]) -> Result<()> {
+    if made_for == pp.matrix_seed.as_bytes() {
+        Ok(())
+    } else {
+        Err(Error::Mismatch {
+            what: "query state belongs to another instance",
+        })
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -854,7 +905,8 @@ impl<S: LweScheme> IndexPir for LwePir<S> {
         let (row, lane) = self.shape_of(pp).locate(index)?;
         let a = self.ensure_a(pp, cpriv)?;
         let (q, st) = engine::query::<S, R>(&params, a, engine::QueryVector::Unit(row), rng)?;
-        Ok((LweQuery(q), LweState { st, lane }))
+        let seed = *pp.matrix_seed.as_bytes();
+        Ok((LweQuery(q), LweState { st, lane, seed }))
     }
 
     fn answer(&self, pp: &LwePublic, db: &LweDb, query: &LweQuery) -> Result<LweAnswer> {
@@ -879,7 +931,10 @@ impl<S: LweScheme> IndexPir for LwePir<S> {
         answer: &LweAnswer,
     ) -> Result<Vec<u16>> {
         let params = self.engine_params(pp)?;
-        let y = engine::recover::<S>(&params, &pp.hint, &state.st, &answer.0)?;
+        check_instance(pp, &state.seed)?;
+        let y = Zeroizing::new(engine::recover::<S>(
+            &params, &pp.hint, &state.st, &answer.0,
+        )?);
         Self::lane_cells(pp, state.lane, &y)
     }
 }
@@ -991,6 +1046,10 @@ impl<S: LweScheme> AdditivePir for LwePir<S> {
                 slots: states.iter().map(|s| s.lane).collect(),
             });
         }
+        // State `j` must belong to instance `j`: a permuted or foreign state would decode noise.
+        for (pp, st) in pps.iter().zip(&states) {
+            check_instance(pp, &st.seed)?;
+        }
         let params = pps
             .iter()
             .map(|pp| self.engine_params(pp))
@@ -1084,7 +1143,8 @@ impl<S: LweScheme> LinearAnswerPir for LwePir<S> {
             }
             _ => return Err(Error::unsupported("query vector form")),
         };
-        Ok((LweQuery(q), LweState { st, lane: 0 }))
+        let seed = *pp.matrix_seed.as_bytes();
+        Ok((LweQuery(q), LweState { st, lane: 0, seed }))
     }
 
     fn recover_vector(
@@ -1095,7 +1155,10 @@ impl<S: LweScheme> LinearAnswerPir for LwePir<S> {
         answer: &LweAnswer,
     ) -> Result<Vec<u16>> {
         let params = self.engine_params(pp)?;
-        let y = engine::recover::<S>(&params, &pp.hint, &state.st, &answer.0)?;
+        check_instance(pp, &state.seed)?;
+        let y = Zeroizing::new(engine::recover::<S>(
+            &params, &pp.hint, &state.st, &answer.0,
+        )?);
         to_u16(&y)
     }
 
