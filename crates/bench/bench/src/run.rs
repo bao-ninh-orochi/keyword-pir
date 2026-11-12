@@ -523,7 +523,13 @@ pub fn expand_cmd(
         jobs,
     };
     let meta = RunMeta::from_env();
-    let table = study_table(common.dev, m, recipe.store.m).to_string();
+    let recipe_beta = recipe
+        .adapter
+        .as_ref()
+        .and_then(|e| e.param("beta"))
+        .and_then(keyword_pir_recipe::Value::as_int);
+    let canonical = expand_is_canonical(&es, recipe_beta, &run);
+    let table = study_table(common.dev, m, recipe.store.m, canonical).to_string();
     let list = expand::jobs_for(&run.lanes, &run.seeds, &run.variants);
     println!(
         "expand: m = {m}, beta = {beta}, eta = {}, {} jobs on {} workers",
@@ -543,10 +549,53 @@ pub fn expand_cmd(
     Ok(rows)
 }
 
-/// The `table` tag of a sweep row (`expand`, `appb`): `dev` iff `--dev` or the key count differs from the
-/// recipe's, else `exp`. Passing `--m` equal to the recipe's `store.m` (as the paper step does) stays `exp`.
-fn study_table(dev: bool, m: u64, recipe_m: u64) -> &'static str {
-    if dev || m != recipe_m { "dev" } else { "exp" }
+/// The `table` tag of a sweep row (`expand`, `appb`): `exp` only for the sweep recipe's own study, `dev` for
+/// everything else. A study is the recipe's when `--dev` is off, the key count is the recipe's (passing `--m`
+/// equal to `store.m`, as the paper step does, stays `exp`) and every study parameter (`canonical`) is the
+/// recipe's. The report keeps only the latest `exp` run per group, so a study with another beta, eta, arity,
+/// lane grid, seed set or layout set must never carry the tag (F-BENA-03).
+fn study_table(dev: bool, m: u64, recipe_m: u64, canonical: bool) -> &'static str {
+    if dev || m != recipe_m || !canonical {
+        "dev"
+    } else {
+        "exp"
+    }
+}
+
+/// True if `a` and `b` hold the same values, whatever their order or repeats.
+fn same_set<T: Ord + Clone>(a: &[T], b: &[T]) -> bool {
+    let norm = |x: &[T]| {
+        let mut v = x.to_vec();
+        v.sort();
+        v.dedup();
+        v
+    };
+    norm(a) == norm(b)
+}
+
+/// True if `run` is the expansion recipe's own study: its band width, window, lane grid, seeds and layouts.
+/// `single` is implied at `L = 1` (D70) and is not a layout choice.
+fn expand_is_canonical(
+    es: &keyword_pir_recipe::recipe::ExpandSweep,
+    beta: Option<i64>,
+    run: &ExpandRun,
+) -> bool {
+    let layouts = |v: &[expand::Variant]| -> Vec<&'static str> {
+        v.iter()
+            .filter(|v| **v != expand::Variant::Single)
+            .map(|v| v.name())
+            .collect()
+    };
+    let recipe_layouts: Vec<expand::Variant> = es
+        .policies
+        .iter()
+        .filter_map(|p| expand::Variant::parse(p).ok())
+        .collect();
+    beta == Some(i64::from(run.study.beta))
+        && run.study.eta == es.eta
+        && same_set(&run.lanes, &es.lanes)
+        && same_set(&run.seeds, &es.seeds)
+        && same_set(&layouts(&run.variants), &layouts(&recipe_layouts))
 }
 
 /// The `appb` subcommand.
@@ -592,7 +641,15 @@ pub fn appb_cmd(
             .unwrap_or(3),
     };
     let meta = RunMeta::from_env();
-    let table = study_table(common.dev, m, recipe.store.m);
+    let recipe_arity = recipe
+        .adapter
+        .as_ref()
+        .and_then(|e| e.param("arity"))
+        .and_then(keyword_pir_recipe::Value::as_int)
+        .and_then(|a| u32::try_from(a).ok());
+    let canonical =
+        recipe_arity == Some(arity) && same_set(&lanes, &ap.lanes) && same_set(&seeds, &ap.seeds);
+    let table = study_table(common.dev, m, recipe.store.m, canonical);
     let rows = appb::run(m, arity, &lanes, &seeds, &meta, &recipe, table)?;
     let mut sink = PlainSink::open(&common.results(), Kind::Appb)?;
     for r in &rows {
@@ -645,8 +702,9 @@ mod tests {
 
     #[test]
     fn a_sweep_at_the_recipe_key_count_is_exp_even_when_m_is_passed() {
-        assert_eq!(study_table(false, 1_000_000, 1_000_000), "exp");
-        assert_eq!(study_table(false, 16_384, 1_000_000), "dev");
-        assert_eq!(study_table(true, 1_000_000, 1_000_000), "dev");
+        assert_eq!(study_table(false, 1_000_000, 1_000_000, true), "exp");
+        assert_eq!(study_table(false, 16_384, 1_000_000, true), "dev");
+        assert_eq!(study_table(true, 1_000_000, 1_000_000, true), "dev");
+        assert_eq!(study_table(false, 1_000_000, 1_000_000, false), "dev");
     }
 }
