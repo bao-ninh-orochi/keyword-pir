@@ -1,5 +1,6 @@
 // PORTED-FROM: LanePIR crates/lanepir-ribbon/src/word.rs @ 13b6a5a4cc3f17970893baf998638be9bd0509ad (Apache-2.0)
 // Changed: nothing
+// Note (header only, the body is verbatim): the body's references use LanePIR's numbering, not this paper's: "Section 6.1" and "Table `structure-full`" are LanePIR's, "Appendix B" is the Z_{2^kappa} solver (here `fig:anylane` step 3, `lem:lift`), `placement.rs` is core's `Placer` and `lanepir-hash`/`lanepir-keyword` are LanePIR crates.
 
 //! The `BandWord` trait, generic over the Ribbon band width `β`, and its
 //! instantiations for `u32`, `u64`, `u128`, and `U256` (`β ∈ {32, 64, 128,

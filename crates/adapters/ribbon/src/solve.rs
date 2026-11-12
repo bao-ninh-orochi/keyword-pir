@@ -1,7 +1,7 @@
 // PORTED-FROM: LanePIR crates/lanepir-ribbon/src/solve.rs @ 13b6a5a4cc3f17970893baf998638be9bd0509ad (Apache-2.0)
-// Changed: `LaneRecords` comes from core and supplies kappa through `space()` (so `SolveParams` is just `rho` and `PlaintextBitsOutOfRange` is gone); the free-row stream is the small `FreeRows` trait (implemented for `ChaCha20Rng`) instead of `rand::RngCore`, so the draw order stays one documented place (D60); shapes are validated with checked arithmetic and `n <= rho` before anything is allocated; `u16` bit packing uses `u16::from` instead of `as`; the algorithm, the draw order and the statistics are unchanged; tests are re-based on core's `Insertion` and the infallible `Lane::try_insert`.
+// Changed: `LaneRecords` comes from core and supplies kappa through `space()` (so `SolveParams` is just `rho` and `PlaintextBitsOutOfRange` is gone); the free-row stream is the small `FreeRows` trait (implemented for `ChaCha20Rng`) instead of `rand::RngCore`, so the draw order stays one documented place (D60); shapes are validated with checked arithmetic, and the pivot-only independence pre-check rejects more than `rho` bands before any record or `w`-wide buffer is allocated; `u16` bit packing uses `u16::from` instead of `as`; the algorithm, the draw order and the statistics are unchanged; tests are re-based on core's `Insertion` and the infallible `Lane::try_insert`.
 
-//! The per-lane `Z_{2^kappa}` solver (Lemma 3; algorithm: Appendix B): `kappa` Hensel-lifting
+//! The per-lane `Z_{2^kappa}` solver (`lem:lift`, Lemma 1; algorithm: `fig:anylane` step 3): `kappa` Hensel-lifting
 //! passes of an `F_2` solve on one echelon form, replay by re-insertion, back-substitution with
 //! uniformly random free rows, and an independent verifier.
 //!
@@ -123,7 +123,7 @@ impl LaneSolution {
     }
 }
 
-/// Running counters from one [`solve_lane`] call (Appendix B's cost terms).
+/// Running counters from one [`solve_lane`] call (the cost terms of the solve).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SolveStats {
     /// The number of keys solved, `n`.
@@ -168,7 +168,7 @@ fn validate<W: BandWord>(
     for band in bands {
         if u64::from(band.start()) + u64::from(beta) > u64::from(rho) {
             return Err(RibbonError::ShapeMismatch {
-                what: "band start + beta exceeds params.rho",
+                what: "band start + beta exceeds rho",
             });
         }
     }
@@ -205,7 +205,7 @@ fn residual_row<W: BandWord>(record: &[u16], band: &Band<W>, d: &[u16], out: &mu
 }
 
 /// Solves `M D = R` over `Z_{2^kappa}` for the lane whose accepted bands are `bands` (acceptance
-/// order) and whose records are `records` (Lemma 3; algorithm: Appendix B). `kappa` is
+/// order) and whose records are `records` (`lem:lift`, Lemma 1; algorithm: `fig:anylane` step 3). `kappa` is
 /// `records.space().kappa()`.
 ///
 /// Free rows (rows with no pivot in the replayed echelon form) are drawn from `free`, pass by
@@ -221,7 +221,7 @@ fn residual_row<W: BandWord>(record: &[u16], band: &Band<W>, d: &[u16], out: &mu
 ///   (including more than `rho` bands); the position is the first dependent band.
 ///
 /// # Complexity
-/// `kappa * (theta + O(rho beta))` operations on `w`-element rows (Appendix B).
+/// `kappa * (theta + O(rho beta))` operations on `w`-element rows.
 pub fn solve_lane<W: BandWord, R: FreeRows + ?Sized>(
     rho: u32,
     bands: &[Band<W>],
@@ -318,7 +318,7 @@ pub fn solve_lane<W: BandWord, R: FreeRows + ?Sized>(
         } else {
             debug_assert_eq!(
                 steps_this_pass, reinsert_steps_per_pass,
-                "the same echelon form must serve every pass (Lemma 3)"
+                "the same echelon form must serve every pass (`lem:lift`)"
             );
         }
 
@@ -358,7 +358,7 @@ pub fn solve_lane<W: BandWord, R: FreeRows + ?Sized>(
         }
     }
 
-    // n <= rho is guaranteed here: `validate` rejected more than rho bands.
+    // n <= rho is guaranteed here: the pivot-only independence pre-check rejected more than rho bands.
     let keys = u32::try_from(n).unwrap_or(u32::MAX);
     let stats = SolveStats {
         keys,
@@ -383,8 +383,8 @@ pub fn solve_lane<W: BandWord, R: FreeRows + ?Sized>(
 ///
 /// # Errors
 /// - The same shape errors as [`solve_lane`].
-/// - [`RibbonError::RecordShapeMismatch`] if `solution`'s shape does not match `rho` and
-///   `records.record_cells()`.
+/// - [`RibbonError::RowShapeMismatch`] if `solution`'s row count is not `rho`, and
+///   [`RibbonError::RecordShapeMismatch`] if its column count is not `records.record_cells()`.
 /// - [`RibbonError::VerifyFailed`] at the first `(key, cell)` where `record - a(k)^T D` is not
 ///   zero mod `2^kappa`.
 ///
@@ -399,7 +399,7 @@ pub fn verify_lane<W: BandWord>(
     let (w_usize, _) = validate(rho, bands, records)?;
     let w = records.record_cells();
     if solution.rows() != rho {
-        return Err(RibbonError::RecordShapeMismatch {
+        return Err(RibbonError::RowShapeMismatch {
             expected: rho,
             got: solution.rows(),
         });
@@ -527,7 +527,7 @@ mod tests {
         assert_eq!(
             err,
             RibbonError::ShapeMismatch {
-                what: "band start + beta exceeds params.rho"
+                what: "band start + beta exceeds rho"
             }
         );
     }
@@ -633,11 +633,26 @@ mod tests {
         let err = verify_lane::<u32>(rho + 1, &bands, &records, &solution);
         assert_eq!(
             err,
-            Err(RibbonError::RecordShapeMismatch {
+            Err(RibbonError::RowShapeMismatch {
                 expected: rho + 1,
                 got: rho
             })
         );
+        // The message names rows, not cells, in both the crate error and the core error (#246).
+        let msg = err.unwrap_err().to_string();
+        assert!(msg.contains("rows") && !msg.contains("cells"), "{msg}");
+        let core = keyword_pir_core::Error::from(RibbonError::RowShapeMismatch {
+            expected: rho + 1,
+            got: rho,
+        });
+        assert!(core.to_string().contains("solution rows"), "{core}");
+        // A column mismatch is still a record-cell mismatch.
+        let wide_data = random_records(bands.len(), w + 1, 9, 9);
+        let wider = recs(9, w + 1, &wide_data);
+        assert!(matches!(
+            verify_lane::<u32>(rho, &bands, &wider, &solution),
+            Err(RibbonError::RecordShapeMismatch { .. })
+        ));
     }
 
     #[test]

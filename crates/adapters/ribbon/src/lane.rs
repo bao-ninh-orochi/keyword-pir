@@ -4,7 +4,7 @@
 //! On-the-fly Gaussian elimination for one lane: `walk` and [`Lane`]. A rejected walk leaves the
 //! lane untouched.
 //!
-//! This is "the build" of Appendix B and step 1 of Construction 2: a lane keeps at most one pivot
+//! This is the placement test of `fig:anylane` (step 2b, Section `sec:placement`): a lane keeps at most one pivot
 //! per row, and offering a band runs Ribbon's on-the-fly elimination against it
 //! (Dietzfelbinger-Walzer) - no matrix is ever formed or stored. `walk` is the elimination step
 //! itself, factored out so the solver's replay by re-insertion (`solve.rs`) reuses the identical
@@ -38,7 +38,7 @@ pub(crate) enum WalkEnd {
     Dependent,
 }
 
-/// The on-the-fly elimination walk (Appendix B, "The build").
+/// The on-the-fly elimination walk (`fig:anylane`, step 2b).
 ///
 /// Starting from `band`'s `(s, c)`, repeatedly looks up `pivots[s]`: an absent pivot ends the walk
 /// at `Free(s)`; a present one is XORed into `c` (reported through `on_xor(s)`, and counted as one
@@ -81,7 +81,7 @@ pub(crate) fn walk<W: BandWord>(
 }
 
 /// One Ribbon lane: a `rho`-row pivot table over a [`BandWord`] of width `beta`, built by repeated
-/// [`Lane::try_insert`] calls (Construction 2 step 1).
+/// [`Lane::try_insert`] calls (`fig:anylane`, step 2b).
 ///
 /// A lane never removes a pivot once stored ("stored pivots never change") and is mutated only by
 /// an accepted insert, so a rejected insert leaves it bitwise equal (law T1). It keeps no key list
