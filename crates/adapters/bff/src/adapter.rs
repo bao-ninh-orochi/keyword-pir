@@ -21,7 +21,7 @@ use keyword_pir_core::{
 use crate::error::BffError;
 use crate::geometry::BffGeometry;
 use crate::peel::{check_duplicates, try_peel};
-use crate::positions::positions;
+use crate::positions::{BffPositions, positions};
 
 /// `derive` label of a build attempt: `ctx.seed().derive_indexed(ATTEMPT_LABEL, a)`.
 pub const ATTEMPT_LABEL: &str = "bff/attempt";
@@ -169,11 +169,12 @@ impl Adapter for Bff {
         let m64 = u64::try_from(m).map_err(|_| Error::invariant("m exceeds u64"))?;
         let geometry = BffGeometry::for_keys(self.arity, m64)?;
         let w = codec.width() as usize;
-        // Records plus the cell array, in u32 words, before allocating either.
-        let words = m64
-            .saturating_mul(u64::from(codec.width()))
-            .saturating_add(u64::from(geometry.array_len()) * u64::from(codec.width()))
-            / 2;
+        // Everything one attempt allocates, in u32 words, before allocating any of it.
+        let words = peak_words(
+            m64,
+            u64::from(geometry.array_len()),
+            u64::from(codec.width()),
+        );
         ctx.limits().check("bff cells", words)?;
 
         let mut keys = Vec::with_capacity(m);
@@ -326,6 +327,21 @@ impl Adapter for Bff {
     }
 }
 
+/// The estimated peak of one build attempt in `u32` words, for the `Limits` check: the `m * w`
+/// records and the `N * w` cells (`u16` each), then what `try_peel` adds: a `BffPositions` per key,
+/// the `count` and `xor_key` tables (`N` words each), the `peel_order` pairs (two words per key) and
+/// the queue (at most `N` entries).
+fn peak_words(m: u64, array_len: u64, w: u64) -> u64 {
+    let cells_u16 = m
+        .saturating_mul(w)
+        .saturating_add(array_len.saturating_mul(w));
+    let positions_words = (std::mem::size_of::<BffPositions>() / 4) as u64;
+    cells_u16
+        .div_ceil(2)
+        .saturating_add(m.saturating_mul(positions_words.saturating_add(2)))
+        .saturating_add(array_len.saturating_mul(3))
+}
+
 /// `m` as `f64` for expansion ratios; sizes far below 2^53.
 #[allow(clippy::cast_precision_loss)]
 fn m_as_f64(m: u64) -> f64 {
@@ -380,3 +396,32 @@ impl SumDecode for Bff {
 }
 
 impl Mergeable for Bff {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// #57: the estimate covers every buffer of `encode` and `try_peel` (records, cells, positions,
+    /// `count`, `xor_key`, `peel_order`, queue) at a narrow and a wide cell.
+    #[test]
+    fn peak_words_covers_every_buffer_of_an_attempt() {
+        for (arity, m, w) in [(3u32, 10_000u64, 1u64), (4, 10_000, 235), (3, 77, 1)] {
+            let n = u64::from(BffGeometry::for_keys(arity, m).unwrap().array_len());
+            let u32_words = |bytes: u64| bytes.div_ceil(4);
+            let buffers = u32_words(m * w * 2) // records
+                + u32_words(n * w * 2) // cells
+                + u32_words(m * std::mem::size_of::<BffPositions>() as u64)
+                + u32_words(n * 4) // count
+                + u32_words(n * 4) // xor_key
+                + u32_words(m * 8) // peel_order
+                + u32_words(n * 4); // queue, at most N entries
+            let got = peak_words(m, n, w);
+            assert!(
+                got >= buffers,
+                "arity {arity} m {m} w {w}: {got} < {buffers}"
+            );
+            // ... and is not a loose overestimate.
+            assert!(got <= buffers + 16, "arity {arity} m {m} w {w}: {got}");
+        }
+    }
+}
