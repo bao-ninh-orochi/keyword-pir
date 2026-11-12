@@ -174,5 +174,9 @@ pub fn why_not(ctx: &Ctx, a: &WhyNotArgs) -> CmdResult {
     } else {
         exit::OK
     };
-    Ok(Output { text: s, code })
+    Ok(Output {
+        text: s,
+        err: String::new(),
+        code,
+    })
 }

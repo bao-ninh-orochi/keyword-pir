@@ -166,7 +166,7 @@ pub struct WhyNotArgs {
 pub struct TargetArgs {
     /// A recipe variant (`lanepir-s@256`; a base id means its default variant), or a construction, a PIR and an
     /// adapter expression
-    #[arg(num_args = 1..=3, value_names = ["VARIANT | CONSTRUCTION", "PIR", "EXPR"])]
+    #[arg(required = true, num_args = 1..=3, value_names = ["VARIANT | CONSTRUCTION", "PIR", "EXPR"])]
     pub target: Vec<String>,
 }
 
@@ -201,19 +201,19 @@ pub enum EstimateFormat {
 #[derive(Args, Debug)]
 pub struct EstimateArgs {
     /// A recipe variant, or a construction, a PIR and an adapter expression
-    #[arg(num_args = 1..=3, value_names = ["VARIANT | CONSTRUCTION", "PIR", "EXPR"])]
+    #[arg(required = true, num_args = 1..=3, value_names = ["VARIANT | CONSTRUCTION", "PIR", "EXPR"])]
     pub target: Vec<String>,
     /// Override a value: `m`, `value_bytes`, `kappa`, `n` or `shape`
     #[arg(long = "set", value_name = "KEY=VALUE")]
     pub set: Vec<String>,
-    /// Sweep a value (arrives with the estimator polish of F3)
-    #[arg(long, value_name = "KEY=A,B,C")]
+    /// Sweep a value (not available in v1: refused with exit 4, so it is hidden from the help)
+    #[arg(long, value_name = "KEY=A,B,C", hide = true)]
     pub sweep: Option<String>,
-    /// Divide by the ideal baseline (arrives with F3)
-    #[arg(long)]
+    /// Divide by the ideal baseline (not available in v1; hidden)
+    #[arg(long, hide = true)]
     pub relative: bool,
-    /// Fit the exact rho by placement (arrives with F3)
-    #[arg(long)]
+    /// Fit the exact rho by placement (not available in v1; hidden)
+    #[arg(long, hide = true)]
     pub fit: bool,
     /// The output format
     #[arg(long, value_enum, default_value = "table")]
@@ -223,6 +223,13 @@ pub struct EstimateArgs {
 /// The most pairs `run` and `trace` build (`--m`): 2^27. The commands build the whole composition in memory.
 pub const MAX_RUN_M: u64 = 1 << 27;
 
+/// The most pairs `trace` builds when `--m` is not given: its output does not depend on the scale, and the
+/// build runs the full Setup.
+pub const TRACE_DEFAULT_M: u64 = 20_000;
+
+/// The largest count either number form of [`parse_count`] accepts: 10^15.
+const COUNT_MAX: u64 = 1_000_000_000_000_000;
+
 /// The most present keys (and as many absent keys) `run` checks (`--keys`): 2^20.
 pub const MAX_RUN_KEYS: u32 = 1 << 20;
 
@@ -231,16 +238,17 @@ pub const MAX_RUN_KEYS: u32 = 1 << 20;
 pub struct RunArgs {
     /// A recipe variant (`lanepir-s@256`; a base id means its default variant)
     pub variant: String,
-    /// The number of pairs (default: the recipe's own scale; at most 2^27)
+    /// The number of pairs, at most 2^27 (default: the recipe's own scale, 10^6 for a paper recipe: minutes and
+    /// gigabytes; pass a small `--m` for a quick check)
     #[arg(long, value_parser = parse_count)]
     pub m: Option<u64>,
-    /// Present keys and absent keys to check (1 to 2^20)
+    /// Present keys and absent keys to check, 1 to 2^20 (at most `--m` present keys are checked)
     #[arg(long, default_value_t = 16)]
     pub keys: u32,
     /// Run an INSECURE entry (MockPir)
     #[arg(long)]
     pub allow_insecure: bool,
-    /// Write the result document (`keyword-pir/result/v1`) to this file
+    /// Write the result document (`keyword-pir/result/v1`) to this file (an existing file is replaced)
     #[arg(long, value_name = "FILE")]
     pub out: Option<std::path::PathBuf>,
 }
@@ -259,13 +267,16 @@ pub enum TraceFormat {
 pub struct TraceArgs {
     /// A recipe variant
     pub variant: String,
-    /// The key: text, or `0x` and hex digits
+    /// The key: text, `0x` and hex digits, or an explicit `text:...` / `hex:...` (a text key that starts with
+    /// `0x` is written `text:0x...`)
     #[arg(long)]
     pub key: String,
-    /// The number of pairs (default: the recipe's own scale; at most 2^27)
+    /// The number of pairs, at most 2^27 (default: the recipe's own scale, but at most 20 000: a trace needs no
+    /// more, and a paper-scale build takes minutes)
     #[arg(long, value_parser = parse_count)]
     pub m: Option<u64>,
-    /// Also show the server's view of the database
+    /// Also add the server-side sizes: a `server_view = attached` marker on the construction and the adapter's
+    /// cell or matrix count
     #[arg(long)]
     pub server: bool,
     /// Run an INSECURE entry (MockPir)
@@ -298,10 +309,10 @@ pub struct DocsArgs {
 pub fn parse_count(s: &str) -> Result<u64, String> {
     let t: String = s.chars().filter(|c| *c != '_').collect();
     if let Ok(v) = t.parse::<u64>() {
-        return if v == 0 {
-            Err("must be positive".into())
-        } else {
+        return if (1..=COUNT_MAX).contains(&v) {
             Ok(v)
+        } else {
+            Err(format!("`{s}` is not between 1 and 10^15"))
         };
     }
     let x: f64 = t.parse().map_err(|_| format!("`{s}` is not a number"))?;

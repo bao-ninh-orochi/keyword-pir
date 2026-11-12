@@ -38,7 +38,7 @@ Options:
 ```text
 List the catalogue (index PIRs, adapters, compilers, constructions)
 
-Usage: list [OPTIONS] [KIND]
+Usage: keyword-pir list [OPTIONS] [KIND]
 
 Arguments:
   [KIND]
@@ -74,7 +74,7 @@ Options:
 ```text
 Show one entry: parameters, capabilities, citations, notes
 
-Usage: show [OPTIONS] <ID>
+Usage: keyword-pir show [OPTIONS] <ID>
 
 Arguments:
   <ID>
@@ -93,7 +93,7 @@ Options:
 ```text
 List the named recipes of the zoo and their variants
 
-Usage: zoo [OPTIONS]
+Usage: keyword-pir zoo [OPTIONS]
 
 Options:
       --tag <TAG>
@@ -111,7 +111,7 @@ Options:
 ```text
 Print the compatibility matrix
 
-Usage: matrix [OPTIONS]
+Usage: keyword-pir matrix [OPTIONS]
 
 Options:
       --construction <CONSTRUCTION>
@@ -144,7 +144,7 @@ Options:
 ```text
 Say why a triple is refused, and what to change; exit 2 if it is
 
-Usage: why-not [OPTIONS] <CONSTRUCTION> <PIR> <EXPR>
+Usage: keyword-pir why-not [OPTIONS] <CONSTRUCTION> <PIR> <EXPR>
 
 Arguments:
   <CONSTRUCTION>
@@ -176,10 +176,10 @@ Options:
 ```text
 Explain a composition: its parts, the theorem, the matrix cell
 
-Usage: explain [VARIANT | CONSTRUCTION] [PIR] [EXPR]...
+Usage: keyword-pir explain <VARIANT | CONSTRUCTION> [PIR] [EXPR]...
 
 Arguments:
-  [VARIANT | CONSTRUCTION] [PIR] [EXPR]...
+  <VARIANT | CONSTRUCTION> [PIR] [EXPR]...
           A recipe variant (`lanepir-s@256`; a base id means its default variant), or a construction, a PIR and an adapter expression
 
 Options:
@@ -192,7 +192,7 @@ Options:
 ```text
 Parse and resolve an adapter expression
 
-Usage: explain-expr [OPTIONS] <EXPR>
+Usage: keyword-pir explain-expr [OPTIONS] <EXPR>
 
 Arguments:
   <EXPR>
@@ -221,24 +221,15 @@ Options:
 ```text
 Plan the costs and bounds of a composition from plans alone (no Setup)
 
-Usage: estimate [OPTIONS] [VARIANT | CONSTRUCTION] [PIR] [EXPR]...
+Usage: keyword-pir estimate [OPTIONS] <VARIANT | CONSTRUCTION> [PIR] [EXPR]...
 
 Arguments:
-  [VARIANT | CONSTRUCTION] [PIR] [EXPR]...
+  <VARIANT | CONSTRUCTION> [PIR] [EXPR]...
           A recipe variant, or a construction, a PIR and an adapter expression
 
 Options:
       --set <KEY=VALUE>
           Override a value: `m`, `value_bytes`, `kappa`, `n` or `shape`
-
-      --sweep <KEY=A,B,C>
-          Sweep a value (arrives with the estimator polish of F3)
-
-      --relative
-          Divide by the ideal baseline (arrives with F3)
-
-      --fit
-          Fit the exact rho by placement (arrives with F3)
 
       --format <FORMAT>
           The output format
@@ -261,7 +252,7 @@ Build a recipe on a small store and check present and absent keys
 
 The store is the bench's synthetic one (present keys are the 8-byte little-endian indices, values come from the recipe's seed). Exit 3 when a present key does not decode, an absent key does not give bottom, the pins of a paper-scale run drift, the delta target is missed, the measured query or answer bytes differ from the cost columns, or a recipe documented as refused (`expect_failure`) builds.
 
-Usage: run [OPTIONS] <VARIANT>
+Usage: keyword-pir run [OPTIONS] <VARIANT>
 
 Arguments:
   <VARIANT>
@@ -269,10 +260,10 @@ Arguments:
 
 Options:
       --m <M>
-          The number of pairs (default: the recipe's own scale; at most 2^27)
+          The number of pairs, at most 2^27 (default: the recipe's own scale, 10^6 for a paper recipe: minutes and gigabytes; pass a small `--m` for a quick check)
 
       --keys <KEYS>
-          Present keys and absent keys to check (1 to 2^20)
+          Present keys and absent keys to check, 1 to 2^20 (at most `--m` present keys are checked)
           
           [default: 16]
 
@@ -280,7 +271,7 @@ Options:
           Run an INSECURE entry (MockPir)
 
       --out <FILE>
-          Write the result document (`keyword-pir/result/v1`) to this file
+          Write the result document (`keyword-pir/result/v1`) to this file (an existing file is replaced)
 
   -h, --help
           Print help (see a summary with '-h')
@@ -291,7 +282,7 @@ Options:
 ```text
 Show how one key travels through a composition
 
-Usage: trace [OPTIONS] --key <KEY> <VARIANT>
+Usage: keyword-pir trace [OPTIONS] --key <KEY> <VARIANT>
 
 Arguments:
   <VARIANT>
@@ -299,13 +290,13 @@ Arguments:
 
 Options:
       --key <KEY>
-          The key: text, or `0x` and hex digits
+          The key: text, `0x` and hex digits, or an explicit `text:...` / `hex:...` (a text key that starts with `0x` is written `text:0x...`)
 
       --m <M>
-          The number of pairs (default: the recipe's own scale; at most 2^27)
+          The number of pairs, at most 2^27 (default: the recipe's own scale, but at most 20 000: a trace needs no more, and a paper-scale build takes minutes)
 
       --server
-          Also show the server's view of the database
+          Also add the server-side sizes: a `server_view = attached` marker on the construction and the adapter's cell or matrix count
 
       --allow-insecure
           Run an INSECURE entry (MockPir)
@@ -328,7 +319,7 @@ Options:
 ```text
 Check or regenerate the generated documents
 
-Usage: docs [OPTIONS] <--check|--write>
+Usage: keyword-pir docs [OPTIONS] <--check|--write>
 
 Options:
       --check
@@ -351,10 +342,20 @@ Options:
 ```text
 Print this message or the help of the given subcommand(s)
 
-Usage: help [COMMAND]...
+Usage: keyword-pir help [COMMAND]
 
-Arguments:
-  [COMMAND]...
-          Print help for the subcommand(s)
+Commands:
+  list          List the catalogue (index PIRs, adapters, compilers, constructions)
+  show          Show one entry: parameters, capabilities, citations, notes
+  zoo           List the named recipes of the zoo and their variants
+  matrix        Print the compatibility matrix
+  why-not       Say why a triple is refused, and what to change; exit 2 if it is
+  explain       Explain a composition: its parts, the theorem, the matrix cell
+  explain-expr  Parse and resolve an adapter expression
+  estimate      Plan the costs and bounds of a composition from plans alone (no Setup)
+  run           Build a recipe on a small store and check present and absent keys
+  trace         Show how one key travels through a composition
+  docs          Check or regenerate the generated documents
+  help          Print this message or the help of the given subcommand(s)
 ```
 

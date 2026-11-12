@@ -341,8 +341,10 @@ pub struct ZooRow {
     pub construction: String,
     /// The PIR id, or `-`.
     pub pir: String,
-    /// The default variant's adapter expression, or `sweep:<driver>`.
+    /// The default variant's adapter expression, or `-` when it has none.
     pub adapter: String,
+    /// The sweep driver (`expand`, `setup`, `appb`, `plan`), `None` for a keyword recipe.
+    pub driver: Option<&'static str>,
     /// All variant ids.
     pub variants: Vec<String>,
     /// The paper reference.
@@ -365,16 +367,19 @@ pub fn zoo_rows(ctx: &Ctx, generated: bool) -> Result<Vec<ZooRow>, Failure> {
         if insecure && (generated || !cfg!(feature = "mock")) {
             continue;
         }
-        let adapter = match (&d.adapter, &d.sweep) {
-            (Some(a), _) => a.to_string(),
-            (None, Some(s)) => format!("sweep:{}", s.driver()),
-            _ => "-".to_string(),
-        };
+        let adapter = d
+            .adapter
+            .as_ref()
+            .map_or_else(|| "-".to_string(), ToString::to_string);
         out.push(ZooRow {
             id: r.base_id().to_string(),
             construction: d.construction.map_or("-", |c| c.as_str()).to_string(),
             pir: d.pir.as_ref().map_or("-", |p| p.kind.as_str()).to_string(),
             adapter,
+            driver: d
+                .sweep
+                .as_ref()
+                .map(keyword_pir_recipe::recipe::Sweep::driver),
             variants: r.variants().iter().map(ToString::to_string).collect(),
             paper: d.paper.clone(),
             tags: d.tags.clone(),
@@ -397,7 +402,7 @@ pub fn zoo(ctx: &Ctx, a: &ZooArgs) -> CmdResult {
             .map(|r| {
                 json!({
                     "id": r.id, "construction": r.construction, "pir": r.pir, "adapter": r.adapter,
-                    "variants": r.variants, "paper": r.paper, "tags": r.tags,
+                    "driver": r.driver, "variants": r.variants, "paper": r.paper, "tags": r.tags,
                     "expect_failure": r.expect_failure,
                 })
             })
@@ -415,13 +420,22 @@ pub fn zoo(ctx: &Ctx, a: &ZooArgs) -> CmdResult {
                 r.construction.clone(),
                 r.pir.clone(),
                 r.adapter.clone(),
+                r.driver.unwrap_or("-").to_string(),
                 r.variants.len().to_string(),
                 r.paper.clone(),
             ]
         })
         .collect();
     Ok(Output::ok(table(
-        &["id", "construction", "pir", "adapter", "variants", "paper"],
+        &[
+            "id",
+            "construction",
+            "pir",
+            "adapter",
+            "driver",
+            "variants",
+            "paper",
+        ],
         &body,
     )))
 }

@@ -118,6 +118,8 @@ impl From<keyword_pir_core::Error> for Failure {
 pub struct Output {
     /// The text for stdout.
     pub text: String,
+    /// The text for stderr (a failure summary next to a report that still goes to stdout); empty for none.
+    pub err: String,
     /// The exit code.
     pub code: u8,
 }
@@ -127,6 +129,7 @@ impl Output {
     pub fn ok(text: impl Into<String>) -> Self {
         Output {
             text: text.into(),
+            err: String::new(),
             code: exit::OK,
         }
     }
@@ -169,7 +172,14 @@ pub fn execute(ctx: &Ctx, argv: &[String]) -> CmdResult {
                 | clap::error::ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand => {
                     Ok(Output::ok(e.to_string()))
                 }
-                _ => Err(Failure::usage(e.to_string().trim_end().to_string())),
+                _ => {
+                    // clap's text starts with `error: `, and `main` adds the same prefix.
+                    let text = e.to_string();
+                    let text = text.trim_end();
+                    Err(Failure::usage(
+                        text.strip_prefix("error: ").unwrap_or(text).to_string(),
+                    ))
+                }
             };
         }
     };
@@ -215,6 +225,9 @@ pub fn main(registry: Registry) -> ExitCode {
             // A closed pipe (`| head`) is not an error of ours.
             let _ = stdout.write_all(out.text.as_bytes());
             let _ = stdout.flush();
+            if !out.err.is_empty() {
+                eprint!("{}", out.err);
+            }
             ExitCode::from(out.code)
         }
         Err(f) => {

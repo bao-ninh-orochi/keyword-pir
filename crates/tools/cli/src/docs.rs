@@ -250,9 +250,20 @@ MockPir are not listed.\n"
     let _ = writeln!(s, "\n## Sweeps\n");
     let body: Vec<Vec<String>> = sweeps
         .iter()
-        .map(|r| vec![format!("`{}`", r.id), r.adapter.clone(), r.paper.clone()])
+        .map(|r| {
+            vec![
+                format!("`{}`", r.id),
+                format!("`{}`", r.driver.unwrap_or("-")),
+                if r.adapter == "-" {
+                    "-".to_string()
+                } else {
+                    format!("`{}`", r.adapter)
+                },
+                r.paper.clone(),
+            ]
+        })
         .collect();
-    s.push_str(&md_table(&["id", "driver", "paper"], &body));
+    s.push_str(&md_table(&["id", "driver", "adapter", "paper"], &body));
     Ok(s)
 }
 
@@ -261,6 +272,9 @@ pub fn cli_markdown() -> String {
     let mut s = String::new();
     let _ = writeln!(s, "# The command line\n\n{BANNER}\n");
     let mut cmd = Cli::command();
+    // Subcommands know their binary name (`keyword-pir list`) only after `build`; without it the usage lines
+    // of this reference would read `Usage: list ...`, unlike the help the binary prints.
+    cmd.build();
     let _ = writeln!(
         s,
         "## keyword-pir\n\n```text\n{}```\n",

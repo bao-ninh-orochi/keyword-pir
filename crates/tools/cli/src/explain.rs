@@ -156,7 +156,6 @@ pub fn explain_expr(ctx: &Ctx, a: &ExplainExprArgs) -> CmdResult {
             "chain": chain,
             "desc": desc_v,
             "holes": holes.iter().map(|(id, p)| json!({"id": id, "param": p})).collect::<Vec<_>>(),
-            "notes": [],
         });
         return Ok(Output::ok(format!(
             "{}\n",

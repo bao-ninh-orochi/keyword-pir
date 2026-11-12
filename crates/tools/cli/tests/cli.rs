@@ -275,6 +275,8 @@ fn bad_usage_exits_4() {
         let (code, _, err) = run(&args);
         assert_eq!(code, 4, "{args:?}: {err}");
         assert!(err.starts_with("error:"), "{args:?}: {err}");
+        // clap's own text starts with `error: `, and `main` adds one: print it once
+        assert!(!err.starts_with("error: error:"), "{args:?}: {err}");
     }
     // the misplaced parameter is answered by name
     let (_, _, err) = run(&["explain-expr", "anylane(ribbon{beta=128,eta=4})"]);
