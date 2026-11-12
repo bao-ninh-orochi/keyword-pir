@@ -136,7 +136,7 @@ fn smoke_probe_distribution() {
     for (j, (a, b)) in hist.iter().zip(&other).enumerate() {
         // Coarse bins (8 rows) keep every expected count above 5.
         let bin = |h: &[u64]| {
-            let mut c = [0u64; 256];
+            let mut c = vec![0u64; h.len().div_ceil(8)];
             for (i, &v) in h.iter().enumerate() {
                 c[i / 8] += v;
             }

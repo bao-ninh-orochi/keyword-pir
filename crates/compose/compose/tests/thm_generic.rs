@@ -223,11 +223,6 @@ fn keyword_failure_rate_respects_delta_r_plus_d_delta_pi() {
             claim_not_refuted("thm_generic_failure", fails, trials, bound).unwrap();
             // Failures of the d cells are independent, so the union bound is nearly tight: far below it
             // would mean the reduction double counts or drops a probe.
-            assert!(
-                fails as f64 / trials as f64
-                    >= 0.5 * bound.min(1.0 - (1.0 - delta_pi).powi(d as i32)) * 0.5,
-                "d={d} dpi={delta_pi}: {fails}/{trials}"
-            );
             rate_in("thm_generic_rate", fails, trials, 0.5 * bound, bound).unwrap();
             claim_not_refuted(
                 "thm_generic_absent",

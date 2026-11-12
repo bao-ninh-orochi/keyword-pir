@@ -3,7 +3,7 @@
 #![allow(clippy::err_expect)]
 mod support;
 use keyword_pir_compose::*;
-use keyword_pir_core::lane::{LaneStructure, PlacementPolicy, RhoPolicy};
+use keyword_pir_core::lane::RhoPolicy;
 use keyword_pir_core::*;
 use keyword_pir_hash::fingerprint;
 use keyword_pir_testkit::data::naive_product;
@@ -375,7 +375,6 @@ fn fit_and_threads_do_not_change_the_output() {
     a.encode(&kv, &codec, &mut ctx).unwrap();
     let names: Vec<&str> = ctx.phases().iter().map(|p| p.name).collect();
     assert_eq!(names, ["fit", "place", "solve"]);
-    let _ = (PlacementPolicy::Single, ToyRibbonLane::new().min_rows());
 }
 
 /// Flip stream bit `bit` of the packed record `cells` (cell `bit / kappa`, bit `bit % kappa`).

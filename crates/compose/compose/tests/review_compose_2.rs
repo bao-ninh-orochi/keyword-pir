@@ -53,3 +53,18 @@ fn the_reduction_states_wipe_the_key_and_the_first_position() {
         .unwrap();
     wiped_key(&st.key);
 }
+
+// ---- #267 -----------------------------------------------------------------------------------------------------
+
+/// The homogeneity test takes histograms of any length (the smoke test bins rows by the table size, so a larger
+/// toy no longer panics), and still rejects two different laws.
+#[test]
+fn homogeneity_takes_any_bin_count() {
+    use keyword_pir_testkit::smoke::chi2_homogeneity_p;
+    let flat = vec![50u64; 600];
+    let mut ramp: Vec<u64> = (0..600).map(|i| 25 + (i as u64 % 50)).collect();
+    assert!(chi2_homogeneity_p(&flat, &flat) > 0.99);
+    assert!(chi2_homogeneity_p(&flat, &[50u64; 256]).is_finite());
+    ramp[0] = 5000;
+    assert!(chi2_homogeneity_p(&flat, &ramp) < 1e-9);
+}

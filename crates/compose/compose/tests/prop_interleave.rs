@@ -1,12 +1,10 @@
 //! Proposition 1 (`prop:interleave`): `Interleave` keeps the expansion and the errors, the probes of a key lie
 //! one in each partition, and the coefficients are permuted with the cells.
-mod support;
 use keyword_pir_compose::*;
 use keyword_pir_core::*;
 use keyword_pir_testkit::toys::*;
 use keyword_pir_testkit::*;
 use proptest::prelude::*;
-use support::*;
 
 #[test]
 fn pi_grid_is_a_bijection_onto_the_parts() {
@@ -203,5 +201,4 @@ fn a_malformed_public_gives_no_probes_instead_of_a_panic() {
     assert!(probes.iter().all(|p| p.part == u32::MAX));
     assert!(a.geometry(&enc.public).part_lens.is_empty());
     assert_eq!(a.decode(&enc.public, b"key-1", &[&[0u16][..]; 3]), None);
-    let _ = rng(0);
 }

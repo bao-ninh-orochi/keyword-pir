@@ -208,10 +208,7 @@ fn grid_matches_the_independent_formulas() {
                     );
                     // The second labelled form is reported next to the paper form on the PIR term.
                     let pir_term = &b.delta.terms[1];
-                    assert!(
-                        pir_term.alt.is_some() || dpi == 0.0 || kind == ConstructionKind::Partite,
-                        "{tag}: alt"
-                    );
+                    assert!(pir_term.alt.is_some() || dpi == 0.0, "{tag}: alt");
                 }
             }
         }
