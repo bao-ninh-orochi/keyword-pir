@@ -1,4 +1,4 @@
-# Generated from keyword_pir_recipe::result::columns; the crate test checks they agree.
+# Generated from keyword_pir_recipe::result::columns by `KWPIR_BLESS=1 cargo test -p keyword-pir-recipe --test result_schema`; the crate test checks they agree.
 schema = "keyword-pir/setup/v1"
 bench = "setup"
 
@@ -6,7 +6,7 @@ bench = "setup"
 name = "bench"
 group = "provenance"
 type = "str"
-doc = "answer, setup, params or expansion"
+doc = "answer, setup, params, expansion or appb"
 
 [[column]]
 name = "recipe"
