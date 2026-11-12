@@ -1,13 +1,16 @@
 //! `assemble` against the typed zoo dispatcher: the same recipe built both ways gives the same costs and the same
-//! bytes on the wire, and a refused combination fails with its code.
+//! bytes on the wire (the bytes of every query and answer, part by part, not only their lengths), and a refused
+//! combination fails with its code.
 mod common;
 use common::*;
 use keyword_pir_catalogue::{
     AdapterValue, assemble_adapter, assemble_recipe, build_pir, parse_resolved,
 };
 use keyword_pir_core::rand_core::SeedableRng;
-use keyword_pir_core::{BuildCtx, CostReport, ErrorKind, KvSource, Result, StoreShape, Wire};
-use keyword_pir_erased::DynPublic;
+use keyword_pir_core::{
+    BuildCtx, ConstructionKind, CostReport, ErrorKind, KvSource, Result, StoreShape, Wire,
+};
+use keyword_pir_erased::{DynPublic, Msg};
 use keyword_pir_recipe::{Flavor, Recipe, ResolvedRecipe};
 use keyword_pir_registry::ParamMap;
 use keyword_pir_zoo::{ArmInfo, BenchKeyword, KeywordVisitor, dispatch};
@@ -23,6 +26,9 @@ struct Observed {
     public_payload: usize,
     query_payload: usize,
     answer_payload: usize,
+    /// The query and the answer as the typed path encodes them: the bytes of every part, in order.
+    query_bytes: Vec<u8>,
+    answer_bytes: Vec<u8>,
     value: Option<Vec<u8>>,
     absent: Option<Vec<u8>>,
 }
@@ -66,6 +72,8 @@ impl KeywordVisitor for Typed {
             public_payload: s.public.payload_len(),
             query_payload: q.payload_len(),
             answer_payload: a.payload_len(),
+            query_bytes: [q.to_bytes(), q2.to_bytes()].concat(),
+            answer_bytes: [a.to_bytes(), a2.to_bytes()].concat(),
             value,
             absent: absent_v,
         })
@@ -100,15 +108,43 @@ fn erased(r: &ResolvedRecipe) -> std::result::Result<Observed, String> {
     let absent_v = k
         .recover(&s.public, &mut s.client, st2, &a2)
         .map_err(|e| e.to_string())?;
+    let kind = k.kind();
     Ok(Observed {
         name: k.name(),
         cost,
         public_payload: s.public.payload_len(),
         query_payload: q.payload_len(),
         answer_payload: a.payload_len(),
+        query_bytes: [flat(kind, true, &q), flat(kind, true, &q2)].concat(),
+        answer_bytes: [flat(kind, false, &a), flat(kind, false, &a2)].concat(),
         value,
         absent: absent_v,
     })
+}
+
+/// The bytes of an erased keyword query or answer as the typed path encodes them. The erased message is a `Msg`
+/// that wraps the reduction's message, whose PIR parts are themselves framed `Msg`s: `Vec<Msg>` for the queries
+/// of every construction and for the answers of Sigma_gen and Sigma_part, one `Msg` for the answers of Sigma_hom
+/// and for the queries and answers of Sigma_lane. Dropping the frames leaves the typed encoding (a count, then
+/// the parts).
+fn flat(kind: ConstructionKind, query: bool, m: &Msg) -> Vec<u8> {
+    let single = match kind {
+        ConstructionKind::Linear => true,
+        ConstructionKind::Homomorphic => !query,
+        _ => false,
+    };
+    let inner = m.inner_bytes();
+    if single {
+        return Msg::from_bytes(&inner)
+            .expect("one framed part")
+            .inner_bytes();
+    }
+    let parts = Vec::<Msg>::from_bytes(&inner).expect("framed parts");
+    let mut out = (parts.len() as u64).to_le_bytes().to_vec();
+    for p in &parts {
+        out.extend(p.inner_bytes());
+    }
+    out
 }
 
 /// Every zoo recipe whose typed arm exists, built through `assemble` too: the cost columns and the payload bytes
@@ -138,6 +174,15 @@ fn typed_and_erased_builds_of_the_zoo_agree() {
             "{base}: typed decode"
         );
         assert_eq!(typed.absent, None, "{base}: typed absent");
+        // the bytes first, with a short message (the full record prints every byte)
+        assert!(
+            dynamic.query_bytes == typed.query_bytes,
+            "{base}: the query bytes differ"
+        );
+        assert!(
+            dynamic.answer_bytes == typed.answer_bytes,
+            "{base}: the answer bytes differ"
+        );
         assert_eq!(dynamic, typed, "{base}: typed and erased differ");
         compared += 1;
     }
