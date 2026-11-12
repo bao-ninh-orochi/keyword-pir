@@ -86,8 +86,10 @@ pub fn partite<A: Partite>(a: &A, k: &Knobs) -> Check {
     PASS
 }
 
-/// W1: one part; `N == S * tau`; `S >= d`; the `d` probes lie in `d` consecutive distinct segments; the offset
-/// inside a segment is below `tau`; the window parameters in `pp` agree with `probes()`.
+/// W1: one part; `N == S * tau`; `S >= d`; the `d` probes lie in `d` consecutive distinct segments, in
+/// increasing segment order and inside the array; the window parameters in `pp` agree with `probes()`. (The
+/// offset inside a segment is not a separate check: segments are `pos / tau`, so it is below `tau` by
+/// construction.)
 pub fn windowed<A: Windowed>(a: &A, k: &Knobs) -> Check {
     const PROP: &str = "windowed";
     let m = k.store_m();
@@ -179,7 +181,9 @@ pub fn windowed<A: Windowed>(a: &A, k: &Knobs) -> Check {
     PASS
 }
 
-/// W2: perturbing a window slot whose coefficient is 0 does not change `decode`.
+/// W2: perturbing a window slot whose coefficient is 0 does not change `decode`. An adapter whose coefficients
+/// are all 1 (every `Mergeable` one) has no such slot among the keys tried: the property is then recorded as
+/// skipped ([`Knobs::note_skip`]) rather than passed in silence.
 pub fn windowed_w2<A: Windowed + SumDecode>(a: &A, k: &Knobs) -> Check {
     const PROP: &str = "windowed_w2";
     let m = k.store_m();
@@ -228,7 +232,12 @@ pub fn windowed_w2<A: Windowed + SumDecode>(a: &A, k: &Knobs) -> Check {
             }
         }
     }
-    let _ = zero_slots;
+    if zero_slots == 0 {
+        k.note_skip(
+            PROP,
+            "no zero coefficient among the first 300 keys: W2 not exercised",
+        );
+    }
     PASS
 }
 
@@ -324,10 +333,7 @@ pub fn pick_decode<A: PickDecode>(a: &A, small: Option<&A>, k: &Knobs) -> Check 
         );
     }
     let Some(s) = small.or((a.fingerprint_bits() <= 20).then_some(a)) else {
-        eprintln!(
-            "[testkit] SKIP {}/{PROP} rate: f > 20 and no small_f",
-            k.suite
-        );
+        k.note_skip(PROP, "rate half: f > 20 and no small_f instance");
         return PASS;
     };
     let bs = kp_try!(
@@ -419,10 +425,7 @@ pub fn sum_decode<A: SumDecode>(a: &A, small: Option<&A>, k: &Knobs) -> Check {
         }
     }
     let Some(s) = small.or((a.fingerprint_bits() <= 20).then_some(a)) else {
-        eprintln!(
-            "[testkit] SKIP {}/{PROP} garbage rate: f > 20 and no small_f",
-            k.suite
-        );
+        k.note_skip(PROP, "garbage-rate half: f > 20 and no small_f instance");
         return PASS;
     };
     let bs = kp_try!(
@@ -434,6 +437,8 @@ pub fn sum_decode<A: SumDecode>(a: &A, small: Option<&A>, k: &Knobs) -> Check {
     );
     let n = k.absent_keys();
     let (ws, ds) = (s.geometry(&bs.enc.public).cell_width as usize, s.probes());
+    // The garbage cells of case 1 come from case 1's seed, not from the stream that case 0 left behind.
+    let mut rng = k.rng(PROP, 1);
     let mut hits = 0u64;
     let key = SyntheticKv::key(0);
     for _ in 0..n {

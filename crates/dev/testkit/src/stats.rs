@@ -7,8 +7,13 @@
 //! Convention: `alpha` is per side. `lo(k, n, a)` solves `P(Bin(n, p) >= k) = a` and `hi(k, n, a)` solves
 //! `P(Bin(n, p) <= k) = a`; so `k = 0` gives `lo = 0, hi = 1 - a^(1/n)` and `k = n` gives `hi = 1, lo = a^(1/n)`.
 //!
-//! The assertion helpers [`claim_not_refuted`] and [`rate_in`] are the units counted by
-//! `scripts/check-census.sh`: every call site is one evaluation at `alpha`, a two-sided one counts twice.
+//! The assertion helpers [`claim_not_refuted`] and [`rate_in`] are the units `scripts/check-census.sh` counts, as
+//! call sites: a two-sided call site counts twice. A call site is not one evaluation. A call site in `checks/*.rs`
+//! runs once per conformance suite that uses it, and compose's claim tests call the helpers in loops, so the
+//! evaluations of one Tiny run of the workspace outnumber the sites: a temporary counter measured 174
+//! one-sided and 27 two-sided evaluations (228 in the census's unit, 2026-11-12), against the budget of 1000 at
+//! `alpha = 1e-6`, so the family-wise error stays below the budget with margin. The script bounds the sites,
+//! not the evaluations; the margin, not the script, is what keeps the real count under 1000.
 use crate::knobs::{Check, Failure, FailureKind};
 
 /// The significance level of every assertion: 1e-6 per side.

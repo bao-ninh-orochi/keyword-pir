@@ -202,6 +202,10 @@ impl Adapter for ToyRibbon {
     }
 
     fn decode(&self, pp: &RibbonPublic, key: &[u8], cells: &[&[u16]]) -> Option<Vec<u8>> {
+        // A configuration other than the one `Public` records is no match (ADP-A9).
+        if pp.codec.fingerprint_bits() != self.f {
+            return None;
+        }
         if self.flaw == Some(RibbonFlaw::ReadsZeroCoefCell) {
             let b = pp.band(key);
             let zero_slot_is_one = cells

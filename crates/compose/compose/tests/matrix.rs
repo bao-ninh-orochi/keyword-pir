@@ -9,7 +9,7 @@ use keyword_pir_testkit::wrappers::Counting;
 use keyword_pir_testkit::*;
 
 fn mock(kappa: u32, lanes: u32) -> Counting<MockPir> {
-    Counting::new(MockPir::new(kappa).with_lanes(lanes))
+    Counting::with_mock_probe(MockPir::new(kappa).with_lanes(lanes))
 }
 
 macro_rules! combo {
@@ -93,7 +93,7 @@ combo!(
 combo!(
     part_il_bff_equal_parts,
     PartiteReduction::new(
-        Counting::new(MockPir::new(8).with_equal_parts(true)),
+        Counting::with_mock_probe(MockPir::new(8).with_equal_parts(true)),
         Interleave::new(ToyBff::default())
     )
 );
