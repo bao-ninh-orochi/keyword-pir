@@ -1,7 +1,7 @@
 # The registry (`keyword-pir-registry`)
 
-Data model and logic of the catalogue (`07` section 1). The registry knows no concrete plugin; the v1
-`register` wrappers live in `keyword-pir-catalogue` (PR 10), and the tests here register `MockPir` and
+Data model and logic of the catalogue. The registry knows no concrete plugin; the v1
+`register` wrappers live in `keyword-pir-catalogue`, and the tests here register `MockPir` and
 the testkit toys.
 
 ## Entries and the aggregator

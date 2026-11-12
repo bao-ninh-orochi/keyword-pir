@@ -1,4 +1,4 @@
-//! CF11 `declare_overclaim` (design 08 section 7): the over-claim layer of the four "flags cannot lie"
+//! CF11 `declare_overclaim`: the over-claim layer of the four "flags cannot lie"
 //! layers. Claiming `Mergeable` on `ToyRibbon` (key-dependent coefficients) must not compile.
 use keyword_pir_erased::{DynAdapterAny, erase_adapter};
 use keyword_pir_registry::*;

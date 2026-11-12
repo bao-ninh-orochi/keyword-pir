@@ -193,7 +193,7 @@ fn limits_check_is_inclusive_and_checked_before_allocating() {
 
 #[test]
 fn into_matrix_rejects_empty_array_and_zero_lanes() {
-    // a zero-row matrix would make `lane(mu)` slice past the end (review #115)
+    // a zero-row matrix would make `lane(mu)` slice past the end
     let empty = CellArray::new(sp(4), 2, vec![]).unwrap();
     assert!(matches!(
         empty.clone().into_matrix(3),

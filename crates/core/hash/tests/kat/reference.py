@@ -595,7 +595,7 @@ fn below_zero_is_an_error() {
 
 def emit_codec_rs(c):
     L = [HEADER_CODEC]
-    L.append("""//! Known-answer tests for `PayloadCodec` (04 section 6; D6, D56).
+    L.append("""//! Known-answer tests for `PayloadCodec` (D6, D56).
 //! Bit-stream rule: low `f` bits of the fingerprint LSB first, then every value
 //! byte LSB first, then zero padding up to `w * kappa` bits; cell `j` holds
 //! stream bits `[j * kappa, (j + 1) * kappa)`. API:

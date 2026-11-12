@@ -1,4 +1,4 @@
-//! The keyword-level erased object (`07` section 2.3): [`ErasedKeywordPir`] and [`Erase`], which wraps any typed
+//! The keyword-level erased object: [`ErasedKeywordPir`] and [`Erase`], which wraps any typed
 //! [`KeywordPir`] so that dispatcher arms and `assemble` yield the same object type.
 //!
 //! The dyn path costs a few boxes per message. It is for exploration, tests and the matrix test, never for

@@ -1,10 +1,9 @@
 //! The checks: one generic function per property, `checks::<area>::<property>(&X, &Knobs) -> Check`.
 //!
 //! The conformance macros are one-line wrappers around these functions; the matrix test, the bench self-check
-//! and the negative controls call the same functions, so there is one definition of "correct" (design `08`
-//! section 0). Law ids in comments are prefixed because 04, 05 and 08 reuse letters: `PIR-I*` (index PIR laws
-//! of 04 section 7.1), `ADD-A*`, `LIN-N*`, `ADP-A*` (05 section 1.8), `ALN-A*` (06 section 4), and the
-//! unprefixed `P1, W1, W2, U1, K1, S1, S2, M1, L1-L3, T1-T4` of 05 section 1.8 for the capability traits.
+//! and the negative controls call the same functions, so there is one definition of "correct". Law ids in comments are prefixed because the families reuse letters: `PIR-I*` (index
+//! PIR laws), `ADD-A*`, `LIN-N*`, `ADP-A*`, `ALN-A*`, and the
+//! unprefixed `P1, W1, W2, U1, K1, S1, S2, M1, L1-L3, T1-T4` for the capability traits.
 use crate::data::{below, no_panic, random_cells};
 use crate::knobs::{Check, Failure, FailureKind, Knobs};
 use keyword_pir_core::rand_core::CryptoRng;
@@ -51,7 +50,7 @@ pub(crate) fn setup_inst<P: IndexPir, R: CryptoRng + ?Sized>(
 }
 
 /// `d` independent instances kept as parallel vectors, so that `&pp` of one and `&mut cpriv` of another can be
-/// borrowed together (design 04 section 7.2).
+/// borrowed together.
 pub(crate) struct Multi<P: IndexPir> {
     pub pps: Vec<P::Public>,
     pub cps: Vec<P::ClientPriv>,

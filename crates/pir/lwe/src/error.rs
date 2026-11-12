@@ -1,6 +1,6 @@
 // PORTED-FROM: LanePIR crates/lanepir-lwe/src/error.rs @ 13b6a5a4cc3f17970893baf998638be9bd0509ad (Apache-2.0)
-// Changed: `LweError` is `pub(crate)`; adds `From<LweError> for keyword_pir_core::Error` (design 04
-// section 1; `QueryCoefficientOutOfRange` maps to `ValueOutOfRange`, D82 (5)) and one test that
+// Changed: `LweError` is `pub(crate)`; adds `From<LweError> for keyword_pir_core::Error`
+// (`QueryCoefficientOutOfRange` maps to `ValueOutOfRange`, D82 (5)) and one test that
 // maps every variant to its `ErrorKind`. The variants and their `Display` are unchanged.
 
 //! `LweError` — this crate's single error type.
@@ -173,7 +173,7 @@ impl fmt::Display for LweError {
 
 impl std::error::Error for LweError {}
 
-/// Maps the engine's private error onto the framework's typed variants (design 04 section 1, D82 (5)).
+/// Maps the engine's private error onto the framework's typed variants (D82 (5)).
 impl From<LweError> for Error {
     fn from(e: LweError) -> Self {
         match e {

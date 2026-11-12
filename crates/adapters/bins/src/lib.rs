@@ -1,6 +1,6 @@
 //! # keyword-pir-bins
 //!
-//! [`HashBins`], the hash-to-bins adapter of Hao et al.'s `KPIR^hash` layout (design `05` section 3.6).
+//! [`HashBins`], the hash-to-bins adapter of Hao et al.'s `KPIR^hash` layout.
 //!
 //! One public hash sends every key to one of `n_bins = ceil(m / mean_load)` bins. Every bin is padded to the
 //! maximum load `b_max` observed at build time, so a cell is a whole bin of `b_max` payload slots and
@@ -24,7 +24,7 @@
 //!
 //! A present key is decoded wrongly only if another slot of its bin shares its fingerprint:
 //! `delta_R <= (b_max - 1) 2^-f`. An absent key is accepted if any of the `b_max` slots (padding slots hold a zero
-//! fingerprint) matches: `xi_R <= b_max 2^-f`. Both are `Derived` (design `06`).
+//! fingerprint) matches: `xi_R <= b_max 2^-f`. Both are `Derived`.
 //!
 //! # Calibration
 //!

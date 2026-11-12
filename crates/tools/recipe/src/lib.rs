@@ -1,7 +1,6 @@
 //! Recipe TOML schema, adapter-expression grammar and result schema.
 //!
-//! This crate is the recipe layer of the keyword-PIR framework (design `07`
-//! sections 3 and 4, decisions D35, D36, D65, D66, D69, D74, D81, D83). It knows
+//! This crate is the recipe layer of the keyword-PIR framework (decisions D35, D36, D65, D66, D69, D74, D81, D83). It knows
 //! no plugin type: it depends on `keyword-pir-core` (for [`Seed`]), `serde`,
 //! `toml` and `sha2` only. The typed dispatcher and the bench consume it.
 //!

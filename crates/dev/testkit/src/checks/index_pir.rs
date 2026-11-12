@@ -1,4 +1,4 @@
-//! `index_pir_conformance!`: the laws of `IndexPir` (04 section 7.1, 08 section 3).
+//! `index_pir_conformance!`: the laws of `IndexPir`.
 use super::*;
 use crate::data::{const_cells, hex};
 use crate::{kp_ensure, kp_try};

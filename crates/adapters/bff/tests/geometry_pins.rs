@@ -6,7 +6,7 @@
 //!
 //! The pinned numeric table was produced by running the formulas and checked in as a regression
 //! pin; the `m = 10^6` rows are independently documented (ChalametPIR's `db_size` at arity 3) and
-//! match. A Python port of the formulas (prep S2) reproduces the whole table.
+//! match. A Python port of the formulas reproduces the whole table.
 use keyword_pir_bff::{BffGeometry, positions};
 use keyword_pir_hash::master_from_u64;
 

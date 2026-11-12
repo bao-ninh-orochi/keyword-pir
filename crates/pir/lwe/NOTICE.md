@@ -31,5 +31,5 @@ canonical sub-Gaussian ternary tail follow interleaved-bff-pir `crates/ibff-frod
 
 Not ported: LanePIR's `README.md` and `CLAUDE.md` (this crate has its own README).
 The golden digests in `src/engine_tests/golden.rs` come from LanePIR @ 13b6a5a and an
-independent Python recomputation made during the port; its script is not part of this repository. LanePIR stored FrodoPIR cells canonical, so the Frodo checks pass
+independent Python recomputation made during the port; the script is `tests/kat/golden_verify.py` (it recomputes the `D`, `A` and `H` digests, not the query, answer and sampler known answers). LanePIR stored FrodoPIR cells canonical, so the Frodo checks pass
 `Centering::Canonical` explicitly (this crate's FrodoPIR centers by default, D116).

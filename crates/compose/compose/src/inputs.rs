@@ -1,5 +1,5 @@
 //! `ComponentInputs`: what [`compose_bounds`](crate::compose_bounds) and [`compose_costs`](crate::compose_costs)
-//! read, built either from plans (before setup) or from a built `pp` (design `06` section 6.1). One function per
+//! read, built either from plans (before setup) or from a built `pp`. One function per
 //! composition, two sources, so planned and built values differ only through the adapter's shape estimates.
 use keyword_pir_core::*;
 

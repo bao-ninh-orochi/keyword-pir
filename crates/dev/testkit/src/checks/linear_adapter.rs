@@ -1,4 +1,4 @@
-//! `linear_adapter_conformance!`: the invariants L1, L2 of 05 section 1.8 (the any-lane law L3 needs the
+//! `linear_adapter_conformance!`: the invariants L1, L2 (the any-lane law L3 needs the
 //! fingerprint of the lane placement and is checked in compose's `thm_lane`).
 use super::adapter::STAT_SETUPS;
 use super::*;

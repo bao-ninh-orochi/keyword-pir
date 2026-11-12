@@ -1,6 +1,6 @@
 //! # keyword-pir-testkit
 //!
-//! Test kit: `MockPir`, toy adapters, conformance macros, statistics and negative controls (design `08`). A
+//! Test kit: `MockPir`, toy adapters, conformance macros, statistics and negative controls. A
 //! dev-dependency of every plugin crate; it depends on `keyword-pir-core` and `keyword-pir-hash` only.
 //!
 //! - [`mock`], [`rlwe`], [`wrappers`]: the insecure exact PIR, an RLWE-like additive PIR, `Counting<P>` and the

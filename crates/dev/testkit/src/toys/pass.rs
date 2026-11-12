@@ -20,7 +20,7 @@ fn pass_encode<A: Adapter, W: Adapter<Public = A::Public, Private = A::Private>>
 
 /// Injects a known `delta_R`: `decode` (and `check`) return `None` for a key iff
 /// `hash(pp, key) < delta * 2^64`, and `bounds()` reports it. Independence across trials comes from varying the
-/// setup seed (many tiny setups), not from repeating one key (prep S8 risk R2).
+/// setup seed (many tiny setups), not from repeating one key.
 #[derive(Clone, Debug)]
 pub struct Lossy<A> {
     inner: A,

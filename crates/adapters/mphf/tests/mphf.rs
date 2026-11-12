@@ -387,7 +387,7 @@ fn plan_matches_the_built_sizes() {
 
 #[test]
 fn bits_per_key_at_test_scale() {
-    // PHast about 2.12, FMPHGO about 2.16 (design 05 section 6, measured at 10^6 keys).
+    // PHast about 2.12, FMPHGO about 2.16 (measured at 10^6 keys).
     for (algo, lo, hi) in [(MphfAlgo::Phast, 1.9, 2.4), (MphfAlgo::Fmph, 1.9, 2.5)] {
         let a = Mphf::new(algo, 64).unwrap();
         let enc = build(&a, 50_000, 2, 64, 1);

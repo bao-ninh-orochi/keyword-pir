@@ -1,4 +1,4 @@
-//! Toy plugins (design `08` section 2): small, permanent subjects for the capability macros and the compose
+//! Toy plugins: small, permanent subjects for the capability macros and the compose
 //! tests, each with the deliberate bugs its negative controls need.
 //!
 //! | Toy | Capabilities |
@@ -30,7 +30,7 @@ pub use pass::{ClaimSlotAligned, FakeUnit, FlawedLinear, LinearFlaw, Lossy};
 pub use ribbon::{RibbonFlaw, RibbonPublic, ToyRibbon};
 pub use unitpick::{ToyUnitPick, UnitPickPublic};
 
-/// The phase names an adapter may record with `BuildCtx::phase` (design 04 section 4); the `phase_log` check
+/// The phase names an adapter may record with `BuildCtx::phase`; the `phase_log` check
 /// rejects any other.
 pub const DECLARED_PHASES: &[&str] = &[
     "fit",

@@ -7,7 +7,7 @@
 //!   checks, the autoref-probe test and the conformance hook of its declared capabilities (layers 1 to 3 of D33).
 //! - [`models`]: the plan-only PIRs `model-sqrt` and `model-linear` and the plan-only adapter `index`.
 //! - [`assemble()`]: build a keyword PIR from a construction, an erased PIR and an adapter expression at run
-//!   time, through the compiler functors and the checked erased newtypes (`07` section 2.3).
+//!   time, through the compiler functors and the checked erased newtypes.
 //! - [`register_recipes`]: add the zoo triples of resolved recipes, so the matrix can tell `ok` from `ok*`.
 //!
 //! The crate never produces contract numbers: it depends on no Criterion (D37).

@@ -1,4 +1,4 @@
-//! `docs --check|--write`: the generated documents (`07` section 1.5).
+//! `docs --check|--write`: the generated documents.
 //!
 //! `docs/catalogue.md`, `docs/compat-matrix.md` (at `m = 10^6`), `docs/zoo.md` and `docs/cli.md` (the clap help)
 //! are functions of the registry, the embedded recipes and the command definitions: sorted, no timestamps, no

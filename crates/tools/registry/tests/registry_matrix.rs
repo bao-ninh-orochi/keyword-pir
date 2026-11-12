@@ -379,7 +379,7 @@ fn rows() -> Vec<(&'static str, AdapterExpr)> {
     ]
 }
 
-/// The columns of 07 section 1.4: generic F/S, partite F/S, homomorphic F, homomorphic S, linear F, linear S.
+/// The columns of the matrix: generic F/S, partite F/S, homomorphic F, homomorphic S, linear F, linear S.
 const COLS: [(ConstructionKind, &str); 8] = [
     (ConstructionKind::Generic, "mock"),
     (ConstructionKind::Generic, "mock-lanes"),
