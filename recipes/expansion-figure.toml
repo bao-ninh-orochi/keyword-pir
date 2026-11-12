@@ -1,6 +1,6 @@
 # Sweep (kind = "sweep", 07 sec 4.2): expansion figure of the paper (Fig. expansion, Sec. VI-D).
 # Placement only, untimed, no PIR. Mirrors `keyword-pir-bench expand` / LanePIR `placement --study lanes`.
-# NOTE: the sweep sub-schema is NOT specified in 07/09; the [sweep] table below is a PROPOSAL.
+# The [sweep] fields are documented in docs/recipes.md, which marks the ones that no code reads.
 # Lanes follow 09 sec 7 and the existing e2_expansion.csv (1,2,4,8,16,33,66,128); 07 sec 4.2 says {1,2,4,..,128} (no 33, 66).
 schema = "keyword-pir/recipe/v1"
 [recipe]
@@ -8,7 +8,7 @@ id = "expansion-figure"
 title = "Expansion of any-lane vs hashed-lane Ribbon against the number of lanes"
 kind = "sweep"
 tables = ["fig-expansion"]
-paper = "Fig. expansion, Sec. VI-D; IDs EXP-*, ONE-RIBBON, ANY-RANGE, HASH-RANGE, HASH-128"
+paper = "Fig. expansion (Evaluation); IDs EXP-*, ONE-RIBBON, ANY-RANGE, HASH-RANGE, HASH-128"
 tags = ["paper", "sweep"]
 [adapter]
 expr = "ribbon{beta=128,f=64}"        # leaf; policies are the sweep axis

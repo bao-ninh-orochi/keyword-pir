@@ -22,21 +22,21 @@ id = "kpir-kvs-f"                 # base id, kebab-case, equals the file name
 title = "KPIR^KVS on FrodoPIR"
 construction = "generic"          # generic | partite | homomorphic | linear (absent in sweeps)
 tables = ["II"]                   # any of II, III, fig-expansion, setup; [] allowed
-paper = "Table II, Sigma_gen"
+paper = "Table II (tab:steps), Sigma_gen"
 tags = ["paper", "table2"]        # `paper` obliges a typed zoo arm
 expect_failure = ""               # an error code (E-ALIGN) for a documented why-not recipe
 [pir]
 id = "frodo"                      # frodo | simple (mock for the insecure smoke recipes)
 kappa = 9                         # 1..=16, always explicit (D50)
-n = "auto"                        # a number, or "auto": 1275 simple, 1566 frodo
+n = "auto"                        # 1..=65536, or "auto": 1275 simple, 1566 frodo
 shape = "auto"                    # one_per_row | square | lanes(L) | auto
 [adapter]
 expr = "bff{arity=${arity},f=64}" # grammar below; ${..} comes from [variants]
 [store]
 m = 1_000_000
-workload = "synthetic"            # or { file = "kv.bin" }
+workload = "synthetic"            # the only workload; { file = ".." } is refused (no tool reads a file)
 [variants]
-value_bytes = [256, 1024]         # first value is the default
+value_bytes = [256, 1024]         # positive; the first value is the default
 arity = [3, 4]                    # optional axis, only with ${arity}
 exclude = []                      # e.g. [{ value_bytes = 1024 }] (D70)
 [[variants.override]]             # optional, applied in file order
@@ -45,16 +45,24 @@ set = { "pir.kappa" = 8 }         # dotted path into the recipe tables
 [seeds]
 master = "label:keyword-pir/kpir-kvs-f"   # or 0x + 64 hex digits
 [profile]
-name = "reference"                # reference | fast
+name = "reference"                # reference | fast: recorded in the hash and the rows; it does not select the kernel
 [checks]
-present = 16
-absent = 16
-delta_target = "none"             # "none" or a log2 value; only lanepir-* sets -40 (D69)
+present = 16                      # the bench self-check runs 16 and 16 (D40) and refuses a recipe that says otherwise
+absent = 16                       # `keyword-pir run` takes --keys instead
+delta_target = "none"             # "none" or a negative log2 (a probability below 1); the run recipes set -40 (D69)
 [expect."256,d3"]                 # regression pins, one table per variant (D74)
 ```
 
-Unknown fields are errors. `label:<text>` derives the master seed from a fixed root;
-a hex seed is used as it is.
+Unknown fields are errors, and so are values out of range: `pir.kappa` outside 1..=16,
+`pir.n` above 65536, `delta_target` of 0 or more, a value size of 0, a sweep `jobs` or
+`trials` of 0. `label:<text>` derives the master seed from a fixed root; a hex seed is used
+as it is.
+
+Tags: `paper` obliges a typed zoo arm and is the bench's default selection, so the
+non-sweep recipes tagged `paper` are the 13 schemes of Table II of the final paper
+(`tab:steps`); a recipe that is not a paper row says so in its `paper` text and carries
+no `paper` tag (`chalamet-f`, `liang-mphf-*`, `hashlane-ribbon-*`). The `table2` and
+`table3` tags still partition the bench's report into the draft's two tables.
 
 ## Resolution
 
@@ -63,8 +71,13 @@ a hex seed is used as it is.
 parameters, resolves `auto`, and prints the expression in canonical form. The
 `recipe_hash` is `sha256:<hex>` of a fixed-order text of the resolved fields. Title,
 paper text, tags, tables and pins are not part of it, so comments, whitespace and
-re-pinning leave the hash unchanged, and any parameter change alters it. The dev scale
-override `with_store_m(m)` changes `store.m` only (and so the hash).
+re-pinning leave the hash unchanged, and any parameter change alters it. A number has one
+spelling in that text: a whole float prints as an integer (`mean_load=65.0` is
+`mean_load=65`, `pow2_load(1.0)` is `pow2_load(1)`), so equal builds hash equal.
+`ResolvedRecipe::hash()` is computed from the public fields on every call, so it cannot
+disagree with them. The dev scale override `with_store_m(m)` changes `store.m` only (and so
+the hash). The hash of every shipped variant is published provenance: the test
+`shipped_recipe_hashes_are_frozen` fixes all of them.
 
 ## Pins
 
@@ -78,12 +91,17 @@ appended. The recipes of the AWS run (D115) carry their paper-scale pins; the ot
 `recipe.kind = "sweep"` replaces `[pir]` and `construction` by a `[sweep]` table whose
 `driver` selects a strict field set:
 
-| driver | recipe | fields |
-|---|---|---|
-| `expand` | `expansion-figure` | `lanes`, `policies`, `eta`, `single_lanes`, `seeds`, `output`, `columns`, `gate_band`, `jobs` |
-| `setup` | `setup-times` | `recipes`, `value_bytes`, `trials`, `setup_mode`, `phases`, `derived`, `check_digests_equal` |
-| `appb` | `appb-servable` | `lanes`, `seeds`, `layout`, `count` |
-| `plan` | `costs-table1` | `value_bytes`, `rows`, `columns` |
+| driver | recipe | fields the bench reads | informational fields |
+|---|---|---|---|
+| `expand` | `expansion-figure` | `lanes`, `eta`, `seeds`, `jobs`; `gate_band` (refused unless it equals the report's D70 band) | `policies`, `single_lanes` (a test checks the shipped values), `output`, `columns` |
+| `setup` | `setup-times` | `recipes`, `value_bytes` | `trials` (a test checks it equals the `setup` default of 3), `setup_mode`, `phases`, `derived`, `check_digests_equal` |
+| `appb` | `appb-servable` | `lanes`, `seeds` (and the recipe's `adapter.expr` arity) | `layout`, `count` |
+| `plan` | `costs-table1` | none by the bench | `value_bytes`, `rows`, `columns` |
+
+Every sweep field is hashed, so editing an informational field changes the recipe hash and
+nothing else; the bench does not act on it. `[checks] present/absent` of a keyword recipe
+are read the same way: the bench refuses a recipe whose counts are not the 16 and 16 of
+its self-check (D40).
 
 ## Adapter expressions
 
@@ -117,15 +135,19 @@ resolved per PIR flavor: `simple` gives `rho=fit_square(0.99), l0=0`; `frodo` gi
 | `firstfit` | compiler | `cap` 0 to 2^20 (none; 0 means the same as omitted) |
 
 The grammar and the registry state one range per parameter (`crates/tools/catalogue/tests/ranges.rs`
-checks that they agree), and `why-not` refuses what the build refuses.
+checks that they agree, for the PIR parameters `kappa` and `n` too), and `why-not` refuses what
+the build refuses.
 
 Function values (D66): `fit_square(fill)`, `target_load(load, step, max_retries)`,
-`explicit(rho)` for `rho`; `pow2_load(load)` and `from_num_items` for `sizing`.
+`explicit(rho)` for `rho`; `pow2_load(load)` and `from_num_items` for `sizing`. In the
+canonical form a whole float prints as an integer, also inside a function value.
 
 ## Result schema
 
 `keyword_pir_recipe::result` defines the JSON sidecar (`keyword-pir/result/v1`) and the
 CSV columns. `schema/{answer,setup,params,expansion}.v1.toml` list the columns of the
 four bench CSVs; a test checks that they equal the Rust definitions. The `table` column
-takes `t2`, `t3`, `setup`, `exp` or `dev`. The CLI `run` CSV adds `pred_X` and `drift_X`
-beside each numeric cost column `X`.
+takes `t2`, `t3`, `setup`, `exp` or `dev`, written by the bench as a string. The CLI `run`
+writes the JSON sidecar only (`--out`), no CSV; its provenance block is filled from the
+`KWPIR_*` variables the bench reads (`KWPIR_RUN_ID`, `KWPIR_GIT_COMMIT`, `KWPIR_MACHINE`,
+`KWPIR_CPU`, `KWPIR_RUSTC`, `KWPIR_RUSTFLAGS`), `unknown` where one is unset, and the clock.

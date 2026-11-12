@@ -1,13 +1,13 @@
 # Minimal-perfect-hash keyword PIR (crate ph 0.11.0, phast::Function, 2.12 bits/key; D47). e = 1.
-# Paper: Table I row 'MPHF (Liang et al.)' (1 query on N cells, e 1, 1.56-1.8 bits/key literature figure; note N5).
+# Not a row of the final paper: the MPHF layout appears in its prose only. Pins stay empty for that reason (not run for the paper).
 schema = "keyword-pir/recipe/v1"
 [recipe]
 id = "liang-mphf-f"
 title = "Liang et al. MPHF on FrodoPIR"
 construction = "generic"
 tables = []
-paper = "Table I (cost table); F1"
-tags = ["f1", "table1", "tall"]
+paper = "not a row of the final paper (the MPHF layout is discussed in prose only)"
+tags = ["not-in-paper", "tall"]
 [pir]
 id = "frodo"
 kappa = 9

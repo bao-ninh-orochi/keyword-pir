@@ -259,6 +259,8 @@ Options:
 ```text
 Build a recipe on a small store and check present and absent keys
 
+The store is the bench's synthetic one (present keys are the 8-byte little-endian indices, values come from the recipe's seed). Exit 3 when a present key does not decode, an absent key does not give bottom, the pins of a paper-scale run drift, the delta target is missed, the measured query or answer bytes differ from the cost columns, or a recipe documented as refused (`expect_failure`) builds.
+
 Usage: run [OPTIONS] <VARIANT>
 
 Arguments:
@@ -281,7 +283,7 @@ Options:
           Write the result document (`keyword-pir/result/v1`) to this file
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## keyword-pir trace
@@ -336,7 +338,7 @@ Options:
           Regenerate the documents
 
       --root <ROOT>
-          The repository root (default: the current directory)
+          The repository root, which holds `Cargo.toml` and `recipes/` (default: the current directory)
           
           [default: .]
 

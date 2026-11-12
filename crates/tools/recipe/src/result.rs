@@ -3,10 +3,11 @@
 //! - [`ResultSidecar`] is the serde struct of the `keyword-pir/result/v1` JSON
 //!   document (this crate does not depend on `serde_json`; callers pick the format).
 //! - [`columns`] and [`header`] define the append-only CSVs (`answer`, `setup`,
-//!   `params`, `expansion`; D81 (2): `09` wins where `07` differs) and [`run_header`]
-//!   the one-row-per-phase CSV of `07` section 4.3 with `pred_X` / `drift_X`
-//!   cost columns. `schema/*.v1.toml` describe the same columns; a test checks
-//!   they agree.
+//!   `params`, `expansion`; D81 (2): `09` wins where `07` differs).
+//!   `schema/*.v1.toml` describe the same columns; a test checks they agree.
+//!   The CLI `run` writes the JSON sidecar only; it has no CSV. The `table`
+//!   column of a bench row is a plain string (`t2`, `t3`, `setup`, `exp`,
+//!   `dev`) written by the bench.
 //! - [`csv_field`] and [`csv_unfield`] are the comma mapping of D81 (1): a CSV
 //!   field never contains `,`, so a variant id or an adapter expression is
 //!   written with `;` in place of `,`.
@@ -14,59 +15,9 @@
 use crate::error::{RecipeError, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::fmt;
 
 /// The `schema` string of the JSON sidecar.
 pub const RESULT_SCHEMA: &str = "keyword-pir/result/v1";
-
-/// The `table` column: which paper table a row was produced for (D74).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Table {
-    /// Table II.
-    T2,
-    /// Table III.
-    T3,
-    /// Setup times.
-    Setup,
-    /// The expansion figure.
-    Exp,
-    /// Dev or smoke scale.
-    Dev,
-}
-
-impl Table {
-    /// All values, in documentation order.
-    pub const ALL: [Table; 5] = [Table::T2, Table::T3, Table::Setup, Table::Exp, Table::Dev];
-
-    /// `t2`, `t3`, `setup`, `exp` or `dev`.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Table::T2 => "t2",
-            Table::T3 => "t3",
-            Table::Setup => "setup",
-            Table::Exp => "exp",
-            Table::Dev => "dev",
-        }
-    }
-}
-
-impl std::str::FromStr for Table {
-    type Err = String;
-
-    fn from_str(s: &str) -> std::result::Result<Self, String> {
-        Table::ALL
-            .into_iter()
-            .find(|t| t.as_str() == s)
-            .ok_or_else(|| format!("table must be t2, t3, setup, exp or dev, not `{s}`"))
-    }
-}
-
-impl fmt::Display for Table {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
 
 /// What a result document records.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -624,53 +575,6 @@ pub fn header(b: Bench) -> String {
         .map(|c| c.name)
         .collect::<Vec<_>>()
         .join(",")
-}
-
-/// The nine provenance columns that the existing benches already carry.
-const RUN_PROVENANCE: [&str; 9] = [
-    "bench",
-    "config",
-    "run_id",
-    "git_commit",
-    "machine",
-    "rustc",
-    "rustflags",
-    "target_features",
-    "setup_mode",
-];
-
-/// The cost columns that have a numeric value, hence a `pred_X` and a `drift_X`.
-pub fn numeric_cost_columns() -> Vec<&'static str> {
-    COST.iter().filter(|c| c.1 != Str).map(|c| c.0).collect()
-}
-
-/// The header of the CLI `run` CSV (`07` section 4.3): `schema_version`, the nine
-/// existing provenance columns plus `framework_version` and `catalogue_hash`,
-/// `recipe`, `variant`, `table`, `path`, `profile`, `contract`, `insecure`,
-/// `non_contract_reason`, then for each numeric cost column `X`: `X`, `pred_X`, `drift_X`.
-pub fn run_header() -> String {
-    let mut cols: Vec<String> = vec!["schema_version".into()];
-    cols.extend(RUN_PROVENANCE.iter().map(ToString::to_string));
-    cols.extend(["framework_version", "catalogue_hash"].map(String::from));
-    cols.extend(
-        [
-            "recipe",
-            "variant",
-            "table",
-            "path",
-            "profile",
-            "contract",
-            "insecure",
-            "non_contract_reason",
-        ]
-        .map(String::from),
-    );
-    for x in numeric_cost_columns() {
-        cols.push(x.to_string());
-        cols.push(format!("pred_{x}"));
-        cols.push(format!("drift_{x}"));
-    }
-    cols.join(",")
 }
 
 // ---------------------------------------------------------------------------
