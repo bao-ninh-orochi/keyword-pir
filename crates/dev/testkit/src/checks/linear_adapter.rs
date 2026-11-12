@@ -146,9 +146,9 @@ pub fn absent_fp_rate<L: LinearAdapter>(l: &L, small: Option<&L>, k: &Knobs) -> 
         Some(s) => s,
         None if l.fingerprint_bits() <= 20 => l,
         None => {
-            eprintln!(
-                "[testkit] SKIP {}/{PROP}: f > 20 and no small_f instance",
-                k.suite
+            k.note_skip(
+                PROP,
+                &format!("f = {} > 20 and no small_f instance", l.fingerprint_bits()),
             );
             return PASS;
         }
@@ -277,10 +277,15 @@ pub fn deterministic<L: LinearAdapter>(l: &L, k: &Knobs) -> Check {
 }
 
 /// ADP-A9 and P8: an adapter configured with another rule, rho policy or lane count than `Public` stores returns
-/// `None`, never a wrong value. Needs the `mismatch` constructor; passes without it.
+/// `None`, never a wrong value. Needs the `mismatch` constructor; without it the property is recorded as
+/// skipped ([`Knobs::note_skip`]) and passes.
 pub fn config_mismatch<L: LinearAdapter>(l: &L, mismatch: Option<&L>, k: &Knobs) -> Check {
     const PROP: &str = "config_mismatch";
     let Some(other) = mismatch else {
+        k.note_skip(
+            PROP,
+            "no `mismatch` constructor: a differently configured adapter is not tried",
+        );
         return PASS;
     };
     let b = kp_try!(
@@ -388,7 +393,6 @@ pub fn plan_matches_build<L: LinearAdapter>(l: &L, k: &Knobs) -> Check {
                 "fitted plan {pc} cells vs built {bc}: more than 5 percent"
             );
         }
-        let _ = pc;
     }
     PASS
 }

@@ -410,6 +410,10 @@ pub fn client_secrets_from_rng_only<P: IndexPir>(p: &P, k: &Knobs) -> Check {
         "Public differs between setups with one seed"
     );
     if k.secret_free {
+        k.note_skip(
+            PROP,
+            "secret_free: the query is not randomised, so S2 on queries is not checked",
+        );
         return PASS;
     }
     let seeded = |s: u64| ChaCha20Rng::seed_from_u64(s);
@@ -468,10 +472,7 @@ pub fn client_secrets_from_rng_only<P: IndexPir>(p: &P, k: &Knobs) -> Check {
              client state, not on the rng alone (declare the PIR `stateful` if that is intended)"
         );
     } else {
-        eprintln!(
-            "[testkit] SKIP {}/{PROP} replay: the PIR is stateful",
-            k.suite
-        );
+        k.note_skip(PROP, "replay half: the PIR is stateful");
     }
     PASS
 }
@@ -714,6 +715,10 @@ pub fn query_shape_independent<P: IndexPir>(p: &P, k: &Knobs) -> Check {
 pub fn stateful_budget<P: IndexPir>(p: &P, k: &Knobs) -> Check {
     const PROP: &str = "stateful_budget";
     let Some(budget) = k.stateful else {
+        k.note_skip(
+            PROP,
+            "no `stateful = N` option: the PIR has no query budget",
+        );
         return PASS;
     };
     let space = p.plain_space();
@@ -938,7 +943,10 @@ pub fn client_init_ok<P: IndexPir>(p: &P, k: &Knobs) -> Check {
     );
     let mut cp2 = match p.client_init(&pp2) {
         Ok(c) => c,
-        Err(e) if e.kind() == ErrorKind::Unsupported => return PASS,
+        Err(e) if e.kind() == ErrorKind::Unsupported => {
+            k.note_skip(PROP, "client_init is unsupported by this PIR");
+            return PASS;
+        }
         Err(e) => {
             return Err(k.fail(
                 FailureKind::ClientInit,

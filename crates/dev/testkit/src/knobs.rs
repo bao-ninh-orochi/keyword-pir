@@ -11,6 +11,10 @@ use keyword_pir_core::rand_core::SeedableRng;
 use keyword_pir_hash::{derive_seed, derive_seed_indexed, master_from_u64};
 use rand_chacha::ChaCha20Rng;
 use std::fmt;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// Skips recorded by [`Knobs::note_skip`] in this process.
+static SKIPS: AtomicU64 = AtomicU64::new(0);
 
 /// Size tier of a run. `Tiny` is the CI default, `Small` is local, `Heavy` runs on `workflow_dispatch`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -294,14 +298,28 @@ impl Knobs {
         self.only_case.is_none_or(|c| c == case)
     }
 
-    /// True (and prints the reason) if `property` is skipped.
+    /// True (and records the skip) if `property` is skipped by the suite's `skip` option.
     pub fn skip_note(&self, property: &str) -> bool {
         if let Some((_, why)) = self.skip.iter().find(|(p, _)| *p == property) {
-            eprintln!("[testkit] SKIP {}/{property}: {why}", self.suite);
+            self.note_skip(property, why);
             true
         } else {
             false
         }
+    }
+
+    /// Record that `property` did not run, or ran only in part, for `why`: prints
+    /// `[testkit] SKIP <suite>/<property>: <why>` and counts it in [`Knobs::skipped`]. A check that has nothing
+    /// to measure under its options calls this and then returns `PASS`, so a vacuous pass is never silent.
+    /// (`cargo test` shows the line for a passing test only under `--nocapture`.)
+    pub fn note_skip(&self, property: &str, why: &str) {
+        SKIPS.fetch_add(1, Ordering::Relaxed);
+        eprintln!("[testkit] SKIP {}/{property}: {why}", self.suite);
+    }
+
+    /// Skips and part-skips recorded by this process so far.
+    pub fn skipped() -> u64 {
+        SKIPS.load(Ordering::Relaxed)
     }
 
     fn case_seed(&self, property: &str, case: u32) -> [u8; 32] {

@@ -413,6 +413,11 @@ pub fn bounds_formula<K: KeywordPir>(kp: &K, k: &Knobs, expect: BoundsExpect<'_,
     );
     if let Some(e) = expect {
         e(&inst.pp, &b).map_err(|m| k.fail(FailureKind::KwBounds, PROP, 1, m))?;
+    } else {
+        k.note_skip(
+            PROP,
+            "no `expect` hook: the independent numeric re-derivation of the failure terms is not checked",
+        );
     }
     PASS
 }
@@ -576,7 +581,10 @@ pub fn client_from_bytes<K: KeywordPir>(kp: &K, k: &Knobs) -> Check {
     );
     let mut cp2 = match kp.client_init(&pp2) {
         Ok(c) => c,
-        Err(e) if e.kind() == ErrorKind::Unsupported => return PASS,
+        Err(e) if e.kind() == ErrorKind::Unsupported => {
+            k.note_skip(PROP, "client_init is unsupported by this keyword PIR");
+            return PASS;
+        }
         Err(e) => return Err(k.fail(FailureKind::KwClient, PROP, 0, format!("client_init: {e}"))),
     };
     let mut rng = k.rng(PROP, 0);

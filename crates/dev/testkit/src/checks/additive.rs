@@ -353,6 +353,10 @@ pub fn order_free<P: AdditivePir>(p: &P, k: &Knobs) -> Check {
 pub fn sum_before_finalize<P: AdditivePir>(p: &P, k: &Knobs, hand_sum: HandSum<'_, P>) -> Check {
     const PROP: &str = "sum_before_finalize";
     let Some(hand_sum) = hand_sum else {
+        k.note_skip(
+            PROP,
+            "no `hand_sum` hook: nothing to sum before the final switch",
+        );
         return PASS;
     };
     let space = p.plain_space();

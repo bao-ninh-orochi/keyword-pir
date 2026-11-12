@@ -111,10 +111,9 @@ pub fn absent_fp_rate<A: Adapter>(a: &A, small: Option<&A>, k: &Knobs) -> Check 
         Some(s) => s,
         None if a.fingerprint_bits() <= 20 => a,
         None => {
-            eprintln!(
-                "[testkit] SKIP {}/{PROP}: f = {} > 20 and no small_f instance",
-                k.suite,
-                a.fingerprint_bits()
+            k.note_skip(
+                PROP,
+                &format!("f = {} > 20 and no small_f instance", a.fingerprint_bits()),
             );
             return PASS;
         }
@@ -787,10 +786,15 @@ pub fn no_panic_lite<A: Adapter>(a: &A, k: &Knobs) -> Check {
 }
 
 /// ADP-A9, rule R1: an adapter configured differently from the one stored in `Public` (another `d`, beta or
-/// arity) returns `None`, never a wrong value. Needs the `mismatch` constructor; passes without it.
+/// arity) returns `None`, never a wrong value. Needs the `mismatch` constructor; without it the property is
+/// recorded as skipped ([`Knobs::note_skip`]) and passes.
 pub fn config_mismatch<A: Adapter>(a: &A, mismatch: Option<&A>, k: &Knobs) -> Check {
     const PROP: &str = "config_mismatch";
     let Some(other) = mismatch else {
+        k.note_skip(
+            PROP,
+            "no `mismatch` constructor: a differently configured adapter is not tried",
+        );
         return PASS;
     };
     let b = kp_try!(

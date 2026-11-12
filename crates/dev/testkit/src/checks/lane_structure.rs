@@ -232,10 +232,12 @@ pub fn first_and_full<S: LaneStructure>(s: &S, k: &Knobs) -> Check {
         }
     }
     if !full_seen {
-        eprintln!(
-            "[testkit] note {}/{PROP}: the lane never filled in {} offers; full-lane half not exercised",
-            k.suite,
-            its.len()
+        k.note_skip(
+            PROP,
+            &format!(
+                "the lane never filled in {} offers; full-lane half not exercised",
+                its.len()
+            ),
         );
     }
     for &id in &rejected {

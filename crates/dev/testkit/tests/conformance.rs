@@ -40,7 +40,12 @@ adapter_conformance!(
     small_f = ToyBff::new(4, 8),
     mismatch = ToyBff::new(3, 32)
 );
-adapter_conformance!(ribbon, ToyRibbon::new(32), small_f = ToyRibbon::new(8));
+adapter_conformance!(
+    ribbon,
+    ToyRibbon::new(32),
+    small_f = ToyRibbon::new(8),
+    mismatch = ToyRibbon::new(16)
+);
 adapter_conformance!(
     cuckoo,
     ToyCuckoo::new(3, 32),

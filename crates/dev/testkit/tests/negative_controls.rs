@@ -366,3 +366,32 @@ fn statistics_helpers_reject_what_they_should() {
     assert!(rate_in("c", 128, 1 << 15, 2f64.powi(-10) / 4.0, 2f64.powi(-10)).is_err());
     assert!(rate_in("d", 32, 1 << 15, 2f64.powi(-10) / 4.0, 2f64.powi(-10)).is_ok());
 }
+
+#[test]
+fn a_vacuous_pass_is_recorded_as_a_skip() {
+    // `config_mismatch` without a `mismatch` constructor, W2 on an all-ones adapter and `sum_before_finalize`
+    // without a hook have nothing to measure: they pass, and the skip is counted and printed (review #200,
+    // #201). The counter is process-wide and other tests run in parallel, so it can only grow by at least one
+    // per skip.
+    let k = knobs("ctl-skips");
+    let before = Knobs::skipped();
+    passes(adapter::config_mismatch(&ToyBff::new(3, 32), None, &k));
+    assert!(
+        Knobs::skipped() > before,
+        "config_mismatch skip not counted"
+    );
+    let before = Knobs::skipped();
+    passes(capability::windowed_w2(&ToyBff::new(3, 32), &k));
+    assert!(
+        Knobs::skipped() > before,
+        "W2 on all-ones coefficients not counted"
+    );
+    let before = Knobs::skipped();
+    passes(additive::sum_before_finalize(&mock(), &k, None));
+    assert!(
+        Knobs::skipped() > before,
+        "sum_before_finalize skip not counted"
+    );
+    // A W2 that does exercise a zero coefficient (the Ribbon band bits) is not a skip.
+    passes(capability::windowed_w2(&ToyRibbon::new(32), &k));
+}

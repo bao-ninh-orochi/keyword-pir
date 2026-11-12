@@ -179,7 +179,9 @@ pub fn windowed<A: Windowed>(a: &A, k: &Knobs) -> Check {
     PASS
 }
 
-/// W2: perturbing a window slot whose coefficient is 0 does not change `decode`.
+/// W2: perturbing a window slot whose coefficient is 0 does not change `decode`. An adapter whose coefficients
+/// are all 1 (every `Mergeable` one) has no such slot among the keys tried: the property is then recorded as
+/// skipped ([`Knobs::note_skip`]) rather than passed in silence.
 pub fn windowed_w2<A: Windowed + SumDecode>(a: &A, k: &Knobs) -> Check {
     const PROP: &str = "windowed_w2";
     let m = k.store_m();
@@ -228,7 +230,12 @@ pub fn windowed_w2<A: Windowed + SumDecode>(a: &A, k: &Knobs) -> Check {
             }
         }
     }
-    let _ = zero_slots;
+    if zero_slots == 0 {
+        k.note_skip(
+            PROP,
+            "no zero coefficient among the first 300 keys: W2 not exercised",
+        );
+    }
     PASS
 }
 
@@ -324,10 +331,7 @@ pub fn pick_decode<A: PickDecode>(a: &A, small: Option<&A>, k: &Knobs) -> Check 
         );
     }
     let Some(s) = small.or((a.fingerprint_bits() <= 20).then_some(a)) else {
-        eprintln!(
-            "[testkit] SKIP {}/{PROP} rate: f > 20 and no small_f",
-            k.suite
-        );
+        k.note_skip(PROP, "rate half: f > 20 and no small_f instance");
         return PASS;
     };
     let bs = kp_try!(
@@ -419,10 +423,7 @@ pub fn sum_decode<A: SumDecode>(a: &A, small: Option<&A>, k: &Knobs) -> Check {
         }
     }
     let Some(s) = small.or((a.fingerprint_bits() <= 20).then_some(a)) else {
-        eprintln!(
-            "[testkit] SKIP {}/{PROP} garbage rate: f > 20 and no small_f",
-            k.suite
-        );
+        k.note_skip(PROP, "garbage-rate half: f > 20 and no small_f instance");
         return PASS;
     };
     let bs = kp_try!(
