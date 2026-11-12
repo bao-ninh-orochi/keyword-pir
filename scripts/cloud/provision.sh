@@ -145,14 +145,14 @@ pin_github_host_key() {
   local fp_ed="+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU"
   local fp_rsa="uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s"
   local fp_ecdsa="p2QAMXNIC1TJYWeIOttrVc98/R1BUFWu3/LiyKgUfQM"
-  local scan line fp added=0
+  local keys line fp added=0
   mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"
   if ssh-keygen -F github.com -f "$HOME/.ssh/known_hosts" >/dev/null 2>&1; then
     log "github.com is already in known_hosts"
     return 0
   fi
-  scan=$(mktemp)
-  ssh-keyscan -t ed25519,rsa,ecdsa github.com >"$scan" 2>/dev/null || true
+  keys=$(mktemp)
+  ssh-keyscan -t ed25519,rsa,ecdsa github.com >"$keys" 2>/dev/null || true
   while IFS= read -r line; do
     case "$line" in '' | '#'*) continue ;; esac
     fp=$(printf '%s\n' "$line" | ssh-keygen -lf - 2>/dev/null | awk '{print $2}')
@@ -162,8 +162,8 @@ pin_github_host_key() {
         added=$((added + 1))
         ;;
     esac
-  done <"$scan"
-  rm -f "$scan"
+  done <"$keys"
+  rm -f "$keys"
   [ "$added" -gt 0 ] || die "no github.com host key matched the fingerprints GitHub publishes; not adding any (check the network, or deliver a git bundle instead)"
   log "pinned $added github.com host key(s) in known_hosts"
 }
