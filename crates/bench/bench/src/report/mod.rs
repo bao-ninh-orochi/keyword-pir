@@ -1,32 +1,35 @@
 //! The report generator (design 09 sections 8 to 10, `docs/paper-numbers.md`).
 //!
-//! It turns the bench CSVs into everything the paper needs: `tables.tex` (the
-//! bodies of Tables II and III), `summary.md`, `est-map.md` (ID, value, paper
-//! location), `setup.tex`, `figures/data/e2_expansion.csv`, the drift table and
-//! a prose-claims audit. It works on CSV *text* by column name; the schema is
-//! `keyword_pir_recipe::result` (D81 (1): a variant id or adapter expression
-//! reads `;` in place of `,`).
+//! It turns the bench CSVs into everything the evaluation of the paper needs:
+//! `tables.tex` (the bodies of Tables II, III and IV), `setup.tex` (Table V and the
+//! phases of LanePIR), `summary.md`, `est-map.md` (ID, value, paper location),
+//! `figures/data/e2_expansion.csv`, the drift table and a prose-claims audit. It
+//! works on CSV *text* by column name; the schema is `keyword_pir_recipe::result`
+//! (D81 (1): a variant id or adapter expression reads `;` in place of `,`).
 //!
 //! ```text
 //! ReportInput (parsed CSVs, pins, external CSVs)  --generate-->  Report (files, issues)
 //! load(&ReportOptions)  reads the files;  write(&Report, dir)  writes them
 //! ```
 //!
-//! **Row selection** (09 section 8, [`select`]): only `contract = 1`, `path =
-//! typed`, `insecure = 0` rows; the latest `run_id` per `(recipe, variant,
-//! machine, table)`; repeats within that run averaged. **Table II** is read from
-//! `table2_from`, **Table III** from `table3_from` (D70): the two runs come from
-//! the same git tag but may be different VMs. A table with no source directory
-//! is not requested, and `--verify` then does not ask for its rows. With
-//! `dev = true` the `table = dev` rows stand in for both tables and no paper
-//! table is expected.
+//! **Row selection** ([`select`]): only `contract = 1`, `path = typed`,
+//! `insecure = 0` rows (a blank flag excludes a row); the latest `run_id` per
+//! `(recipe, variant, machine, table)`; repeats within that run averaged. The cost
+//! tables are read from the `answer.csv` of `table2_from` (and, in the earlier
+//! two-machine layout, of `table3_from`): one selection holds every variant, tagged
+//! `t2` or `t3`, and each table takes its rows by recipe, not by tag. The setup
+//! table reads `setup.csv` from every `--setup-from` directory (the paper run split
+//! the 256 B and the 1024 B setup over two instances). A table with no source is
+//! not requested, and `--verify` then does not ask for its rows. With
+//! `dev = true` the `table = dev` rows stand in and no paper table is expected.
 //!
-//! **Baselines.** [`BaselineMode::Both`] (the default) prints native Table III
-//! rows unless the drift check FAILs; see [`drift`] for the rule.
+//! **Baselines.** The paper compares its own implementations only, so the tables
+//! always print native rows. `baselines/` (the authors' code) feeds the [`drift`]
+//! table alone.
 //!
 //! **Verify.** [`Report::exit_code`] is 0 for a clean report, 4 for a contract
-//! violation, a missing row, pin drift, a bad CSV, a profile mix or a session
-//! mismatch, and 6 when only the expansion gate (D70) fails.
+//! violation, a missing or incomplete row, pin drift, a bad CSV, a profile mix or a
+//! session mismatch, and 6 when only the expansion gate (D70) fails.
 
 pub mod csv;
 pub mod drift;
@@ -64,6 +67,8 @@ pub enum IssueKind {
     ContractViolation,
     /// A variant the table needs has no contract row.
     MissingRow,
+    /// A contract row lacks a column that a table cell needs.
+    IncompleteRow,
     /// A row's `rho`, `lanes` or other pinned value differs from the recipe's `[expect]`.
     PinDrift,
     /// The expansion study left the D70 band.
@@ -72,7 +77,7 @@ pub enum IssueKind {
     ProfileMix,
     /// The contract mean and the measurement-only mean differ by more than 2 percent.
     MeanMismatch,
-    /// The two table runs come from different git commits.
+    /// The runs of one report come from different git commits.
     CommitMismatch,
     /// A run was measured on a dirty tree.
     DirtyCommit,
@@ -86,6 +91,8 @@ pub enum IssueKind {
     SetupContract,
     /// A baseline did not run in the session of its native rows.
     Session,
+    /// The paper given with `--paper` is not the one the contract was read from.
+    PaperMismatch,
 }
 
 /// A problem found in the inputs.
@@ -110,14 +117,17 @@ impl Issue {
     }
 }
 
-/// `--baselines native|external|both`.
+/// `--baselines native|external|both`: whether the authors' code is compared.
+///
+/// The tables print native rows in every mode; the mode only decides whether the
+/// drift table is computed when a `baselines/` directory exists (`native` skips it).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum BaselineMode {
-    /// Native rows only.
+    /// No drift comparison.
     Native,
-    /// The authors' code for every pair row that has one.
+    /// Compare with the authors' code.
     External,
-    /// Native, with the authors' code where the drift check FAILs (the default).
+    /// Compare with the authors' code (the default).
     #[default]
     Both,
 }
@@ -137,69 +147,29 @@ impl std::str::FromStr for BaselineMode {
     }
 }
 
-/// The variants each table needs (design 09 section 11 with D113: 23, 12 and 4).
+/// The variants each table needs: the 26 of the paper run (13 rows at 256 B and
+/// 1024 B, with `,d3` for the BFF constructions, D115).
 ///
-/// The default is the paper's list. It mirrors what `keyword-pir-bench list`
-/// prints for the recipes tagged for each table; PR 9b adds a test that compares
-/// the two, so the recipe files stay the single source (D36).
+/// The recipes tagged for each table list a superset (the `,d4` variants the run
+/// dropped); a test checks that every variant named here is a recipe variant.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Expected {
-    /// Table II variants.
-    pub t2: Vec<String>,
-    /// Table III variants.
-    pub t3: Vec<String>,
-    /// Setup variants.
+    /// Answer variants: Tables II, III and IV.
+    pub answer: Vec<String>,
+    /// Setup variants: Table V.
     pub setup: Vec<String>,
 }
 
 impl Default for Expected {
     fn default() -> Self {
-        let mut t2 = Vec::new();
-        for s in ["s", "f"] {
-            for vb in [256, 1024] {
-                for d in [3, 4] {
-                    t2.push(format!("kpir-kvs-{s}@{vb},d{d}"));
-                }
-            }
+        let all: Vec<String> = model::ROWS
+            .iter()
+            .flat_map(|r| model::SIZES.map(|vb| r.variant(vb)))
+            .collect();
+        Expected {
+            answer: all.clone(),
+            setup: all,
         }
-        for s in ["s", "f"] {
-            for vb in [256, 1024] {
-                for d in [3, 4] {
-                    t2.push(format!("ibff-{s}@{vb},d{d}"));
-                }
-            }
-        }
-        for v in [
-            "ibff-hom-f@256,d3",
-            "ibff-hom-f@1024,d3",
-            "chalamet-layout-f@256",
-            "chalamet-layout-f@1024",
-            "lanepir-s@256",
-            "lanepir-f@256",
-            "lanepir-s@1024",
-        ] {
-            t2.push(v.to_string());
-        }
-        let mut t3 = Vec::new();
-        for r in [
-            "kpir-index-s",
-            "risepir-s",
-            "risepir-f",
-            "lanepir-s",
-            "lanepir-f",
-            "chalamet-f",
-        ] {
-            for vb in [256, 1024] {
-                t3.push(format!("{r}@{vb}"));
-            }
-        }
-        let mut setup = Vec::new();
-        for r in ["lanepir-s", "lanepir-f"] {
-            for vb in [256, 1024] {
-                setup.push(format!("{r}@{vb}"));
-            }
-        }
-        Expected { t2, t3, setup }
     }
 }
 
@@ -207,15 +177,19 @@ impl Default for Expected {
 #[derive(Clone, Debug, Default)]
 pub struct ReportOptions {
     /// The results directory. `params.csv`, `expansion.csv`, `appb.csv`,
-    /// `setup.csv` and `baselines/` are read from here only when the table
-    /// directory that owns them is not given (see [`ReportOptions::params_dir`],
-    /// [`ReportOptions::expansion_dir`] and [`ReportOptions::setup_dir`]); on a
-    /// single machine all three are this directory.
+    /// `setup.csv` and `baselines/` are read from here only when the directory
+    /// that owns them is not given (see [`ReportOptions::params_dir`],
+    /// [`ReportOptions::expansion_dir`], [`ReportOptions::setup_dirs`] and
+    /// [`ReportOptions::baselines_dir`]).
     pub results_dir: PathBuf,
-    /// `--table2-from`: the directory whose `answer.csv` feeds Table II.
+    /// `--table2-from`: the directory whose `answer.csv` feeds Tables II to IV.
     pub table2_from: Option<PathBuf>,
-    /// `--table3-from`: the directory whose `answer.csv` feeds Table III.
+    /// `--table3-from`: a second directory with `answer.csv` rows (the earlier
+    /// two-machine layout); its rows join those of `table2_from`.
     pub table3_from: Option<PathBuf>,
+    /// `--setup-from`, repeatable: the directories whose `setup.csv` feeds Table V.
+    /// Without it `table3_from`, else `results_dir`.
+    pub setup_from: Vec<PathBuf>,
     /// Where the report is written (the library's [`write()`] takes it as an argument).
     pub out_dir: Option<PathBuf>,
     /// `--baselines`.
@@ -228,7 +202,10 @@ pub struct ReportOptions {
     pub dev: bool,
     /// The existing `paper/main/figures/data/e2_expansion.csv`, for the D70 gate.
     pub figure_baseline: Option<PathBuf>,
-    /// The `recipes/` directory, for the `[expect]` pins.
+    /// `--paper`: the `main.tex` whose sha256 is compared with [`ids::PAPER_SHA256`].
+    pub paper: Option<PathBuf>,
+    /// The `recipes/` directory, for the `[expect]` pins; the embedded recipes
+    /// when it is not a directory. `None` reads no pins.
     pub recipes_dir: Option<PathBuf>,
     /// The variants each table needs.
     pub expected: Expected,
@@ -243,16 +220,42 @@ impl ReportOptions {
             .unwrap_or(&self.results_dir)
     }
 
-    /// Where `expansion.csv` and `appb.csv` are read (the Table II machine runs the
+    /// Where `expansion.csv` and `appb.csv` are read (the answer machine runs the
     /// studies): `table2_from`, else `results_dir`.
     pub fn expansion_dir(&self) -> &Path {
         self.table2_from.as_deref().unwrap_or(&self.results_dir)
     }
 
-    /// Where `setup.csv` and `baselines/` are read (the Table III machine runs the
-    /// setup study and the authors' code): `table3_from`, else `results_dir`.
-    pub fn setup_dir(&self) -> &Path {
-        self.table3_from.as_deref().unwrap_or(&self.results_dir)
+    /// Where `setup.csv` is read: every `--setup-from`, else `table3_from`, else `results_dir`.
+    pub fn setup_dirs(&self) -> Vec<PathBuf> {
+        if self.setup_from.is_empty() {
+            vec![
+                self.table3_from
+                    .clone()
+                    .unwrap_or_else(|| self.results_dir.clone()),
+            ]
+        } else {
+            self.setup_from.clone()
+        }
+    }
+
+    /// Where `baselines/` is read: `table3_from`, else `results_dir`.
+    pub fn baselines_dir(&self) -> PathBuf {
+        self.table3_from
+            .as_deref()
+            .unwrap_or(&self.results_dir)
+            .join("baselines")
+    }
+
+    /// The directories whose `answer.csv` feeds the cost tables (each once).
+    pub fn answer_dirs(&self) -> Vec<PathBuf> {
+        let mut dirs: Vec<PathBuf> = self.table2_from.iter().cloned().collect();
+        if let Some(d) = &self.table3_from {
+            if !dirs.contains(d) {
+                dirs.push(d.clone());
+            }
+        }
+        dirs
     }
 }
 
@@ -262,10 +265,8 @@ pub type Pins = BTreeMap<String, BTreeMap<String, PinValue>>;
 /// Everything [`generate`] reads, already parsed.
 #[derive(Clone, Debug, Default)]
 pub struct ReportInput {
-    /// `answer.csv` rows of `--table2-from`; `None` if Table II was not requested.
-    pub table2: Option<Vec<Rec>>,
-    /// `answer.csv` rows of `--table3-from`; `None` if Table III was not requested.
-    pub table3: Option<Vec<Rec>>,
+    /// `answer.csv` rows of every answer directory; `None` if no table was requested.
+    pub answer: Option<Vec<Rec>>,
     /// `setup.csv` rows.
     pub setup: Vec<Rec>,
     /// `params.csv` rows.
@@ -280,6 +281,8 @@ pub struct ReportInput {
     pub pins: Pins,
     /// The existing figure file, for the D70 gate.
     pub figure_baseline: Option<Csv>,
+    /// A sentence if the file given with `--paper` is not the recorded paper.
+    pub paper_mismatch: Option<String>,
     /// Files that could not be read, with the reason: rendered inline in
     /// `summary.md` as `error reading <file>` and failing `--verify`.
     pub load_errors: Vec<(String, String)>,
@@ -430,12 +433,32 @@ fn missing_rows(sel: &Selection, want: &[String], label: &str, out: &mut Vec<Iss
     }
 }
 
+/// A FAIL for every expected variant whose row lacks a column its cell needs.
+fn incomplete_rows(
+    found: &[(String, &'static str)],
+    want: &[String],
+    label: &str,
+    out: &mut Vec<Issue>,
+) {
+    for (variant, col) in found.iter().filter(|(v, _)| want.contains(v)) {
+        out.push(Issue::new(
+            Severity::Fail,
+            IssueKind::IncompleteRow,
+            format!("{label}: {variant}: the contract row lacks column `{col}`, which a table cell needs"),
+        ));
+    }
+}
+
 fn setup_issues(sel: &Selection, want: &[String], dev: bool, out: &mut Vec<Issue>) {
     if !dev {
         missing_rows(sel, want, "setup", out);
     }
     for (v, cell) in &sel.cells {
-        let trials_ok = dev || cell.repeats() == 3;
+        let mut trials: Vec<Option<u64>> = cell.recs.iter().map(|r| r.u("trial")).collect();
+        trials.sort_unstable();
+        let numbered = trials == [Some(1), Some(2), Some(3)]
+            && cell.recs.iter().all(|r| r.u("trials") == Some(3));
+        let trials_ok = dev || (cell.repeats() == 3 && numbered);
         let mode_ok = cell.recs.iter().all(|r| r.s("setup_mode") == "reference");
         let same = |col: &str| cell.recs.iter().all(|r| r.s(col) == cell.recs[0].s(col));
         if !trials_ok || !mode_ok {
@@ -443,8 +466,9 @@ fn setup_issues(sel: &Selection, want: &[String], dev: bool, out: &mut Vec<Issue
                 Severity::Fail,
                 IssueKind::SetupContract,
                 format!(
-                    "setup: {v}: expected 3 trials in setup_mode reference, found {} trials ({})",
+                    "setup: {v}: expected trials 1, 2, 3 of 3 in setup_mode reference, found {} rows (trials {:?}, {})",
                     cell.repeats(),
+                    trials,
                     cell.s("setup_mode")
                 ),
             ));
@@ -469,58 +493,56 @@ pub fn generate(input: &ReportInput, opts: &ReportOptions) -> Report {
             format!("error reading {file}: {msg}"),
         ));
     }
-    let (tag2, tag3, tag_setup) = if opts.dev {
-        ("dev", "dev", "dev")
+    if let Some(msg) = &input.paper_mismatch {
+        issues.push(Issue::new(
+            Severity::Warn,
+            IssueKind::PaperMismatch,
+            msg.clone(),
+        ));
+    }
+    let (answer_tags, setup_tags): (&[&str], &[&str]) = if opts.dev {
+        (&["dev"], &["dev"])
     } else {
-        ("t2", "t3", "setup")
+        (&["t2", "t3"], &["setup"])
     };
-    let empty = Selection::default();
-    let sel2 = input
-        .table2
+    let sel = input
+        .answer
         .as_ref()
-        .map(|rows| select::select(rows, Some(tag2), "answer", "table2-from"));
-    let sel3 = input
-        .table3
-        .as_ref()
-        .map(|rows| select::select(rows, Some(tag3), "answer", "table3-from"));
-    let sel_setup = select::select(&input.setup, Some(tag_setup), "setup", "setup.csv");
-    let sel_params = select::select(&input.params, None, "params", "params.csv");
-    for s in [&sel2, &sel3].into_iter().flatten() {
+        .map(|rows| select::select(rows, answer_tags, "answer", "answer.csv"));
+    let sel_setup = select::select(&input.setup, setup_tags, "setup", "setup.csv");
+    let sel_params = select::select(&input.params, &[], "params", "params.csv");
+    if let Some(s) = &sel {
         issues.extend(s.issues.iter().cloned());
     }
     issues.extend(sel_setup.issues.iter().cloned());
 
-    let t2 = sel2.as_ref().unwrap_or(&empty);
-    let t3 = sel3.as_ref().unwrap_or(&empty);
+    let empty = Selection::default();
+    let answers = sel.as_ref().unwrap_or(&empty);
 
-    // The two table runs should come from one git tag.
-    if let (Some(a), Some(b)) = (&sel2, &sel3) {
-        let commits = |s: &Selection| -> std::collections::BTreeSet<String> {
-            s.cells
-                .values()
-                .map(|c| c.s("git_commit").trim_end_matches("-dirty").to_string())
-                .collect()
-        };
-        let (ca, cb) = (commits(a), commits(b));
-        if !ca.is_empty() && !cb.is_empty() && ca != cb {
-            issues.push(Issue::new(
-                Severity::Warn,
-                IssueKind::CommitMismatch,
-                format!("table2-from is at {ca:?} but table3-from is at {cb:?}: both runs should come from one git tag"),
-            ));
-        }
+    // The runs of one report should come from one git tag.
+    let commits: std::collections::BTreeSet<String> = [answers, &sel_setup]
+        .into_iter()
+        .flat_map(|s| s.cells.values())
+        .map(|c| c.s("git_commit").trim_end_matches("-dirty").to_string())
+        .collect();
+    if commits.len() > 1 {
+        issues.push(Issue::new(
+            Severity::Warn,
+            IssueKind::CommitMismatch,
+            format!("the rows come from the git commits {commits:?}: all runs of a report should come from one git tag"),
+        ));
     }
 
-    // Drift and the Table III rule.
+    // Drift against the authors' code.
     let drift = if opts.baselines != BaselineMode::Native && !input.external.is_empty() {
-        drift::compute(t3, &input.external, opts.session)
+        drift::compute(answers, &input.external, opts.session)
     } else {
         DriftTable::default()
     };
     issues.extend(drift.issues.iter().cloned());
 
-    let m2 = model::build_t2(t2);
-    let m3 = model::build_t3(t3, &input.external, &drift, opts.baselines);
+    let model = model::build(answers);
+    let setup_model = model::build_setup(&sel_setup);
 
     // The study CSVs are appended to by every run: keep this scale's rows, and per
     // group only those of the latest run (a resumed study is not counted twice).
@@ -554,11 +576,10 @@ pub fn generate(input: &ReportInput, opts: &ReportOptions) -> Report {
     );
 
     let ctx = values::Ctx {
-        t2,
-        t3,
-        m2: &m2,
-        m3: &m3,
+        sel: answers,
+        m: &model,
         setup: &sel_setup,
+        sm: &setup_model,
         params: &sel_params,
         exp: &exp,
         appb: &appb_rows,
@@ -566,65 +587,46 @@ pub fn generate(input: &ReportInput, opts: &ReportOptions) -> Report {
     };
     let vals = values::compute(&ctx);
 
-    // Verify: missing rows, pin drift, setup contract.
+    // Verify: missing and incomplete rows, pin drift, setup contract.
     if !opts.dev {
-        if let Some(s) = &sel2 {
-            missing_rows(s, &opts.expected.t2, "table2", &mut issues);
-            pin_issues(s, &input.pins, "table2", &mut issues);
-        }
-        if let Some(s) = &sel3 {
-            let ext_ok = |v: &str| {
-                opts.baselines != BaselineMode::Native
-                    && model::T3_ROWS.iter().any(|d| {
-                        v.starts_with(&format!("{}@", d.recipe))
-                            && d.pair.is_some_and(|p| {
-                                let vb = v.rsplit('@').next().and_then(|x| x.parse().ok());
-                                vb.is_some_and(|vb| input.external.vals(p.ext, vb).is_some())
-                            })
-                    })
-            };
-            let (covered, missing): (Vec<&String>, Vec<&String>) = opts
-                .expected
-                .t3
-                .iter()
-                .filter(|v| !s.cells.contains_key(*v))
-                .partition(|v| ext_ok(v));
-            for v in covered {
-                issues.push(Issue::new(
-                    Severity::Warn,
-                    IssueKind::MissingRow,
-                    format!("table3: no native contract row for {v}; the authors' code row is printed with a dagger"),
-                ));
-            }
-            let missing: Vec<String> = missing.into_iter().cloned().collect();
-            missing_rows(s, &missing, "table3", &mut issues);
-            pin_issues(s, &input.pins, "table3", &mut issues);
+        if let Some(s) = &sel {
+            missing_rows(s, &opts.expected.answer, "answer", &mut issues);
+            incomplete_rows(
+                &model::incomplete(&model),
+                &opts.expected.answer,
+                "answer",
+                &mut issues,
+            );
+            pin_issues(s, &input.pins, "answer", &mut issues);
         }
     }
     if !input.setup.is_empty() {
         setup_issues(&sel_setup, &opts.expected.setup, opts.dev, &mut issues);
+        incomplete_rows(
+            &model::setup_incomplete(&setup_model),
+            &opts.expected.setup,
+            "setup",
+            &mut issues,
+        );
     }
 
     let audit = render::audit(&vals);
     let mut files = BTreeMap::new();
     let parts = render::Parts {
         opts,
-        input,
-        sel2: sel2.as_ref(),
-        sel3: sel3.as_ref(),
+        sel: sel.as_ref(),
         setup: &sel_setup,
-        m2: &m2,
-        m3: &m3,
+        m: &model,
+        sm: &setup_model,
         exp: &exp,
         drift: &drift,
         issues: &issues,
         audit: &audit,
-        values: &vals,
     };
     files.insert("tables.tex".to_string(), render::tables_tex(&parts));
+    files.insert("setup.tex".to_string(), render::setup_tex(&parts));
     files.insert("summary.md".to_string(), render::summary(&parts));
     files.insert("est-map.md".to_string(), render::est_map(&audit));
-    files.insert("setup.tex".to_string(), render::setup_tex(&sel_setup));
     files.insert(
         "figures/data/e2_expansion.csv".to_string(),
         expansion::figure_csv(&exp),
@@ -665,11 +667,36 @@ fn read_csv(path: &Path, errors: &mut Vec<(String, String)>) -> Option<Csv> {
     }
 }
 
-/// Read the pins of every `recipes/*.toml` into variant ids.
-fn read_pins(dir: &Path, errors: &mut Vec<(String, String)>) -> Pins {
+/// The pins of recipe texts `(stem, text)` as variant ids.
+fn pins_of(
+    texts: impl IntoIterator<Item = (String, String, String)>,
+    errors: &mut Vec<(String, String)>,
+) -> Pins {
     let mut pins = Pins::new();
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return pins;
+    for (stem, text, name) in texts {
+        match keyword_pir_recipe::pins::read_pins(&text) {
+            Err(e) => errors.push((name, e.to_string())),
+            Ok(map) => {
+                for (key, table) in map {
+                    if !table.is_empty() {
+                        pins.insert(format!("{stem}@{key}"), table);
+                    }
+                }
+            }
+        }
+    }
+    pins
+}
+
+/// Read the pins of every `recipes/*.toml` into variant ids; a directory that
+/// cannot be listed is an error, not an empty pin set.
+fn read_pins(dir: &Path, errors: &mut Vec<(String, String)>) -> Pins {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(e) => e,
+        Err(e) => {
+            errors.push((dir.display().to_string(), e.to_string()));
+            return Pins::new();
+        }
     };
     let mut files: Vec<PathBuf> = entries
         .filter_map(Result::ok)
@@ -677,72 +704,99 @@ fn read_pins(dir: &Path, errors: &mut Vec<(String, String)>) -> Pins {
         .filter(|p| p.extension().is_some_and(|x| x == "toml"))
         .collect();
     files.sort();
+    let mut texts = Vec::new();
     for f in files {
         let Some(stem) = f.file_stem().and_then(|s| s.to_str()).map(String::from) else {
             continue;
         };
-        let name = f.display().to_string();
         match std::fs::read_to_string(&f) {
-            Err(e) => errors.push((name, e.to_string())),
-            Ok(text) => match keyword_pir_recipe::pins::read_pins(&text) {
-                Err(e) => errors.push((name, e.to_string())),
-                Ok(map) => {
-                    for (key, table) in map {
-                        if !table.is_empty() {
-                            pins.insert(format!("{stem}@{key}"), table);
-                        }
-                    }
-                }
-            },
+            Err(e) => errors.push((f.display().to_string(), e.to_string())),
+            Ok(text) => texts.push((stem, text, f.display().to_string())),
         }
     }
-    pins
+    pins_of(texts, errors)
+}
+
+/// The pins of the recipes embedded in the binary.
+fn embedded_pins(errors: &mut Vec<(String, String)>) -> Pins {
+    pins_of(
+        keyword_pir_zoo::EMBEDDED.iter().map(|(stem, text)| {
+            (
+                (*stem).to_string(),
+                (*text).to_string(),
+                format!("embedded recipe {stem}"),
+            )
+        }),
+        errors,
+    )
+}
+
+fn external_of(b: &Path, errors: &mut Vec<(String, String)>) -> External {
+    External {
+        ikpir: read_csv(
+            &b.join("ikpir/ikpir-server/ikpir_headtohead_server_answer.csv"),
+            errors,
+        ),
+        kpir_index: read_csv(&b.join("kpir/kpir-index/kpir_headtohead.csv"), errors),
+        chalamet: read_csv(&b.join("chalamet/chalamet_server_answer.csv"), errors),
+        provenance: read_csv(&b.join("baselines_provenance.csv"), errors),
+    }
+}
+
+/// The rows of `answer.csv` of every directory; a directory without the file is an error.
+fn read_answers(dirs: &[PathBuf], errors: &mut Vec<(String, String)>) -> Vec<Rec> {
+    let mut rows = Vec::new();
+    for d in dirs {
+        let p = d.join("answer.csv");
+        if !p.exists() {
+            errors.push((p.display().to_string(), "no such file".to_string()));
+        }
+        rows.extend(read_csv(&p, errors).map(|c| c.rows).unwrap_or_default());
+    }
+    rows
 }
 
 /// Read the inputs named by `opts`. A file that is absent is "not run"; a file
 /// that exists but cannot be read or parsed becomes a [`ReportInput::load_errors`]
-/// entry (rendered as `error reading <file>`, failing `--verify`).
+/// entry (rendered as `error reading <file>`, failing `--verify`). A `--setup-from`
+/// directory without `setup.csv` is an error.
 pub fn load(opts: &ReportOptions) -> ReportInput {
     let mut errors = Vec::new();
     let rows = |path: PathBuf, errors: &mut Vec<(String, String)>| -> Vec<Rec> {
         read_csv(&path, errors).map(|c| c.rows).unwrap_or_default()
     };
-    let answer = |dir: &Option<PathBuf>, errors: &mut Vec<(String, String)>| {
-        dir.as_ref().map(|d| {
-            let p = d.join("answer.csv");
-            if !p.exists() {
-                errors.push((p.display().to_string(), "no such file".to_string()));
-            }
-            rows(p, errors)
-        })
-    };
-    let table2 = answer(&opts.table2_from, &mut errors);
-    let table3 = answer(&opts.table3_from, &mut errors);
-    let setup = rows(opts.setup_dir().join("setup.csv"), &mut errors);
+    let dirs = opts.answer_dirs();
+    let answer = (!dirs.is_empty()).then(|| read_answers(&dirs, &mut errors));
+    let mut setup = Vec::new();
+    for d in opts.setup_dirs() {
+        let p = d.join("setup.csv");
+        if !opts.setup_from.is_empty() && !p.exists() {
+            errors.push((p.display().to_string(), "no such file".to_string()));
+        }
+        setup.extend(rows(p, &mut errors));
+    }
     let params = rows(opts.params_dir().join("params.csv"), &mut errors);
     let expansion = rows(opts.expansion_dir().join("expansion.csv"), &mut errors);
     let appb = rows(opts.expansion_dir().join("appb.csv"), &mut errors);
-    let b = opts.setup_dir().join("baselines");
-    let external = External {
-        ikpir: read_csv(
-            &b.join("ikpir/ikpir-server/ikpir_headtohead_server_answer.csv"),
-            &mut errors,
-        ),
-        kpir_index: read_csv(&b.join("kpir/kpir-index/kpir_headtohead.csv"), &mut errors),
-        chalamet: read_csv(&b.join("chalamet/chalamet_server_answer.csv"), &mut errors),
-        provenance: read_csv(&b.join("baselines_provenance.csv"), &mut errors),
-    };
+    let external = external_of(&opts.baselines_dir(), &mut errors);
     let pins = match &opts.recipes_dir {
-        Some(d) if !opts.dev => read_pins(d, &mut errors),
+        Some(d) if !opts.dev && d.is_dir() => read_pins(d, &mut errors),
+        Some(_) if !opts.dev => embedded_pins(&mut errors),
         _ => Pins::new(),
     };
     let figure_baseline = opts
         .figure_baseline
         .as_ref()
         .and_then(|p| read_csv(p, &mut errors));
+    let paper_mismatch = opts.paper.as_ref().and_then(|p| match std::fs::read(p) {
+        Err(e) => {
+            errors.push((p.display().to_string(), e.to_string()));
+            None
+        }
+        Ok(bytes) => ids::check_paper(&bytes).err(),
+    });
     ReportInput {
-        table2,
-        table3,
+        answer,
         setup,
         params,
         expansion,
@@ -750,6 +804,7 @@ pub fn load(opts: &ReportOptions) -> ReportInput {
         external,
         pins,
         figure_baseline,
+        paper_mismatch,
         load_errors: errors,
     }
 }
@@ -776,29 +831,37 @@ pub fn write(report: &Report, dir: &Path) -> Result<(), ReportError> {
     Ok(())
 }
 
-/// Compute only the drift table (the `drift` subcommand): the native Table III
-/// rows of `table3_from` against its `baselines/` directory (`results_dir` when
-/// `table3_from` is not given). Writes nothing.
+/// Compute only the drift table (the `drift` subcommand): the native rows of the
+/// answer directories (`table2_from` and `table3_from`, else `results_dir`) against
+/// the `baselines/` directory. Writes nothing.
+///
+/// The check is strict: a file that cannot be read, an answer directory without
+/// `answer.csv` and a run in which nothing was compared are [`Severity::Fail`]
+/// issues of the returned table, so the subcommand cannot pass on an empty input.
 pub fn drift_only(opts: &ReportOptions) -> (DriftTable, Vec<(String, String)>) {
     let mut errors = Vec::new();
-    let dir = opts
-        .table3_from
-        .clone()
-        .unwrap_or_else(|| opts.results_dir.clone());
-    let rows = read_csv(&dir.join("answer.csv"), &mut errors)
-        .map(|c| c.rows)
-        .unwrap_or_default();
-    let tag = if opts.dev { "dev" } else { "t3" };
-    let sel = select::select(&rows, Some(tag), "answer", "answer.csv");
-    let b = opts.setup_dir().join("baselines");
-    let external = External {
-        ikpir: read_csv(
-            &b.join("ikpir/ikpir-server/ikpir_headtohead_server_answer.csv"),
-            &mut errors,
-        ),
-        kpir_index: read_csv(&b.join("kpir/kpir-index/kpir_headtohead.csv"), &mut errors),
-        chalamet: read_csv(&b.join("chalamet/chalamet_server_answer.csv"), &mut errors),
-        provenance: read_csv(&b.join("baselines_provenance.csv"), &mut errors),
-    };
-    (drift::compute(&sel, &external, opts.session), errors)
+    let mut dirs = opts.answer_dirs();
+    if dirs.is_empty() {
+        dirs.push(opts.results_dir.clone());
+    }
+    let rows = read_answers(&dirs, &mut errors);
+    let tags: &[&str] = if opts.dev { &["dev"] } else { &["t2", "t3"] };
+    let sel = select::select(&rows, tags, "answer", "answer.csv");
+    let external = external_of(&opts.baselines_dir(), &mut errors);
+    let mut table = drift::compute(&sel, &external, opts.session);
+    for (f, e) in &errors {
+        table.issues.push(Issue::new(
+            Severity::Fail,
+            IssueKind::BadCsv,
+            format!("error reading {f}: {e}"),
+        ));
+    }
+    if table.compared() == 0 {
+        table.issues.push(Issue::new(
+            Severity::Fail,
+            IssueKind::MissingRow,
+            "drift: nothing was compared (no native row has an external twin)".to_string(),
+        ));
+    }
+    (table, errors)
 }

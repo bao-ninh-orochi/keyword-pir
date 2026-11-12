@@ -1,55 +1,37 @@
-//! Tables II and III as data: which recipe fills which row, the values after the
-//! Table III rule, the bold-best computation and the LaTeX body.
+//! The evaluation tables of the final paper as data: Table II (the merged cost
+//! table, `tab:steps` = `tab:sota`), Table III (`tab:eval-full`, the costs at
+//! 1024 B), Table IV (`tab:eval-params`) and Table V (`tab:eval-setup` with the
+//! phases of LanePIR).
 //!
-//! Row labels use the paper's macros and are a static table keyed by recipe, not
-//! derived from titles. Bold marks, per shape block and numeric column, every
-//! row whose *printed* string equals the printed minimum (ties are all bold:
-//! `0.94` twice, `0` three times). Rows taken from the authors' code take part.
+//! The thirteen rows are a static table keyed by recipe, with the paper's macros
+//! as labels. Every cell is derived from the columns of one selection of
+//! `answer.csv` rows (and of `setup.csv` for Table V) by a rule written once:
+//!
+//! - `query` and `answer` are `query_bytes` and `answer_bytes` in kB, `hint` is
+//!   `hint_bytes` in MB, `time` is `answer_mean_ns` in ms, `e` is `expansion`;
+//! - the matrix of one index PIR query has `rho = query_bytes / (4 q)` rows and
+//!   `omega = answer_bytes / (4 a)` columns (4 B per element of `Z_q`), where
+//!   `q = num_queries` and `a = num_answers`;
+//! - `work` is `answer_runs * rho * omega` elements of `Z_p`, in millions: the
+//!   multiplications of the server's `Answer` runs for one keyword query;
+//! - `d or L` is `L = lanes` when the row has lanes and `d = num_queries` otherwise;
+//! - Table V is the mean, and the sample standard deviation (n - 1), of
+//!   `total_s` over the trials; `hint` is the mean `hint_s` over the mean `total_s`;
+//!   the phases are the means of `fit_s` (the search for rho), `place_s`, `solve_s`
+//!   and `hint_s`, and `other` is the rest of `total_s`.
+//!
+//! Bold marks, per shape block and numeric column, every row whose exact value
+//! equals the exact minimum (the paper: "on exact bytes"). A cell the data does
+//! not give is never filled in: a row whose selection lacks a column becomes
+//! [`Slot::Missing`], which `--verify` reports by column name.
 
-use super::BaselineMode;
-use super::drift::{self, DriftStatus, DriftTable, External, Pair, Vals};
 use super::print;
 use super::select::{Cell, Selection};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Fmt {
-    Cells,
-    Size,
-    Time,
-    Map,
-    Expansion,
-}
+/// The two value sizes of the paper, in the order of the columns.
+pub const SIZES: [u32; 2] = [256, 1024];
 
-fn plain(f: Fmt, x: f64) -> String {
-    match f {
-        Fmt::Cells => print::cells_m(x),
-        Fmt::Size => print::size(x),
-        Fmt::Time => print::time_ms(x),
-        Fmt::Map => print::map_kb(x),
-        Fmt::Expansion => print::expansion(x),
-    }
-}
-
-fn texfmt(f: Fmt, x: f64) -> String {
-    match f {
-        Fmt::Size => print::size_tex(x),
-        other => plain(other, x),
-    }
-}
-
-/// For one numeric column of a block: the bold flag of each row.
-fn bold_flags(f: Fmt, col: &[Option<f64>]) -> Vec<bool> {
-    let min = col.iter().flatten().copied().fold(f64::INFINITY, f64::min);
-    if !min.is_finite() {
-        return vec![false; col.len()];
-    }
-    let target = plain(f, min);
-    col.iter()
-        .map(|v| v.is_some_and(|x| plain(f, x) == target))
-        .collect()
-}
-
-/// Shape of a block of rows.
+/// Shape block of a row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shape {
     /// SimplePIR, `n = 1275`.
@@ -58,522 +40,801 @@ pub enum Shape {
     Tall,
 }
 
-// ---------------------------------------------------------------------------
-// Table II
-// ---------------------------------------------------------------------------
-
-/// Where a Table II row comes from.
+/// Where a row comes from.
 #[derive(Clone, Copy, Debug)]
-pub struct T2Def {
-    /// ID prefix (`T2-S-GEN`).
-    pub prefix: &'static str,
+pub struct RowDef {
+    /// ID infix (`KVS-S`).
+    pub id: &'static str,
     /// Shape block.
     pub shape: Shape,
-    /// Variant id, with the comma.
-    pub variant: &'static str,
-    /// Row label in the paper's macros.
+    /// Base recipe id.
+    pub recipe: &'static str,
+    /// True if the variant id carries `,d3` (the BFF arity of the paper run).
+    pub d3: bool,
+    /// Row label in Tables III to V, in the paper's macros.
     pub label: &'static str,
+    /// Row label in Table II.
+    pub label_ii: &'static str,
+    /// The `\Sigma` of Table II.
+    pub sigma: &'static str,
 }
 
-/// The eight rows of Table II.
+impl RowDef {
+    /// The variant id at a value size.
+    pub fn variant(&self, value_bytes: u32) -> String {
+        let d = if self.d3 { ",d3" } else { "" };
+        format!("{}@{value_bytes}{d}", self.recipe)
+    }
+}
+
+const fn def(
+    id: &'static str,
+    shape: Shape,
+    recipe: &'static str,
+    d3: bool,
+    label: &'static str,
+    sigma: &'static str,
+) -> RowDef {
+    RowDef {
+        id,
+        shape,
+        recipe,
+        d3,
+        label,
+        label_ii: label,
+        sigma,
+    }
+}
+
+/// The thirteen rows, in the order of Tables III to V.
 #[rustfmt::skip]
-pub const T2_ROWS: [T2Def; 8] = [
-    T2Def { prefix: "T2-S-GEN", shape: Shape::Square, variant: "kpir-kvs-s@256,d3", label: "\\kpirkvs, $\\Sigma_{\\mathsf{gen}}$" },
-    T2Def { prefix: "T2-S-PART", shape: Shape::Square, variant: "ibff-s@256,d3", label: "\\ibff-S, $\\Sigma_{\\mathsf{part}}$" },
-    T2Def { prefix: "T2-S-LANE", shape: Shape::Square, variant: "lanepir-s@256", label: "\\lanepir-S, $\\Sigma_{\\mathsf{lane}}$" },
-    T2Def { prefix: "T2-F-GEN", shape: Shape::Tall, variant: "kpir-kvs-f@256,d3", label: "\\kpirkvs, $\\Sigma_{\\mathsf{gen}}$" },
-    T2Def { prefix: "T2-F-PART", shape: Shape::Tall, variant: "ibff-f@256,d3", label: "\\ibff-F, $\\Sigma_{\\mathsf{part}}$" },
-    T2Def { prefix: "T2-F-HOM", shape: Shape::Tall, variant: "ibff-hom-f@256,d3", label: "$\\Sigma_{\\mathsf{hom}}$, $d$ hints" },
-    T2Def { prefix: "T2-F-CHL", shape: Shape::Tall, variant: "chalamet-layout-f@256", label: "\\chalamet layout, one hint" },
-    T2Def { prefix: "T2-F-LANE", shape: Shape::Tall, variant: "lanepir-f@256", label: "\\lanepir-F, $\\Sigma_{\\mathsf{lane}}$" },
+pub const ROWS: [RowDef; 13] = [
+    def("KVS-S", Shape::Square, "kpir-kvs-s", true, "\\kpirkvs", "gen"),
+    def("HASH-S", Shape::Square, "kpir-hash-s", false, "\\kpirhash", "gen"),
+    def("INDEX-S", Shape::Square, "kpir-index-s", false, "\\kpirindex", "lane"),
+    def("PART-S", Shape::Square, "ibff-s", true, "\\mbox{\\ibff-S}", "part"),
+    def("RISE-S", Shape::Square, "risepir-s", false, "\\mbox{\\risepir-S}", "part"),
+    def("LANE-S", Shape::Square, "lanepir-s", false, "\\mbox{\\lanepir-S}", "lane"),
+    def("KVS-F", Shape::Tall, "kpir-kvs-f", true, "\\kpirkvs", "gen"),
+    def("HASH-F", Shape::Tall, "kpir-hash-f", false, "\\kpirhash", "gen"),
+    def("PART-F", Shape::Tall, "ibff-f", true, "\\mbox{\\ibff-F}", "part"),
+    def("HOM-F", Shape::Tall, "ibff-hom-f", true, "\\mbox{\\ibffhom-F}", "hom"),
+    def("CHL-F", Shape::Tall, "chalamet-layout-f", false, "\\chalamet layout", "lane"),
+    def("RISE-F", Shape::Tall, "risepir-f", false, "\\mbox{\\risepir-F}", "part"),
+    def("LANE-F", Shape::Tall, "lanepir-f", false, "\\mbox{\\lanepir-F}", "lane"),
 ];
 
-/// The values of a Table II row.
+/// The order of the rows in Table II: indices into [`ROWS`].
+const ORDER_II: [usize; 13] = [0, 1, 3, 4, 2, 5, 6, 7, 8, 11, 9, 10, 12];
+
+/// The label of a row in Table II.
+fn label_ii(d: &RowDef) -> &'static str {
+    if d.id == "INDEX-S" {
+        "\\kpirindex\\unskip$^{\\ast}$"
+    } else {
+        d.label_ii
+    }
+}
+
+/// What the data gives for one row at one size.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Slot<T> {
+    /// No contract row for the variant.
+    Absent,
+    /// A contract row without a column this table needs.
+    Missing(&'static str),
+    /// The values.
+    Ok(T),
+}
+
+impl<T> Slot<T> {
+    /// The values, if complete.
+    pub fn ok(&self) -> Option<&T> {
+        match self {
+            Slot::Ok(v) => Some(v),
+            _ => None,
+        }
+    }
+}
+
+/// The cost values of one variant, in the units the paper prints.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct T2Vals {
-    /// Server work in multiples of N cells.
-    pub work: f64,
-    /// Index queries.
+pub struct Vals {
+    /// Index queries of a keyword query.
     pub q: u64,
     /// Answers.
     pub a: u64,
-    /// Cells Answer runs on per keyword query, millions.
-    pub cells_m: f64,
+    /// Expansion `e`.
+    pub e: f64,
+    /// Elements of `Z_p` that `Answer` multiplies, millions.
+    pub work_m: f64,
     /// Query, kB.
     pub qry_kb: f64,
     /// Answer, kB.
     pub ans_kb: f64,
     /// Hint, MB.
     pub hint_mb: f64,
-    /// Time, ms.
+    /// Time of `Answer`, ms.
     pub time_ms: f64,
-    /// Aggregation alone, ns (hom only).
+    /// Client map, kB (0 if the variant keeps none).
+    pub map_kb: f64,
+    /// Aggregation alone, ns (`Sigma_hom` only).
     pub agg_ns: Option<f64>,
+    /// `kappa`.
+    pub kappa: u64,
+    /// Cell width `w`.
+    pub w: u64,
+    /// Cells `N` of the index PIR scheme.
+    pub n_cells: u64,
+    /// Lanes `L`, if the adapter has them.
+    pub lanes: Option<u64>,
+    /// Rows `rho` of one query matrix.
+    pub rho: u64,
+    /// Columns `omega` of one query matrix.
+    pub omega: u64,
+    /// `log2` of the index PIR term of `delta`.
+    pub log2_delta: f64,
 }
 
-/// One row of Table II.
-#[derive(Clone, Debug)]
-pub struct T2Row {
-    /// Definition.
-    pub def: T2Def,
-    /// Values; `None` if the row was not run.
-    pub vals: Option<T2Vals>,
+fn col_f(c: &Cell, col: &'static str) -> Result<f64, &'static str> {
+    c.f(col).ok_or(col)
 }
 
-/// Table II.
-#[derive(Clone, Debug, Default)]
-pub struct T2Model {
-    /// The eight rows.
-    pub rows: Vec<T2Row>,
+fn col_u(c: &Cell, col: &'static str) -> Result<u64, &'static str> {
+    c.u(col).ok_or(col)
 }
 
-impl T2Model {
-    /// The row with an ID prefix.
-    pub fn row(&self, prefix: &str) -> Option<&T2Vals> {
-        self.rows
-            .iter()
-            .find(|r| r.def.prefix == prefix)
-            .and_then(|r| r.vals.as_ref())
+#[allow(clippy::cast_precision_loss)]
+fn as_f(x: u64) -> f64 {
+    x as f64
+}
+
+/// The values of a cell, or the name of the first column it lacks.
+///
+/// # Errors
+/// The name of a column that is blank or not a number in some repeat.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::similar_names
+)]
+pub fn vals(c: &Cell) -> Result<Vals, &'static str> {
+    let q = col_u(c, "num_queries")?;
+    let a = col_u(c, "num_answers")?;
+    if q == 0 {
+        return Err("num_queries");
     }
-}
-
-fn t2_vals(c: &Cell) -> Option<T2Vals> {
-    Some(T2Vals {
-        work: c.f("work_factor")?,
-        q: c.u("num_queries")?,
-        a: c.u("num_answers")?,
-        cells_m: c.f("cells_touched")? / 1e6,
-        qry_kb: c.f("query_bytes")? / 1e3,
-        ans_kb: c.f("answer_bytes")? / 1e3,
-        hint_mb: c.f("hint_bytes")? / 1e6,
-        time_ms: c.f("answer_mean_ns")? / 1e6,
+    if a == 0 {
+        return Err("num_answers");
+    }
+    let runs = col_u(c, "answer_runs")?;
+    let qb = col_f(c, "query_bytes")?;
+    let ab = col_f(c, "answer_bytes")?;
+    let rho = (qb / 4.0 / as_f(q)).round();
+    let omega = (ab / 4.0 / as_f(a)).round();
+    Ok(Vals {
+        q,
+        a,
+        e: col_f(c, "expansion")?,
+        work_m: as_f(runs) * rho * omega / 1e6,
+        qry_kb: qb / 1e3,
+        ans_kb: ab / 1e3,
+        hint_mb: col_f(c, "hint_bytes")? / 1e6,
+        time_ms: col_f(c, "answer_mean_ns")? / 1e6,
+        map_kb: c.f("map_bytes").unwrap_or(0.0) / 1e3,
         agg_ns: c.f("agg_mean_ns"),
+        kappa: col_u(c, "kappa")?,
+        w: col_u(c, "w")?,
+        n_cells: col_u(c, "cells_total")?,
+        lanes: c.u("lanes").filter(|l| *l > 0),
+        rho: rho as u64,
+        omega: omega as u64,
+        log2_delta: col_f(c, "log2_delta_pi")?,
     })
 }
 
-/// Build Table II from a selection.
-pub fn build_t2(sel: &Selection) -> T2Model {
-    T2Model {
-        rows: T2_ROWS
+/// One row of Tables II to IV: the values at 256 B and at 1024 B.
+#[derive(Clone, Debug)]
+pub struct Row {
+    /// Definition.
+    pub def: RowDef,
+    /// `[256 B, 1024 B]`.
+    pub at: [Slot<Vals>; 2],
+}
+
+/// Tables II to IV.
+#[derive(Clone, Debug, Default)]
+pub struct Model {
+    /// The thirteen rows, in the order of [`ROWS`].
+    pub rows: Vec<Row>,
+}
+
+impl Model {
+    /// The row of an ID infix.
+    pub fn row(&self, id: &str) -> Option<&Row> {
+        self.rows.iter().find(|r| r.def.id == id)
+    }
+
+    /// The complete values of a row at `SIZES[i]`.
+    pub fn v(&self, id: &str, i: usize) -> Option<&Vals> {
+        self.row(id)?.at[i].ok()
+    }
+}
+
+/// Build the model from the selected answer rows.
+pub fn build(sel: &Selection) -> Model {
+    Model {
+        rows: ROWS
             .iter()
-            .map(|d| T2Row {
+            .map(|d| Row {
                 def: *d,
-                vals: sel.get(d.variant).and_then(t2_vals),
+                at: SIZES.map(|vb| match sel.get(&d.variant(vb)) {
+                    None => Slot::Absent,
+                    Some(c) => vals(c).map_or_else(Slot::Missing, Slot::Ok),
+                }),
             })
             .collect(),
     }
 }
 
-/// The printed strings (plain) of a Table II field: `WORK`, `Q`, `A`, `CELLS`,
-/// `QRY`, `ANS`, `HINT`, `TIME`.
-pub fn t2_field(v: &T2Vals, field: &str) -> Option<String> {
-    Some(match field {
-        "WORK" => print::int(v.work),
-        "Q" => v.q.to_string(),
-        "A" => v.a.to_string(),
-        "CELLS" => print::cells_m(v.cells_m),
-        "QRY" => print::size(v.qry_kb),
-        "ANS" => print::size(v.ans_kb),
-        "HINT" => print::size(v.hint_mb),
-        "TIME" => print::time_ms(v.time_ms),
-        _ => return None,
-    })
-}
-
-fn t2_columns(rows: &[&T2Row]) -> Vec<(Fmt, Vec<Option<f64>>)> {
-    let col = |g: fn(&T2Vals) -> f64| -> Vec<Option<f64>> {
-        rows.iter().map(|r| r.vals.as_ref().map(g)).collect()
-    };
-    vec![
-        (Fmt::Cells, col(|v| v.cells_m)),
-        (Fmt::Size, col(|v| v.qry_kb)),
-        (Fmt::Size, col(|v| v.ans_kb)),
-        (Fmt::Size, col(|v| v.hint_mb)),
-        (Fmt::Time, col(|v| v.time_ms)),
-    ]
-}
-
-/// The LaTeX body of Table II (group headings and rows, no rules at the ends).
-pub fn t2_tex(m: &T2Model) -> String {
-    let mut out = String::from("% BEGIN tab:steps\n");
-    for (shape, heading) in [
-        (Shape::Square, "Square shape (\\simplepir), $n=1275$"),
-        (Shape::Tall, "Tall shape (\\frodo), $n=1566$"),
-    ] {
-        if shape == Shape::Tall {
-            out.push_str("\\midrule\n");
-        }
-        out.push_str(&format!(
-            "\\multicolumn{{7}}{{@{{}}l}}{{\\textit{{{heading}}}}}\\\\\n"
-        ));
-        let rows: Vec<&T2Row> = m.rows.iter().filter(|r| r.def.shape == shape).collect();
-        let cols = t2_columns(&rows);
-        let bold: Vec<Vec<bool>> = cols.iter().map(|(f, c)| bold_flags(*f, c)).collect();
-        for (i, r) in rows.iter().enumerate() {
-            let Some(v) = &r.vals else {
-                out.push_str(&format!(
-                    "{} & \\multicolumn{{6}}{{c}}{{not run}} \\\\\n",
-                    r.def.label
-                ));
-                continue;
-            };
-            let wqa = format!("${}{{\\cdot}}{}{{\\cdot}}{}$", print::int(v.work), v.q, v.a);
-            let mut cells = vec![wqa];
-            for (k, (f, c)) in cols.iter().enumerate() {
-                let x = c[i].unwrap_or(f64::NAN);
-                let s = texfmt(*f, x);
-                let mut cell = print::math(&s, bold[k][i]);
-                // The hom time is measured directly (N10); the dagger points to the footnote.
-                if r.def.prefix == "T2-F-HOM" && k == 4 {
-                    cell = if bold[k][i] {
-                        format!("$\\mathbf{{{s}}}^{{\\dagger}}$")
-                    } else {
-                        format!("${s}^{{\\dagger}}$")
-                    };
-                }
-                cells.push(cell);
+/// The columns an expected variant lacks, as `(variant, column)`, for `--verify`.
+pub fn incomplete(m: &Model) -> Vec<(String, &'static str)> {
+    let mut out = Vec::new();
+    for r in &m.rows {
+        for (i, vb) in SIZES.iter().enumerate() {
+            if let Slot::Missing(col) = r.at[i] {
+                out.push((r.def.variant(*vb), col));
             }
-            out.push_str(&format!("{} & {} \\\\\n", r.def.label, cells.join(" & ")));
         }
-    }
-    out.push_str("% END tab:steps\n");
-    // The footnote of the hom row: measured directly, Sigma_part beside it.
-    if let (Some(hom), Some(part)) = (m.row("T2-F-HOM"), m.row("T2-F-PART")) {
-        out.push_str("% BEGIN tab:steps-notes\n");
-        let agg = hom.agg_ns.map_or_else(String::new, |a| {
-            format!(
-                ", of which $\\Agg$ alone takes ${:.2}$\\,\\textmu s",
-                a / 1e3
-            )
-        });
-        out.push_str(&format!(
-            "$^{{\\dagger}}$Measured: $d$ partial answers plus $\\Agg$, ${}$\\,ms against ${}$\\,ms for the \
-             $\\Sigma_{{\\mathsf{{part}}}}$ row{agg}.\n",
-            print::time_ms(hom.time_ms),
-            print::time_ms(part.time_ms)
-        ));
-        out.push_str("% END tab:steps-notes\n");
     }
     out
 }
 
 // ---------------------------------------------------------------------------
-// Table III
+// Cells
 // ---------------------------------------------------------------------------
 
-/// Where a Table III row comes from.
-#[derive(Clone, Copy, Debug)]
-pub struct T3Def {
-    /// ID prefix (`T3-LANE-S`).
-    pub prefix: &'static str,
-    /// Shape block.
-    pub shape: Shape,
-    /// Base recipe.
-    pub recipe: &'static str,
-    /// Row label in the paper's macros.
-    pub label: &'static str,
-    /// The drift pair, if the row has an external twin.
-    pub pair: Option<Pair>,
+/// How a number prints.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    /// A count.
+    Int,
+    /// Sizes and work: the three tiers of [`print::size`].
+    Size,
+    /// Milliseconds.
+    Time,
+    /// Expansion, three decimals.
+    Exp,
 }
 
-const fn pair(i: usize) -> Option<Pair> {
-    Some(drift::PAIRS[i])
+/// `(plain, LaTeX)` text of a number: the LaTeX form has the thin spaces.
+fn text(kind: Kind, x: f64) -> (String, String) {
+    match kind {
+        Kind::Int => {
+            let p = print::int(x);
+            let t = print::group_thousands(&p);
+            (p, t)
+        }
+        Kind::Size => (print::size(x), print::size_tex(x)),
+        Kind::Time => {
+            let p = print::time_ms(x);
+            (p.clone(), p)
+        }
+        Kind::Exp => {
+            let p = print::expansion(x);
+            (p.clone(), p)
+        }
+    }
 }
 
-/// The six rows of Table III.
-#[rustfmt::skip]
-pub const T3_ROWS: [T3Def; 6] = [
-    T3Def { prefix: "T3-KPI-S", shape: Shape::Square, recipe: "kpir-index-s", label: "\\kpirindex", pair: pair(0) },
-    T3Def { prefix: "T3-RISE-S", shape: Shape::Square, recipe: "risepir-s", label: "\\risepir-S", pair: pair(1) },
-    T3Def { prefix: "T3-LANE-S", shape: Shape::Square, recipe: "lanepir-s", label: "\\lanepir-S", pair: None },
-    T3Def { prefix: "T3-CHAL-F", shape: Shape::Tall, recipe: "chalamet-f", label: "\\chalamet", pair: pair(3) },
-    T3Def { prefix: "T3-RISE-F", shape: Shape::Tall, recipe: "risepir-f", label: "\\risepir-F", pair: pair(2) },
-    T3Def { prefix: "T3-LANE-F", shape: Shape::Tall, recipe: "lanepir-f", label: "\\lanepir-F", pair: None },
+/// For one column of a block: the bold flag of each row (exact minimum).
+#[allow(clippy::float_cmp)]
+fn bold_flags(col: &[Option<f64>]) -> Vec<bool> {
+    let min = col.iter().flatten().copied().fold(f64::INFINITY, f64::min);
+    col.iter().map(|v| v.is_some_and(|x| x == min)).collect()
+}
+
+fn d_or_l(v: &Vals, plain: bool) -> String {
+    let (k, x) = v.lanes.map_or(("d", v.q), |l| ("L", l));
+    if plain {
+        format!("{k}={x}")
+    } else {
+        format!("{k}{{=}}{x}")
+    }
+}
+
+/// The plain text of a Table II field of a row: `Q`, `A`, `E`, `WORK`, `QRY`,
+/// `ANS`, `HINT` (at 256 B), `T256` and `T1K`.
+pub fn t2_field(r: &Row, field: &str) -> Option<String> {
+    let v = r.at[0].ok();
+    let k = r.at[1].ok();
+    #[allow(clippy::cast_precision_loss)]
+    Some(match field {
+        "Q" => v?.q.to_string(),
+        "A" => v?.a.to_string(),
+        "E" => text(Kind::Exp, v?.e).0,
+        "WORK" => text(Kind::Size, v?.work_m).0,
+        "QRY" => text(Kind::Size, v?.qry_kb).0,
+        "ANS" => text(Kind::Size, v?.ans_kb).0,
+        "HINT" => text(Kind::Size, v?.hint_mb).0,
+        "T256" => text(Kind::Time, v?.time_ms).0,
+        "T1K" => text(Kind::Time, k?.time_ms).0,
+        _ => return None,
+    })
+}
+
+/// The plain text of a Table III field (the 1024 B values): `QRY`, `ANS`,
+/// `HINT`, `E`, `WORK`, `TIME`.
+pub fn t3_field(r: &Row, field: &str) -> Option<String> {
+    let v = r.at[1].ok()?;
+    Some(match field {
+        "QRY" => text(Kind::Size, v.qry_kb).0,
+        "ANS" => text(Kind::Size, v.ans_kb).0,
+        "HINT" => text(Kind::Size, v.hint_mb).0,
+        "E" => text(Kind::Exp, v.e).0,
+        "WORK" => text(Kind::Size, v.work_m).0,
+        "TIME" => text(Kind::Time, v.time_ms).0,
+        _ => return None,
+    })
+}
+
+/// The plain text of a Table IV field at a size: `KAPPA`, `W`, `N`, `E`, `DL`
+/// (`d=3` or `L=77`), `RHO`, `OMEGA`, `DELTA`.
+pub fn t4_field(r: &Row, size: usize, field: &str) -> Option<String> {
+    let v = r.at[size].ok()?;
+    #[allow(clippy::cast_precision_loss)]
+    Some(match field {
+        "KAPPA" => v.kappa.to_string(),
+        "W" => v.w.to_string(),
+        "N" => v.n_cells.to_string(),
+        "E" => text(Kind::Exp, v.e).0,
+        "DL" => d_or_l(v, true),
+        "RHO" => v.rho.to_string(),
+        "OMEGA" => v.omega.to_string(),
+        "DELTA" => format!("{:.1}", v.log2_delta),
+        _ => return None,
+    })
+}
+
+const NOT_RUN: &str = "not run";
+
+fn heading(out: &mut String, cols: usize, shape: Shape, with_n: bool) {
+    let h = match (shape, with_n) {
+        (Shape::Square, true) => "\\simplepir, $n=1275$",
+        (Shape::Tall, true) => "\\frodo, $n=1566$",
+        (Shape::Square, false) => "\\simplepir",
+        (Shape::Tall, false) => "\\frodo",
+    };
+    out.push_str(&format!(
+        "\\multicolumn{{{cols}}}{{@{{}}l}}{{\\textit{{{h}}}}}\\\\\n"
+    ));
+}
+
+fn unavailable(out: &mut String, label: &str, cols: usize, why: &str) {
+    out.push_str(&format!(
+        "{label} & \\multicolumn{{{}}}{{c}}{{{why}}} \\\\\n",
+        cols - 1
+    ));
+}
+
+fn math(s: &str, bold: bool) -> String {
+    print::math(s, bold)
+}
+
+/// Rows of a table: the block structure shared by Tables II to V. `rows` are the
+/// row indices in table order; `emit` writes one row given its position.
+fn blocks(
+    out: &mut String,
+    cols: usize,
+    with_n: bool,
+    order: &[usize],
+    mut emit: impl FnMut(&mut String, usize, &[usize]),
+) {
+    for shape in [Shape::Square, Shape::Tall] {
+        if shape == Shape::Tall {
+            out.push_str("\\midrule\n");
+        }
+        heading(out, cols, shape, with_n);
+        let block: Vec<usize> = order
+            .iter()
+            .copied()
+            .filter(|i| ROWS[*i].shape == shape)
+            .collect();
+        for (pos, i) in block.iter().enumerate() {
+            emit(out, pos, &block);
+            let _ = i;
+        }
+    }
+}
+
+/// Bold flags of a column over the rows of a block.
+fn column(rows: &[Row], block: &[usize], size: usize, get: impl Fn(&Vals) -> f64) -> Vec<bool> {
+    let col: Vec<Option<f64>> = block
+        .iter()
+        .map(|i| rows[*i].at[size].ok().map(&get))
+        .collect();
+    bold_flags(&col)
+}
+
+/// `% BEGIN tab:steps` ... `% END tab:steps`: the body of Table II.
+pub fn t2_tex(m: &Model) -> String {
+    let mut out = String::from("% BEGIN tab:steps\n");
+    let mut flags: Vec<Vec<bool>> = Vec::new();
+    blocks(&mut out, 10, true, &ORDER_II, |out, pos, block| {
+        if pos == 0 {
+            flags = vec![
+                column(&m.rows, block, 0, |v| v.e),
+                column(&m.rows, block, 0, |v| v.work_m),
+                column(&m.rows, block, 0, |v| v.qry_kb),
+                column(&m.rows, block, 0, |v| v.ans_kb),
+                column(&m.rows, block, 0, |v| v.hint_mb),
+                column(&m.rows, block, 0, |v| v.time_ms),
+                column(&m.rows, block, 1, |v| v.time_ms),
+            ];
+        }
+        let r = &m.rows[block[pos]];
+        let label = label_ii(&r.def);
+        let (Some(a), Some(b)) = (r.at[0].ok(), r.at[1].ok()) else {
+            let why = if matches!(r.at[0], Slot::Missing(_)) || matches!(r.at[1], Slot::Missing(_))
+            {
+                "incomplete"
+            } else {
+                NOT_RUN
+            };
+            unavailable(out, label, 10, why);
+            return;
+        };
+        let bold = |k: usize| flags[k][pos];
+        let cell = |k: usize, kind: Kind, x: f64| math(&text(kind, x).1, bold(k));
+        out.push_str(&format!(
+            "{label} & $\\mathsf{{{}}}$ & ${}$, ${}$ & {} & {} & {} & {} & {} & {} & {} \\\\\n",
+            r.def.sigma,
+            a.q,
+            a.a,
+            cell(0, Kind::Exp, a.e),
+            cell(1, Kind::Size, a.work_m),
+            cell(2, Kind::Size, a.qry_kb),
+            cell(3, Kind::Size, a.ans_kb),
+            cell(4, Kind::Size, a.hint_mb),
+            cell(5, Kind::Time, a.time_ms),
+            cell(6, Kind::Time, b.time_ms),
+        ));
+    });
+    out.push_str("% END tab:steps\n");
+    out
+}
+
+/// `% BEGIN tab:eval-full` ... `% END tab:eval-full`: the body of Table III.
+pub fn t3_tex(m: &Model) -> String {
+    let order: Vec<usize> = (0..ROWS.len()).collect();
+    let mut out = String::from("% BEGIN tab:eval-full\n");
+    let mut flags: Vec<Vec<bool>> = Vec::new();
+    blocks(&mut out, 7, true, &order, |out, pos, block| {
+        if pos == 0 {
+            flags = vec![
+                column(&m.rows, block, 1, |v| v.qry_kb),
+                column(&m.rows, block, 1, |v| v.ans_kb),
+                column(&m.rows, block, 1, |v| v.hint_mb),
+                column(&m.rows, block, 1, |v| v.e),
+                column(&m.rows, block, 1, |v| v.work_m),
+                column(&m.rows, block, 1, |v| v.time_ms),
+            ];
+        }
+        let r = &m.rows[block[pos]];
+        let Some(v) = r.at[1].ok() else {
+            let why = if matches!(r.at[1], Slot::Missing(_)) {
+                "incomplete"
+            } else {
+                NOT_RUN
+            };
+            unavailable(out, r.def.label, 7, why);
+            return;
+        };
+        let cell = |k: usize, kind: Kind, x: f64| math(&text(kind, x).1, flags[k][pos]);
+        out.push_str(&format!(
+            "{} & {} & {} & {} & {} & {} & {} \\\\\n",
+            r.def.label,
+            cell(0, Kind::Size, v.qry_kb),
+            cell(1, Kind::Size, v.ans_kb),
+            cell(2, Kind::Size, v.hint_mb),
+            cell(3, Kind::Exp, v.e),
+            cell(4, Kind::Size, v.work_m),
+            cell(5, Kind::Time, v.time_ms),
+        ));
+    });
+    out.push_str("% END tab:eval-full\n");
+    out
+}
+
+/// `% BEGIN tab:eval-params` ... `% END tab:eval-params`: the body of Table IV.
+pub fn t4_tex(m: &Model) -> String {
+    let order: Vec<usize> = (0..ROWS.len()).collect();
+    let mut out = String::from("% BEGIN tab:eval-params\n");
+    blocks(&mut out, 17, true, &order, |out, pos, block| {
+        let r = &m.rows[block[pos]];
+        let (Some(a), Some(b)) = (r.at[0].ok(), r.at[1].ok()) else {
+            let why = if matches!(r.at[0], Slot::Missing(_)) || matches!(r.at[1], Slot::Missing(_))
+            {
+                "incomplete"
+            } else {
+                NOT_RUN
+            };
+            unavailable(out, r.def.label, 17, why);
+            return;
+        };
+        let half = |v: &Vals| {
+            [
+                math(&v.kappa.to_string(), false),
+                math(&v.w.to_string(), false),
+                math(&text(Kind::Int, as_f(v.n_cells)).1, false),
+                math(&text(Kind::Exp, v.e).1, false),
+                math(&d_or_l(v, false), false),
+                math(&text(Kind::Int, as_f(v.rho)).1, false),
+                math(&text(Kind::Int, as_f(v.omega)).1, false),
+                math(&format!("{:.1}", v.log2_delta), false),
+            ]
+            .join(" & ")
+        };
+        out.push_str(&format!(
+            "{} & {} & {} \\\\\n",
+            r.def.label,
+            half(a),
+            half(b)
+        ));
+    });
+    out.push_str("% END tab:eval-params\n");
+    out
+}
+
+// ---------------------------------------------------------------------------
+// Table V
+// ---------------------------------------------------------------------------
+
+/// The setup of one variant over its trials, seconds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SetupStats {
+    /// Mean of `total_s`.
+    pub total: f64,
+    /// Sample standard deviation of `total_s`.
+    pub sd: f64,
+    /// Mean `hint_s` over mean `total_s`, percent.
+    pub hint_share: f64,
+    /// Mean `fit_s`, the search for rho.
+    pub search: f64,
+    /// Mean `place_s`.
+    pub place: f64,
+    /// Mean `solve_s`.
+    pub solve: f64,
+    /// Mean `hint_s`.
+    pub hint: f64,
+    /// `total` less the four phases.
+    pub other: f64,
+}
+
+/// The statistics of a setup cell, or the first column it lacks.
+///
+/// # Errors
+/// The name of a column that is blank or not a number in some trial.
+pub fn setup_stats(c: &Cell) -> Result<SetupStats, &'static str> {
+    let total = col_f(c, "total_s")?;
+    let hint = col_f(c, "hint_s")?;
+    let search = col_f(c, "fit_s")?;
+    let place = col_f(c, "place_s")?;
+    let solve = col_f(c, "solve_s")?;
+    let totals: Vec<f64> = c
+        .recs
+        .iter()
+        .filter_map(|r| r.get("total_s")?.parse().ok())
+        .collect();
+    let n = as_f(totals.len() as u64);
+    let sd = if totals.len() < 2 {
+        0.0
+    } else {
+        (totals.iter().map(|t| (t - total).powi(2)).sum::<f64>() / (n - 1.0)).sqrt()
+    };
+    Ok(SetupStats {
+        total,
+        sd,
+        hint_share: 100.0 * hint / total,
+        search,
+        place,
+        solve,
+        hint,
+        other: total - search - place - solve - hint,
+    })
+}
+
+/// One row of Table V.
+#[derive(Clone, Debug)]
+pub struct SetupRow {
+    /// Definition.
+    pub def: RowDef,
+    /// `[256 B, 1024 B]`.
+    pub at: [Slot<SetupStats>; 2],
+}
+
+/// Table V.
+#[derive(Clone, Debug, Default)]
+pub struct SetupModel {
+    /// The thirteen rows, in the order of [`ROWS`].
+    pub rows: Vec<SetupRow>,
+}
+
+impl SetupModel {
+    /// The row of an ID infix.
+    pub fn row(&self, id: &str) -> Option<&SetupRow> {
+        self.rows.iter().find(|r| r.def.id == id)
+    }
+
+    /// The statistics of a row at `SIZES[i]`.
+    pub fn s(&self, id: &str, i: usize) -> Option<&SetupStats> {
+        self.row(id)?.at[i].ok()
+    }
+}
+
+/// Build Table V from the selected setup rows.
+pub fn build_setup(sel: &Selection) -> SetupModel {
+    SetupModel {
+        rows: ROWS
+            .iter()
+            .map(|d| SetupRow {
+                def: *d,
+                at: SIZES.map(|vb| match sel.get(&d.variant(vb)) {
+                    None => Slot::Absent,
+                    Some(c) => setup_stats(c).map_or_else(Slot::Missing, Slot::Ok),
+                }),
+            })
+            .collect(),
+    }
+}
+
+/// The columns an expected setup variant lacks.
+pub fn setup_incomplete(m: &SetupModel) -> Vec<(String, &'static str)> {
+    let mut out = Vec::new();
+    for r in &m.rows {
+        for (i, vb) in SIZES.iter().enumerate() {
+            if let Slot::Missing(col) = r.at[i] {
+                out.push((r.def.variant(*vb), col));
+            }
+        }
+    }
+    out
+}
+
+/// The plain text of a Table V field at a size: `TOTAL`, `SD`, `HINT` (percent).
+pub fn t5_field(r: &SetupRow, size: usize, field: &str) -> Option<String> {
+    let s = r.at[size].ok()?;
+    Some(match field {
+        "TOTAL" => format!("{:.1}", s.total),
+        "SD" => format!("{:.1}", s.sd),
+        "HINT" => format!("{:.1}", s.hint_share),
+        _ => return None,
+    })
+}
+
+/// The phases of the four LanePIR setups of Table V: `(ID, recipe, size index)`.
+pub const PHASE_ROWS: [(&str, &str, usize); 4] = [
+    ("S-256", "LANE-S", 0),
+    ("F-256", "LANE-F", 0),
+    ("S-1K", "LANE-S", 1),
+    ("F-1K", "LANE-F", 1),
 ];
 
-/// Which numbers a Table III row prints.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum RowSource {
-    /// Our native run.
-    Native,
-    /// Native, but it differs from the authors' code by 5 to 10 percent (footnote).
-    NativeWarn(String),
-    /// The authors' code (dagger): the pair failed the drift check, or the native
-    /// row was cut, or `--baselines external` was asked for.
-    Authors,
-    /// Neither exists.
-    Missing,
-}
-
-/// A Table III row.
-#[derive(Clone, Debug)]
-pub struct T3Row {
-    /// Definition.
-    pub def: T3Def,
-    /// What was printed.
-    pub source: RowSource,
-    /// Values at 256 B (sizes, map, e, `time_ms`) and the 1 kB time.
-    pub at256: Vals,
-    /// The 1 kB time, ms.
-    pub t1k: Option<f64>,
-}
-
-/// Table III.
-#[derive(Clone, Debug, Default)]
-pub struct T3Model {
-    /// The six rows.
-    pub rows: Vec<T3Row>,
-}
-
-impl T3Model {
-    /// The row with an ID prefix.
-    pub fn row(&self, prefix: &str) -> Option<&T3Row> {
-        self.rows.iter().find(|r| r.def.prefix == prefix)
-    }
-
-    /// The 256 B values of a row, if it has any.
-    pub fn v(&self, prefix: &str) -> Option<&Vals> {
-        let r = self.row(prefix)?;
-        (r.source != RowSource::Missing).then_some(&r.at256)
-    }
-}
-
-fn overlay(ext: Vals, nat: Vals) -> Vals {
-    Vals {
-        time_ms: ext.time_ms.or(nat.time_ms),
-        qry_kb: ext.qry_kb.or(nat.qry_kb),
-        ans_kb: ext.ans_kb.or(nat.ans_kb),
-        hint_mb: ext.hint_mb.or(nat.hint_mb),
-        map_kb: ext.map_kb.or(nat.map_kb),
-        e: ext.e.or(nat.e),
-    }
-}
-
-/// Build Table III with the rule of [`drift`] (module docs): `Both` prints native
-/// unless the pair FAILs (authors' code, dagger) or the native row is missing;
-/// `External` prints the authors' code for every pair row that has one; `Native`
-/// prints native only.
-pub fn build_t3(
-    sel: &Selection,
-    ext: &External,
-    drift: &DriftTable,
-    mode: BaselineMode,
-) -> T3Model {
-    let mut rows = Vec::new();
-    for def in T3_ROWS {
-        let nat256 = drift::native_vals(sel, def.recipe, 256);
-        let nat1k = drift::native_vals(sel, def.recipe, 1024);
-        let ext256 = def.pair.and_then(|p| ext.vals(p.ext, 256));
-        let ext1k = def.pair.and_then(|p| ext.vals(p.ext, 1024));
-        let native_ok = nat256.is_some();
-        let verdict = def.pair.and_then(|p| drift.pair_status(p.id));
-        let use_ext = match mode {
-            BaselineMode::Native => false,
-            BaselineMode::External => ext256.is_some(),
-            BaselineMode::Both => {
-                ext256.is_some() && (!native_ok || verdict == Some(DriftStatus::Fail))
-            }
-        };
-        let (source, at256, t1k) = if use_ext {
-            let e256 = ext256.unwrap_or_default();
-            let at = overlay(e256, nat256.unwrap_or_default());
-            let t1k = ext1k
-                .and_then(|v| v.time_ms)
-                .or(nat1k.and_then(|v| v.time_ms));
-            (RowSource::Authors, at, t1k)
-        } else if let Some(n) = nat256 {
-            let warn = mode == BaselineMode::Both && verdict == Some(DriftStatus::Warn);
-            let src = if let (true, Some(p)) = (warn, def.pair) {
-                RowSource::NativeWarn(drift.time_note(p.id))
-            } else {
-                RowSource::Native
-            };
-            (src, n, nat1k.and_then(|v| v.time_ms))
-        } else {
-            (RowSource::Missing, Vals::default(), None)
-        };
-        rows.push(T3Row {
-            def,
-            source,
-            at256,
-            t1k,
-        });
-    }
-    T3Model { rows }
-}
-
-/// The printed strings (plain) of a Table III field: `QRY`, `ANS`, `HINT`, `MAP`,
-/// `E`, `T256`, `T1K`.
-pub fn t3_field(r: &T3Row, field: &str) -> Option<String> {
-    if r.source == RowSource::Missing {
-        return None;
-    }
-    let v = &r.at256;
-    Some(match field {
-        "QRY" => print::size(v.qry_kb?),
-        "ANS" => print::size(v.ans_kb?),
-        "HINT" => print::size(v.hint_mb?),
-        "MAP" => print::map_kb(v.map_kb.unwrap_or(0.0)),
-        "E" => print::expansion(v.e?),
-        "T256" => print::time_ms(v.time_ms?),
-        "T1K" => print::time_ms(r.t1k?),
+/// The plain text of a phase: `SEARCH`, `PLACE`, `SOLVE`, `HINT`, `OTHER`.
+pub fn phase_field(s: &SetupStats, field: &str) -> Option<String> {
+    let x = match field {
+        "SEARCH" => s.search,
+        "PLACE" => s.place,
+        "SOLVE" => s.solve,
+        "HINT" => s.hint,
+        "OTHER" => s.other,
         _ => return None,
-    })
-}
-
-fn t3_columns(rows: &[&T3Row]) -> Vec<(Fmt, Vec<Option<f64>>)> {
-    let col = |g: &dyn Fn(&T3Row) -> Option<f64>| -> Vec<Option<f64>> {
-        rows.iter()
-            .map(|r| {
-                if r.source == RowSource::Missing {
-                    None
-                } else {
-                    g(r)
-                }
-            })
-            .collect()
     };
-    vec![
-        (Fmt::Size, col(&|r| r.at256.qry_kb)),
-        (Fmt::Size, col(&|r| r.at256.ans_kb)),
-        (Fmt::Size, col(&|r| r.at256.hint_mb)),
-        (Fmt::Map, col(&|r| Some(r.at256.map_kb.unwrap_or(0.0)))),
-        (Fmt::Expansion, col(&|r| r.at256.e)),
-        (Fmt::Time, col(&|r| r.at256.time_ms)),
-        (Fmt::Time, col(&|r| r.t1k)),
-    ]
+    Some(format!("{x:.2}"))
 }
 
-/// The LaTeX body of Table III.
-pub fn t3_tex(m: &T3Model) -> String {
-    let mut out = String::from("% BEGIN tab:sota\n");
-    let mut notes: Vec<String> = Vec::new();
-    for (shape, heading) in [
-        (Shape::Square, "Square shape (\\simplepir), $n=1275$"),
-        (Shape::Tall, "Tall shape (\\frodo), $n=1566$"),
-    ] {
-        if shape == Shape::Tall {
-            out.push_str("\\midrule\n");
-        }
-        out.push_str(&format!(
-            "\\multicolumn{{8}}{{@{{}}l}}{{\\textit{{{heading}}}}}\\\\\n"
-        ));
-        let rows: Vec<&T3Row> = m.rows.iter().filter(|r| r.def.shape == shape).collect();
-        let cols = t3_columns(&rows);
-        let bold: Vec<Vec<bool>> = cols.iter().map(|(f, c)| bold_flags(*f, c)).collect();
-        for (i, r) in rows.iter().enumerate() {
-            let mark = match &r.source {
-                RowSource::Authors => "$^{\\dagger}$",
-                RowSource::NativeWarn(_) => "$^{\\ddagger}$",
-                _ => "",
+/// `% BEGIN tab:eval-setup` and `% BEGIN tab:eval-phases`: the bodies of Table V.
+pub fn t5_tex(m: &SetupModel) -> String {
+    let order: Vec<usize> = (0..ROWS.len()).collect();
+    let mut out = String::from("% BEGIN tab:eval-setup\n");
+    blocks(&mut out, 5, false, &order, |out, pos, block| {
+        let r = &m.rows[block[pos]];
+        let (Some(a), Some(b)) = (r.at[0].ok(), r.at[1].ok()) else {
+            let why = if matches!(r.at[0], Slot::Missing(_)) || matches!(r.at[1], Slot::Missing(_))
+            {
+                "incomplete"
+            } else {
+                NOT_RUN
             };
-            if r.source == RowSource::Missing {
-                out.push_str(&format!(
-                    "{} & \\multicolumn{{7}}{{c}}{{not run}} \\\\\n",
-                    r.def.label
-                ));
-                continue;
-            }
-            if let RowSource::NativeWarn(note) = &r.source {
-                notes.push(format!(
-                    "$^{{\\ddagger}}$Native {}; it differs from the authors' code by {note}.",
-                    r.def.label
-                ));
-            }
-            if r.source == RowSource::Authors {
-                notes.push(format!(
-                    "$^{{\\dagger}}$Authors' code for {}, measured in the same session; the native row is in the artifact.",
-                    r.def.label
-                ));
-            }
-            let mut cells = Vec::new();
-            for (k, (f, c)) in cols.iter().enumerate() {
-                cells.push(match c[i] {
-                    Some(x) => print::math(&texfmt(*f, x), bold[k][i]),
-                    None => "---".to_string(),
-                });
-            }
-            out.push_str(&format!(
-                "{}{} & {} \\\\\n",
-                r.def.label,
-                mark,
-                cells.join(" & ")
-            ));
-        }
-    }
-    out.push_str("% END tab:sota\n");
-    notes.sort();
-    notes.dedup();
-    if !notes.is_empty() {
-        out.push_str("% BEGIN tab:sota-notes\n");
-        for n in &notes {
-            out.push_str(n);
-            out.push('\n');
-        }
-        out.push_str("% END tab:sota-notes\n");
-    }
-    out
-}
-
-/// Plain-digit rows of Table II for `summary.md`.
-pub fn t2_markdown(m: &T2Model) -> String {
-    let mut out = String::from(
-        "| Row | Variant | work.q.a | cells (M) | query (kB) | answer (kB) | hint (MB) | time (ms) |\n\
-         |---|---|---|---|---|---|---|---:|\n",
-    );
-    for r in &m.rows {
-        match &r.vals {
-            Some(v) => out.push_str(&format!(
-                "| `{}` | `{}` | {}.{}.{} | {} | {} | {} | {} | {} |\n",
-                r.def.prefix,
-                r.def.variant,
-                print::int(v.work),
-                v.q,
-                v.a,
-                print::cells_m(v.cells_m),
-                print::size(v.qry_kb),
-                print::size(v.ans_kb),
-                print::size(v.hint_mb),
-                print::time_ms(v.time_ms)
-            )),
-            None => out.push_str(&format!(
-                "| `{}` | `{}` | not run | | | | | |\n",
-                r.def.prefix, r.def.variant
-            )),
-        }
-    }
-    out
-}
-
-/// Plain-digit rows of Table III for `summary.md`.
-pub fn t3_markdown(m: &T3Model) -> String {
-    let mut out = String::from(
-        "| Row | Source | query (kB) | answer (kB) | hint (MB) | map (kB) | e | 256 B (ms) | 1 kB (ms) |\n\
-         |---|---|---|---|---|---|---|---|---|\n",
-    );
-    for r in &m.rows {
-        let src = match &r.source {
-            RowSource::Native => "native".to_string(),
-            RowSource::NativeWarn(n) => format!("native (differs from the authors' code: {n})"),
-            RowSource::Authors => "authors' code".to_string(),
-            RowSource::Missing => "not run".to_string(),
+            unavailable(out, r.def.label, 5, why);
+            return;
         };
-        if r.source == RowSource::Missing {
-            out.push_str(&format!("| `{}` | {} | | | | | | | |\n", r.def.prefix, src));
-            continue;
-        }
-        let f = |k: &str| t3_field(r, k).unwrap_or_else(|| "n/a".to_string());
+        let half =
+            |s: &SetupStats| format!("${:.1}\\pm{:.1}$ & ${:.1}\\%$", s.total, s.sd, s.hint_share);
         out.push_str(&format!(
-            "| `{}` | {} | {} | {} | {} | {} | {} | {} | {} |\n",
-            r.def.prefix,
-            src,
+            "{} & {} & {} \\\\\n",
+            r.def.label,
+            half(a),
+            half(b)
+        ));
+    });
+    out.push_str("% END tab:eval-setup\n% BEGIN tab:eval-phases\n");
+    for (_, id, size) in PHASE_ROWS {
+        let r = m.row(id);
+        let kind = if ROWS.iter().any(|d| d.id == id && d.shape == Shape::Square) {
+            "\\mbox{\\lanepir-S}"
+        } else {
+            "\\mbox{\\lanepir-F}"
+        };
+        let vb = if size == 0 { "$256$\\,B" } else { "$1024$\\,B" };
+        let label = format!("{kind}, {vb}");
+        match r.and_then(|r| r.at[size].ok()) {
+            Some(s) => out.push_str(&format!(
+                "{label} & ${:.2}$ & ${:.2}$ & ${:.2}$ & ${:.2}$ & ${:.2}$ \\\\\n",
+                s.search, s.place, s.solve, s.hint, s.other
+            )),
+            None => unavailable(&mut out, &label, 6, NOT_RUN),
+        }
+    }
+    out.push_str("% END tab:eval-phases\n");
+    out
+}
+
+/// The caption fact of Table II: the client map of KPIR^index, kB.
+pub fn map_kb(m: &Model) -> Option<f64> {
+    m.v("INDEX-S", 0).map(|v| v.map_kb)
+}
+
+/// Plain-digit rows of Tables II and III for `summary.md`.
+pub fn markdown(m: &Model) -> String {
+    let mut out = String::from(
+        "| Row | Variant | q, a | e | work (M) | query (kB) | answer (kB) | hint (MB) | 256 B (ms) | 1024 B (ms) |\n\
+         |---|---|---|---|---|---|---|---|---|---|\n",
+    );
+    for i in ORDER_II {
+        let r = &m.rows[i];
+        let f = |k: &str| t2_field(r, k).unwrap_or_else(|| "n/a".to_string());
+        let status = match (&r.at[0], &r.at[1]) {
+            (Slot::Ok(_), Slot::Ok(_)) => String::new(),
+            (Slot::Missing(c), _) | (_, Slot::Missing(c)) => format!(" (incomplete: `{c}`)"),
+            _ => " (not run)".to_string(),
+        };
+        out.push_str(&format!(
+            "| `{}`{status} | `{}` | {}, {} | {} | {} | {} | {} | {} | {} | {} |\n",
+            r.def.id,
+            r.def.variant(256),
+            f("Q"),
+            f("A"),
+            f("E"),
+            f("WORK"),
             f("QRY"),
             f("ANS"),
             f("HINT"),
-            f("MAP"),
-            f("E"),
             f("T256"),
             f("T1K")
+        ));
+    }
+    out
+}
+
+/// Plain-digit rows of Table V for `summary.md`.
+pub fn setup_markdown(m: &SetupModel) -> String {
+    let mut out = String::from(
+        "| Row | 256 B total (s) | hint | 1024 B total (s) | hint |\n|---|---|---|---|---|\n",
+    );
+    for r in &m.rows {
+        let c = |i: usize| match &r.at[i] {
+            Slot::Ok(s) => (
+                format!("{:.1} ± {:.1}", s.total, s.sd),
+                format!("{:.1} %", s.hint_share),
+            ),
+            Slot::Missing(col) => (format!("incomplete: `{col}`"), String::new()),
+            Slot::Absent => ("not run".to_string(), String::new()),
+        };
+        let (a, b) = (c(0), c(1));
+        out.push_str(&format!(
+            "| `{}` | {} | {} | {} | {} |\n",
+            r.def.id, a.0, a.1, b.0, b.1
         ));
     }
     out

@@ -46,14 +46,23 @@ fn the_map_is_an_integer() {
 }
 
 #[test]
-fn cells_expansion_and_counts() {
-    assert_eq!(print::cells_m(3.391_488), "3.39");
-    assert_eq!(print::cells_m(1.130_496), "1.13");
-    assert_eq!(print::cells_m(1.008_612), "1.01");
+fn expansion_and_counts() {
     assert_eq!(print::expansion(1.18), "1.180");
     assert_eq!(print::expansion(1.0486), "1.049");
     assert_eq!(print::expansion2(1.130_496), "1.13");
     assert_eq!(print::int(2.999_9), "3");
+}
+
+#[test]
+fn a_tier_is_taken_on_the_rounded_value() {
+    // The value that rounds to the next tier prints in it, so the integer form and the thin space are kept.
+    assert_eq!(print::size(9.996), "10.0");
+    assert_eq!(print::size(9.994), "9.99");
+    assert_eq!(print::size(999.96), "1000");
+    assert_eq!(print::size(999.94), "999.9");
+    assert_eq!(print::size_tex(999.96), "1\\,000");
+    assert_eq!(print::multiplier(9.96), "10");
+    assert_eq!(print::multiplier(9.94), "9.9");
 }
 
 #[test]
@@ -62,34 +71,29 @@ fn multipliers_percentages_and_ratios() {
     assert_eq!(print::multiplier(3.2), "3.2");
     assert_eq!(print::multiplier(39.4), "39");
     assert_eq!(print::percent_less(0.7016), "30");
-    assert_eq!(print::percent_less(42.9 / 49.9), "14");
+    assert_eq!(print::percent_less1(40.6 / 47.3), "14.2");
+    assert_eq!(print::percent1(12.46), "12.5");
     assert_eq!(print::ratio2(1.738), "1.74");
-    assert_eq!(print::ratio2(3.0), "3");
+    assert_eq!(print::ratio2(3.0), "3.00");
     assert_eq!(print::range("2.94", "4.11"), "2.94\u{2013}4.11");
     assert_eq!(print::range("1.5", "1.5"), "1.5");
 }
 
 #[test]
-fn setup_times() {
-    assert_eq!(print::setup_time(119.0), "about 119 s");
-    assert_eq!(print::setup_time(120.0), "2 min");
-    assert_eq!(print::setup_time(449.0), "7 min");
-    assert_eq!(
-        print::setup_time_range(119.0, 449.0),
-        "about 119 s\u{2013}7.5 min"
-    );
-    assert_eq!(print::setup_time_range(240.0, 252.0), "4.0\u{2013}4.2 min");
-    assert_eq!(print::setup_time_range(30.0, 90.0), "about 30\u{2013}90 s");
+fn setup_times_have_one_decimal_at_every_magnitude() {
+    assert_eq!(print::setup_time(119.6), "119.6");
+    assert_eq!(print::setup_time(149.0), "149.0");
+    assert_eq!(print::setup_time(462.84), "462.8");
+    assert_eq!(print::setup_time_range(124.0, 462.8), "124.0\u{2013}462.8");
+    assert_eq!(print::setup_time_range(30.0, 30.04), "30.0");
 }
 
 #[test]
-fn delta_bounds_and_thin_integers() {
-    assert_eq!(print::delta_bound(-290.07), "2^{-290}");
-    assert_eq!(print::delta_bound(-40.0), "2^{-40}");
-    assert_eq!(print::thin_int(252_526), "252\\,526");
-    assert_eq!(print::thin_int(999), "999");
+fn thin_integers_and_math() {
     assert_eq!(print::group_thousands("1.47"), "1.47");
     assert_eq!(print::group_thousands("13566"), "13\\,566");
+    assert_eq!(print::group_thousands("252526"), "252\\,526");
+    assert_eq!(print::group_thousands("999"), "999");
     assert_eq!(print::group_thousands("-1234"), "-1\\,234");
     assert_eq!(print::math("1.01", true), "$\\mathbf{1.01}$");
     assert_eq!(print::math("1.01", false), "$1.01$");

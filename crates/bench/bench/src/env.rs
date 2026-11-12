@@ -1,5 +1,5 @@
 // PORTED-FROM: LanePIR crates/lanepir-bench/src/env.rs @ 13b6a5a4cc3f17970893baf998638be9bd0509ad (Apache-2.0)
-// Changed: `LANEPIR_*` becomes `KWPIR_*`; `RunMeta` gains `cpu`, `os`, `utc`, `framework_version`, `catalogue_hash` and `table` (the provenance of the JSON sidecar, 09 section 5) and can be built from an explicit environment so the golden CSV test uses a fixed fake one; the pure-function tests are kept.
+// Changed: `LANEPIR_*` becomes `KWPIR_*`; `RunMeta` gains `cpu`, `os`, `utc`, `framework_version`, `catalogue_hash` and `table` (the provenance of the JSON sidecar, 09 section 5) and can be built from an explicit environment so the golden CSV test uses a fixed fake one; the pure-function tests are kept. `cpu` (from `/proc/cpuinfo` or `sysctl`), the OS release and `catalogue_hash` (a hash of the embedded recipes) are filled in rather than left as placeholders.
 
 //! `RunMeta`: the run-level provenance every CSV row and the JSON sidecar carry, and `SetupMode`.
 //!
@@ -24,7 +24,8 @@ pub struct RunMeta {
     pub git_commit: String,
     /// `KWPIR_MACHINE`: `<host> | <cpu model>`, commas mapped to `;`. Falls back to `unknown`.
     pub machine: String,
-    /// `KWPIR_CPU`: the CPU model. Falls back to `unknown`.
+    /// `KWPIR_CPU`: the CPU model. Falls back to the model read from `/proc/cpuinfo` or `sysctl` (see
+    /// [`RunMeta::from_env`]), then to `unknown`.
     pub cpu: String,
     /// `KWPIR_RUSTC`: the full `rustc --version`. Falls back to `unknown`.
     pub rustc: String,
@@ -32,13 +33,15 @@ pub struct RunMeta {
     pub rustflags: String,
     /// Compile-time CPU/SIMD feature string.
     pub target_features: String,
-    /// The operating system (`std::env::consts::OS`).
+    /// The operating system: `std::env::consts::OS`, with the release (`PRETTY_NAME` of `/etc/os-release`) in
+    /// parentheses when the process reads it (`linux (Ubuntu 24.04.5 LTS)`).
     pub os: String,
     /// UTC time of the process start, `YYYY-MM-DDTHH:MM:SSZ`.
     pub utc: String,
     /// The version of this crate (the framework version).
     pub framework_version: String,
-    /// The catalogue hash; `none` until the catalogue crate exists.
+    /// `sha256:<hex>` of the embedded recipes (the catalogue): every `(stem, text)` of
+    /// `keyword_pir_zoo::EMBEDDED` in order, each as `<stem>\0<text>\0`.
     pub catalogue_hash: String,
     /// `KWPIR_TABLE`: `t2`, `t3`, `setup`, `exp` or `dev`, set by the reproduce step. Empty when unset.
     pub table: String,
@@ -78,10 +81,21 @@ const FEATURE_NAMES: [&str; 8] = [
 ];
 
 impl RunMeta {
-    /// Read every field from its `KWPIR_*` environment variable, with the fallbacks of the field docs.
+    /// Read every field from its `KWPIR_*` environment variable, with the fallbacks of the field docs. A CPU
+    /// that `KWPIR_CPU` does not name is read from the machine, and the OS release is added to `os`; a
+    /// fixed lookup ([`RunMeta::from_lookup`]) never reads the machine.
     #[must_use]
     pub fn from_env() -> Self {
-        Self::from_lookup(|k| std::env::var(k).ok(), now_unix_secs())
+        let mut m = Self::from_lookup(|k| std::env::var(k).ok(), now_unix_secs());
+        if m.cpu == "unknown" {
+            if let Some(cpu) = detect_cpu() {
+                m.cpu = cpu;
+            }
+        }
+        if let Some(release) = os_release() {
+            m.os = format!("{} ({release})", m.os);
+        }
+        m
     }
 
     /// Build from an arbitrary lookup (the golden tests pass a fixed one).
@@ -98,10 +112,64 @@ impl RunMeta {
             os: std::env::consts::OS.to_string(),
             utc: utc_string(now_unix_secs),
             framework_version: env!("CARGO_PKG_VERSION").to_string(),
-            catalogue_hash: "none".to_string(),
+            catalogue_hash: catalogue_hash(),
             table: env_or(get("KWPIR_TABLE").as_deref(), ""),
         }
     }
+}
+
+/// `sha256:<hex>` of the embedded recipes (see [`RunMeta::catalogue_hash`]).
+fn catalogue_hash() -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    for (stem, text) in keyword_pir_zoo::EMBEDDED {
+        h.update(stem.as_bytes());
+        h.update([0]);
+        h.update(text.as_bytes());
+        h.update([0]);
+    }
+    let mut out = String::from("sha256:");
+    for b in h.finalize() {
+        out.push_str(&format!("{b:02x}"));
+    }
+    out
+}
+
+/// The `model name` line of `/proc/cpuinfo` text (the first processor).
+fn cpu_from_cpuinfo(text: &str) -> Option<String> {
+    text.lines()
+        .find_map(|l| l.strip_prefix("model name"))
+        .and_then(|rest| rest.split_once(':'))
+        .map(|(_, v)| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+}
+
+/// The CPU model of this machine: `/proc/cpuinfo` on Linux, `sysctl` on macOS.
+fn detect_cpu() -> Option<String> {
+    if let Some(m) = std::fs::read_to_string("/proc/cpuinfo")
+        .ok()
+        .and_then(|t| cpu_from_cpuinfo(&t))
+    {
+        return Some(m);
+    }
+    let out = std::process::Command::new("sysctl")
+        .args(["-n", "machdep.cpu.brand_string"])
+        .output()
+        .ok()?;
+    let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    (out.status.success() && !s.is_empty()).then_some(s)
+}
+
+/// `PRETTY_NAME` of `/etc/os-release` text.
+fn release_from_os_release(text: &str) -> Option<String> {
+    text.lines()
+        .find_map(|l| l.strip_prefix("PRETTY_NAME="))
+        .map(|v| v.trim().trim_matches('"').to_string())
+        .filter(|v| !v.is_empty())
+}
+
+fn os_release() -> Option<String> {
+    release_from_os_release(&std::fs::read_to_string("/etc/os-release").ok()?)
 }
 
 fn now_unix_secs() -> u64 {
@@ -212,6 +280,34 @@ mod tests {
         assert_eq!(utc_string(0), "1970-01-01T00:00:00Z");
         assert_eq!(utc_string(951_782_400), "2000-02-29T00:00:00Z");
         assert_eq!(utc_string(1_791_619_200), "2026-10-10T08:00:00Z");
+    }
+
+    #[test]
+    fn the_cpu_and_the_os_release_are_read_from_their_files() {
+        let cpuinfo = "processor\t: 0\nvendor_id\t: AuthenticAMD\nmodel name\t: AMD EPYC 9R14 16-Core Processor\n\
+                       processor\t: 1\nmodel name\t: other\n";
+        assert_eq!(
+            cpu_from_cpuinfo(cpuinfo).as_deref(),
+            Some("AMD EPYC 9R14 16-Core Processor")
+        );
+        assert_eq!(cpu_from_cpuinfo("processor : 0\n"), None);
+        assert_eq!(
+            release_from_os_release("NAME=\"Ubuntu\"\nPRETTY_NAME=\"Ubuntu 24.04.5 LTS\"\n")
+                .as_deref(),
+            Some("Ubuntu 24.04.5 LTS")
+        );
+        assert_eq!(release_from_os_release("NAME=x\n"), None);
+    }
+
+    #[test]
+    fn the_catalogue_hash_is_a_sha256_of_the_embedded_recipes() {
+        let h = catalogue_hash();
+        assert!(
+            h.starts_with("sha256:") && h.len() == "sha256:".len() + 64,
+            "{h}"
+        );
+        assert_eq!(h, catalogue_hash());
+        assert_eq!(RunMeta::from_lookup(|_| None, 0).catalogue_hash, h);
     }
 
     #[test]

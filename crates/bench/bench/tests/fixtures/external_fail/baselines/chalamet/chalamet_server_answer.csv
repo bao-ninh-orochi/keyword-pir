@@ -1,3 +1,0 @@
-backend,num_keys,db_size,value_bits,plaintext_bits,fingerprint_bits,lwe_dim,batch,mean_qps,min_qps,max_qps,stddev_qps,query_bytes,response_bytes,cells_per_slot,row_width,load_factor
-chalamet,1000000,1130496,2048,9,32,1566,64,16.949153,0,0,0,4521984,928,2,2,0.884956
-chalamet,1000000,1130496,8192,9,32,1566,64,4.201681,0,0,0,4521984,3658,2,2,0.884956
