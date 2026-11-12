@@ -21,16 +21,15 @@ use keyword_pir_core::ct::ct_eq_u64_mask;
 use keyword_pir_core::{
     Adapter, AdapterBounds, AdapterPlan, Basis, BuildCtx, CellArray, EncodeReport, Encoded, Error,
     Geometry, KvSource, Limits, Log2Prob, PayloadCodec, PickDecode, PlanBasis, Probe, RelaxedDb,
-    Result, StoreShape, UnitWindowed, Window, Windowed, Wire,
+    Result, StoreShape, UnitWindowed, Window, Windowed, Wire, check_distinct,
 };
-use keyword_pir_hash::{derive_seed, fingerprint, hash_u64};
-use std::collections::HashSet;
+use keyword_pir_hash::{FingerprintBits, derive_seed, fingerprint_with, hash_u64};
 
 mod map;
 
 use map::{KeyIndexMap, Segment};
 
-/// Reseeding attempts before `Error::Build`.
+/// Total build attempts, one per derived seed, before `Error::Build`; fixed, not configurable.
 pub const MAX_ATTEMPTS: u32 = 16;
 
 /// Largest supported `eps` (the window has `2 eps + 3` probes).
@@ -62,7 +61,7 @@ const LABEL_ATTEMPT: &str = "pla/attempt";
 #[derive(Clone, Debug)]
 pub struct Pla {
     eps: u32,
-    f: u32,
+    f: FingerprintBits,
 }
 
 impl Pla {
@@ -72,13 +71,9 @@ impl Pla {
         if eps > MAX_EPS {
             return Err(Error::invalid("pla eps must be at most 4096"));
         }
-        if !(1..=64).contains(&fingerprint_bits) {
-            return Err(Error::invalid("pla fingerprint bits must be in 1..=64"));
-        }
-        Ok(Pla {
-            eps,
-            f: fingerprint_bits,
-        })
+        let f = FingerprintBits::new(fingerprint_bits)
+            .map_err(|_| Error::invalid("pla fingerprint bits must be in 1..=64"))?;
+        Ok(Pla { eps, f })
     }
 
     /// The map error bound.
@@ -98,7 +93,7 @@ impl Pla {
     /// Does `pp` match this configuration in every decode-relevant field (R1)?
     fn accepts(&self, pp: &PlaPublic) -> bool {
         pp.eps == self.eps
-            && pp.codec.fingerprint_bits() == self.f
+            && pp.codec.fingerprint_bits() == self.f.get()
             && pp.n >= u64::from(self.window_size())
     }
 }
@@ -184,8 +179,8 @@ fn digest(seed: &[u8; 32], key: &[u8]) -> u64 {
 }
 
 /// `fp(k)` in `[1, 2^f - 1]` from its own domain (`fp_seed` is derived from the public seed).
-fn fp_of(fp_seed: &[u8; 32], key: &[u8], f: u32) -> u64 {
-    match fingerprint(fp_seed, key, f).unwrap_or(0) {
+fn fp_of(fp_seed: &[u8; 32], key: &[u8], f: FingerprintBits) -> u64 {
+    match fingerprint_with(fp_seed, key, f) {
         0 => 1,
         v => v,
     }
@@ -210,7 +205,7 @@ impl Adapter for Pla {
     type Private = ();
 
     fn name(&self) -> String {
-        format!("pla{{eps={},f={}}}", self.eps, self.f)
+        format!("pla{{eps={},f={}}}", self.eps, self.f.get())
     }
 
     fn probes(&self) -> usize {
@@ -218,7 +213,7 @@ impl Adapter for Pla {
     }
 
     fn fingerprint_bits(&self) -> u32 {
-        self.f
+        self.f.get()
     }
 
     fn cell_width(&self, codec: &PayloadCodec) -> u32 {
@@ -231,7 +226,7 @@ impl Adapter for Pla {
         codec: &PayloadCodec,
         ctx: &mut BuildCtx,
     ) -> Result<Encoded<Self>> {
-        if codec.fingerprint_bits() != self.f {
+        if codec.fingerprint_bits() != self.f.get() {
             return Err(Error::invalid(
                 "codec fingerprint bits differ from the adapter's",
             ));
@@ -252,7 +247,9 @@ impl Adapter for Pla {
         let m64 = u64::try_from(m).unwrap_or(u64::MAX);
         check_alloc(ctx.limits(), m64, codec.width())?;
         check_dup_set(ctx.limits(), m64)?;
-        reject_duplicates(kv)?;
+        // Distinct keys (A7), checked on the key bytes: a true duplicate has the same digest under every seed and
+        // would burn the whole reseed budget.
+        check_distinct(kv)?;
 
         for attempt in 0..MAX_ATTEMPTS {
             let seed = ctx.seed().derive_indexed(LABEL_ATTEMPT, u64::from(attempt));
@@ -370,8 +367,8 @@ impl Adapter for Pla {
             cell_width: codec.width(),
             expansion: 1.0,
             bounds: AdapterBounds {
-                log2_delta: prob(log2_slot_hit(d - 1, self.f)),
-                log2_xi: prob(log2_slot_hit(d, self.f)),
+                log2_delta: prob(log2_slot_hit(d - 1, self.f.get())),
+                log2_xi: prob(log2_slot_hit(d, self.f.get())),
                 basis: Basis::Derived,
             },
             seed_bytes: PUBLIC_HEADER_BYTES as u64,
@@ -469,20 +466,6 @@ fn place(kv: &dyn KvSource, codec: &PayloadCodec, order: &[Ranked]) -> Result<Re
         codec.width(),
         data,
     )?))
-}
-
-/// Distinct keys (A7): checked on the key bytes, since a true duplicate has the same digest
-/// under every seed and would burn the whole reseed budget.
-fn reject_duplicates(kv: &dyn KvSource) -> Result<()> {
-    let mut seen: HashSet<Vec<u8>> = HashSet::with_capacity(kv.len());
-    let mut key = Vec::new();
-    for i in 0..kv.len() {
-        kv.key_into(i, &mut key)?;
-        if !seen.insert(key.clone()) {
-            return Err(Error::invalid("duplicate key"));
-        }
-    }
-    Ok(())
 }
 
 /// Check the duplicate-key set against the allocation ceiling before allocating it: about

@@ -14,6 +14,7 @@
 //! - **Solving** derives its free-row stream from the seed it is given (`ribbon/free-rows`, D60),
 //!   so there is no RNG argument and the result does not depend on the thread count.
 use std::marker::PhantomData;
+use std::num::NonZeroU64;
 
 use keyword_pir_core::lane::{Insertion, LaneRecords, LaneStructure};
 use keyword_pir_core::wire::take;
@@ -107,19 +108,15 @@ impl<W: BandWord> RibbonLanes<W> {
         // The 64-bit id: read and dropped, so the stream layout does not depend on beta.
         let _id = xof.next_u64();
         let beta = W::BITS;
-        let span = u64::from(rho.saturating_sub(beta)) + 1;
-        let start = xof
-            .below(span)
-            .ok()
-            .and_then(|s| u32::try_from(s).ok())
-            .unwrap_or(0);
+        // At least one start position, non-empty by type: `1 + (rho - beta)`.
+        let span = NonZeroU64::MIN.saturating_add(u64::from(rho.saturating_sub(beta)));
+        let start = u32::try_from(xof.below_nonzero(span)).unwrap_or(0);
         // `beta / 8` bytes, capped at the 32 read above: total for every `BandWord` (a width the
         // crate does not support, see `supported_beta`, gets a truncated word, never a panic).
         let nbytes = ((beta / 8) as usize).min(coeffs.len());
         let word = W::from_le_bytes(&coeffs[..nbytes]);
-        // `Band::new` fails only on bit 0 (forced above for every shipped width) or on
-        // `start + beta > rho`; validating against `max(rho, beta)` makes this total.
-        Band::new(start, word, rho.max(beta)).unwrap_or_else(|_| Band::trivial())
+        // Bit 0 is forced above and `start < max(rho, beta) - beta + 1`, so both invariants of `Band::new` hold.
+        Band::from_hash(start, word)
     }
 }
 
@@ -153,10 +150,9 @@ impl<W: BandWord> LaneStructure for RibbonLanes<W> {
 
     fn lane_hash(&self, pp: &RibbonLanesPublic, key: &[u8], lanes: u32) -> u32 {
         let mut xof = Xof::new(PUBLIC_LANE_LABEL, &pp.band_seed, 0, key);
-        xof.below(u64::from(lanes))
-            .ok()
-            .and_then(|l| u32::try_from(l).ok())
-            .unwrap_or(0)
+        // `lanes == 0` has no lane to pick: by contract (and test) the answer is lane 0.
+        NonZeroU64::new(u64::from(lanes))
+            .map_or(0, |n| u32::try_from(xof.below_nonzero(n)).unwrap_or(0))
     }
 
     fn new_lane(&self, rho: u32) -> Result<Lane<W>> {

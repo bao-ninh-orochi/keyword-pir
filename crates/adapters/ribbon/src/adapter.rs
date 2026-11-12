@@ -27,7 +27,7 @@ use keyword_pir_core::{
     Geometry, KvSource, Log2Prob, PayloadCodec, PlainSpace, PlanBasis, Probe, RelaxedDb, Result,
     StoreShape, SumDecode, UnitWindowed, Window, Windowed, sum_decode, wire_struct,
 };
-use keyword_pir_core::{Basis, ct::ct_eq_u64_mask};
+use keyword_pir_core::{Basis, ct::ct_eq_u64_mask, duplicate_key, first_duplicate};
 
 use crate::band::Band;
 use crate::error::RibbonError;
@@ -47,8 +47,11 @@ pub const DEFAULT_LOAD: f64 = 1.0 / 1.037;
 /// Smallest `beta` with a default load (D80 (3)).
 pub const MIN_DEFAULT_BETA: u32 = 64;
 
+/// Growth step of the sizing fit's row count per retry.
 const DEFAULT_STEP: f64 = 0.0025;
+/// Growth rounds of the sizing fit within one attempt (not the build's attempts).
 const DEFAULT_MAX_RETRIES: u32 = 8;
+/// Total build attempts, one per derived seed; `Ribbon::with_max_attempts` changes it.
 const DEFAULT_MAX_ATTEMPTS: u32 = 8;
 
 /// `pp_R` of the plain Ribbon: the codec, `beta`, `rho` and the two seeds. 88 bytes.
@@ -133,11 +136,16 @@ impl<W: BandWord> Ribbon<W> {
         })
     }
 
-    /// Reseeding attempts before the build fails (default 8).
-    #[must_use]
-    pub fn with_max_attempts(mut self, attempts: u32) -> Self {
+    /// Total attempts, each under a fresh derived seed, before the build fails with a build error (default 8).
+    ///
+    /// # Errors
+    /// [`Error::InvalidParams`] if `attempts` is zero: at least one attempt is needed for any build to succeed.
+    pub fn with_max_attempts(mut self, attempts: u32) -> Result<Self> {
+        if attempts == 0 {
+            return Err(Error::invalid("max_attempts must be at least 1"));
+        }
         self.max_attempts = attempts;
-        self
+        Ok(self)
     }
 
     /// The target load of the sizing fit.
@@ -151,23 +159,16 @@ impl<W: BandWord> Ribbon<W> {
     }
 
     fn fingerprint(pp: &RibbonPublic, key: &[u8]) -> u64 {
-        keyword_pir_hash::fingerprint(&pp.fp_seed, key, pp.codec.fingerprint_bits()).unwrap_or(0)
+        keyword_pir_hash::fingerprint_with(&pp.fp_seed, key, pp.codec.fp_bits())
     }
 }
 
 /// Rejects duplicate keys with their positions (A7, D80 (6)).
 fn check_distinct(keys: &[Vec<u8>]) -> Result<()> {
-    let mut order: Vec<usize> = (0..keys.len()).collect();
-    order.sort_by(|&a, &b| keys[a].cmp(&keys[b]));
-    for pair in order.windows(2) {
-        if keys[pair[0]] == keys[pair[1]] {
-            let (a, b) = (pair[0].min(pair[1]), pair[0].max(pair[1]));
-            return Err(Error::invalid(format!(
-                "duplicate key at positions {a} and {b}"
-            )));
-        }
+    match first_duplicate(keys) {
+        Some((first, second)) => Err(duplicate_key(first, second)),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 /// The records `fp(k) || v` of one lane, encoded on demand in acceptance order. A key-value
@@ -200,12 +201,11 @@ impl LaneRecords for PayloadRecords<'_> {
                 .map_err(|_| Error::invariant("record index exceeds usize"))?;
             let mut value = self.value.borrow_mut();
             self.kv.value_into(idx, &mut value)?;
-            let fp = keyword_pir_hash::fingerprint(
+            let fp = keyword_pir_hash::fingerprint_with(
                 self.fp_seed,
                 &self.keys[idx],
-                self.codec.fingerprint_bits(),
-            )
-            .map_err(|_| Error::invalid("fingerprint bits must be in 1..=64"))?;
+                self.codec.fp_bits(),
+            );
             self.codec.encode(fp, &value, out)
         })();
         if let Err(e) = result {
@@ -578,5 +578,31 @@ mod tests {
             assert_eq!(max_fit_rho(m, load, DEFAULT_STEP, 0, 128), tried[0]);
         }
         assert_eq!(max_fit_rho(10, 1e-9, 0.0025, 8, 128), u32::MAX);
+    }
+
+    /// #122: the solve estimate in `u32` words is checked at the largest `rho` the fit can reach before the fit
+    /// runs. A ceiling of exactly that builds; one word less is refused before any phase runs.
+    #[test]
+    fn the_ceiling_is_exact_in_words() {
+        use keyword_pir_core::{BuildCtx, ErrorKind, Limits, Seed, VecKv};
+        let a = Ribbon::<u128>::new(32).unwrap();
+        let c = PayloadCodec::new(32, 8, PlainSpace::pow2(9).unwrap()).unwrap();
+        let pairs = (0..300u32)
+            .map(|i| (i.to_le_bytes().to_vec(), vec![7u8; 8]))
+            .collect();
+        let kv = VecKv::new(8, pairs).unwrap();
+        let rho_max = max_fit_rho(300, a.load(), a.step, a.max_retries, 128);
+        let need = solve_words(300, u64::from(rho_max), u64::from(c.width()), 128);
+        let build = |max: u64| {
+            let mut ctx = BuildCtx::new(Seed::from_u64(1)).with_limits(Limits {
+                max_buffer_words: max,
+            });
+            let r = a.encode(&kv, &c, &mut ctx).map(|_| ());
+            (r, ctx.phases().len())
+        };
+        assert!(build(need).0.is_ok());
+        let (err, phases) = build(need - 1);
+        assert_eq!(err.err().map(|e| e.kind()), Some(ErrorKind::TooLarge));
+        assert_eq!(phases, 0);
     }
 }

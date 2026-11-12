@@ -5,7 +5,7 @@
 // `LweParams`, `Shape` and the constants are `pub(crate)`; `Centering` stays public. One new test
 // pins `MAX_PLAINTEXT_BITS == PlainSpace::MAX_KAPPA`. `for_scheme_uses_scheme_defaults` expects
 // FrodoPIR's default centering to be `Centered` (D116; LanePIR: `Canonical`). `LweParams::new`,
-// `for_scheme` and `delta` are `#[cfg(test)]` (no production caller).
+// `for_scheme` and `delta` are `#[cfg(test)]` (no production caller); `Centering` is `#[non_exhaustive]`.
 
 //! Parameter and shape types for the LA-PIR schemes: `LweParams`, `Shape`,
 //! and the seed and modulus constants (paper notation: `ρ`, `ω`,
@@ -82,6 +82,7 @@ pub(crate) const MAX_LWE_DIM: u32 = 8192;
 /// relative to `Canonical`, at no cost to correctness of the
 /// recovered value, since the two representations agree modulo `p`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Centering {
     /// Cells are stored as their non-negative representative in `[0, p)`.
     Canonical,

@@ -286,11 +286,12 @@ fn encode_rejects_bad_inputs() {
             .kind(),
         ErrorKind::InvalidParams
     );
-    // Zero attempts: a typed Build error with attempts = 0, never a wrong decode.
-    let none = Bff::new(3, 32).unwrap().with_max_attempts(0);
-    let e = none.encode(&kv(10, 8), &c, &mut ctx()).err().unwrap();
-    assert_eq!(e.kind(), ErrorKind::Build);
-    assert!(e.to_string().contains("after 0 attempts"), "{e}");
+    // Zero attempts is a configuration error at construction, not a build failure.
+    let e = Bff::new(3, 32).unwrap().with_max_attempts(0).err().unwrap();
+    assert_eq!(e.kind(), ErrorKind::InvalidParams);
+    // One attempt is accepted; the first seed builds a small store.
+    let one = Bff::new(3, 32).unwrap().with_max_attempts(1).unwrap();
+    assert!(one.encode(&kv(300, 8), &c, &mut ctx()).is_ok());
     // The cells are refused before allocating when they would exceed the limits.
     let mut tight = ctx().with_limits(Limits {
         max_buffer_words: 10,
@@ -367,7 +368,7 @@ fn reseed_is_reached() {
     assert_eq!(c.width(), 1);
     let ctx = || BuildCtx::new(Seed::from_u64(100));
 
-    let one = Bff::new(3, 1).unwrap().with_max_attempts(1);
+    let one = Bff::new(3, 1).unwrap().with_max_attempts(1).unwrap();
     let e = one
         .encode(&store, &c, &mut ctx())
         .err()

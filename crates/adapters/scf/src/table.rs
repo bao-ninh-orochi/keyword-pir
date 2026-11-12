@@ -170,6 +170,10 @@ mod tests {
     use keyword_pir_core::rand_core::SeedableRng;
     use rand_chacha::ChaCha20Rng;
 
+    fn fb(bits: u32) -> keyword_pir_hash::FingerprintBits {
+        keyword_pir_hash::FingerprintBits::new(bits).unwrap()
+    }
+
     const W: usize = 3;
 
     struct Item {
@@ -201,7 +205,7 @@ mod tests {
     fn kicking_under_load_4ary() {
         // load 0.9 at arity 4, bucket 1: kicks are needed and every key fits
         let (arity, bucket, segment) = (4, 1, 256u32);
-        let h = KeyHasher::new(&[1; 32], 20, segment);
+        let h = KeyHasher::new(&[1; 32], fb(20), segment);
         let mut rng = ChaCha20Rng::from_seed([9; 32]);
         let mut t = Table::new(arity, bucket, segment, W);
         let items: Vec<Item> = (0..920).map(|i| item(&h, i, arity)).collect();
@@ -216,7 +220,7 @@ mod tests {
     #[test]
     fn rollback_restores_table_and_arity_3_with_buckets() {
         for (arity, bucket, segment, n) in [(4, 1, 4u32, 40), (3, 2, 8, 80), (2, 1, 2, 10)] {
-            let h = KeyHasher::new(&[2; 32], 20, segment);
+            let h = KeyHasher::new(&[2; 32], fb(20), segment);
             let mut rng = ChaCha20Rng::from_seed([3; 32]);
             let mut t = Table::new(arity, bucket, segment, W);
             let (mut stored, mut failures) = (Vec::new(), 0);
@@ -238,7 +242,7 @@ mod tests {
 
     #[test]
     fn zero_kicks_disables_kicking_and_failed_then_successful_insert() {
-        let h = KeyHasher::new(&[4; 32], 20, 1);
+        let h = KeyHasher::new(&[4; 32], fb(20), 1);
         let mut rng = ChaCha20Rng::from_seed([5; 32]);
         let mut t = Table::new(4, 1, 1, W);
         let items: Vec<Item> = (0..6).map(|i| item(&h, i, 4)).collect();
@@ -261,7 +265,7 @@ mod tests {
     #[test]
     fn deterministic_for_a_seed() {
         let run = |s: u8| {
-            let h = KeyHasher::new(&[6; 32], 20, 64);
+            let h = KeyHasher::new(&[6; 32], fb(20), 64);
             let mut rng = ChaCha20Rng::from_seed([s; 32]);
             let mut t = Table::new(4, 1, 64, W);
             for i in 0..240 {

@@ -73,6 +73,31 @@ pub enum RhoPolicy {
     },
 }
 
+impl RhoPolicy {
+    /// Reject a setting that can never work: `fill` outside `(0, 1]` (or NaN), `load` outside `(0, 1]`, or a `step`
+    /// that is not positive and finite. These are the conditions `fit_square` and `target_load_no_bump` check at fit
+    /// time, raised here at construction as [`Error::InvalidParams`] so no plan ever reports a nonsense shape.
+    /// `Explicit` needs the structure's minimum row count and is checked by the caller.
+    ///
+    /// # Errors
+    /// [`Error::InvalidParams`] as above.
+    pub fn validate(&self) -> Result<()> {
+        match *self {
+            RhoPolicy::FitSquare { fill } if !(fill > 0.0 && fill <= 1.0) => {
+                Err(Error::invalid("fit_square needs a fill in (0, 1]"))
+            }
+            RhoPolicy::TargetLoadNoBump { load, step, .. }
+                if !(load > 0.0 && load <= 1.0 && step > 0.0 && step.is_finite()) =>
+            {
+                Err(Error::invalid(
+                    "target_load needs a load in (0, 1] and a positive finite step",
+                ))
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
 /// Result of offering one key to the placer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Offer {

@@ -1,5 +1,5 @@
 // PORTED-FROM: LanePIR crates/lanepir-ribbon/src/band.rs @ 13b6a5a4cc3f17970893baf998638be9bd0509ad (Apache-2.0)
-// Changed: adds `Band::trivial` (start 0, coefficient word 1), the total fallback of the band hash; everything else is unchanged.
+// Changed: adds `Band::from_hash`, the infallible constructor of the band hash (its range and forced bit 0 make `Band::new`'s checks hold; the trivial band, row 0 and word 1, is the total fallback for an unsupported width); everything else is unchanged.
 
 //! `Band<W>`: a validated band (start row plus coefficient word, `c_0 =
 //! 1`), the input to placement (core's `Placer`) and to the solver
@@ -17,8 +17,8 @@
 //!
 //! # Design
 //!
-//! `Band::new`/`Band::from_le_bytes` (and the crate-private total fallback `Band::trivial`, start 0
-//! and coefficient word 1) are this crate's only band constructors, so every `Band<W>` that exists
+//! `Band::new`/`Band::from_le_bytes` (and the crate-private `Band::from_hash`, the band hash's infallible
+//! constructor) are this crate's only band constructors, so every `Band<W>` that exists
 //! satisfies both invariants for the rest of its life (there is no setter). `c_0 = 1`
 //! is what makes the elimination walk (`lane::walk`) well founded: an
 //! empty lane's row `s(k)` has no pivot, so a fresh band is always
@@ -78,13 +78,19 @@ impl<W: BandWord> Band<W> {
         Self::new(start, W::from_le_bytes(coeff_bytes), rho)
     }
 
-    /// The band at row 0 whose coefficient word is just bit 0. It is valid for every `rho >= beta`
-    /// and is the total fallback of the band hash, never produced for a valid input.
+    /// The band the band hash draws: `start` below `max(rho, beta) - beta + 1` and the coefficient word the hash
+    /// built with bit 0 forced to 1, so both conditions of [`Band::new`] hold and there is no error case. A band
+    /// width the crate does not support (refused by `Ribbon::with_load`) can truncate that word to nothing; the
+    /// total fallback is then the trivial band (row 0, word 1), never produced for a supported width.
     #[must_use]
-    pub(crate) fn trivial() -> Self {
-        Self {
-            start: 0,
-            coeffs: W::from_le_bytes(&[1]),
+    pub(crate) fn from_hash(start: u32, coeffs: W) -> Self {
+        if coeffs.bit(0) {
+            Self { start, coeffs }
+        } else {
+            Self {
+                start: 0,
+                coeffs: W::from_le_bytes(&[1]),
+            }
         }
     }
 

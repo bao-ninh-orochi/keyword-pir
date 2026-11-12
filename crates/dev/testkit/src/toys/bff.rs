@@ -172,7 +172,7 @@ impl BffPublic {
 
     fn fp(&self, key: &[u8], sloppy: bool) -> u64 {
         let f = self.codec.fingerprint_bits();
-        let v = fp_of(&self.fp_seed(), key, f);
+        let v = fp_of(&self.fp_seed(), key, self.codec.fp_bits());
         if sloppy && f > 1 {
             v & ((1u64 << (f - 1)) - 1)
         } else {
@@ -284,7 +284,7 @@ impl Adapter for ToyBff {
         let cells = segments * u64::from(tau);
         let w = codec.width();
         ctx.limits()
-            .check("toy bff cells", cells.saturating_mul(u64::from(w)))?;
+            .check_u16("toy bff cells", cells.saturating_mul(u64::from(w)))?;
         let n = usize::try_from(cells).map_err(|_| Error::invalid("too many cells"))?;
         let mask = u32::from(codec.space().mask());
         if self.has(BffFlaw::UndeclaredPhase) {

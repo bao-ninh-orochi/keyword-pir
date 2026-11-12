@@ -39,14 +39,8 @@ pub struct BffPositions {
 pub fn positions(geometry: &BffGeometry, seed: &Seed32, key: &[u8]) -> BffPositions {
     let mut xof = Xof::new(POSITIONS_LABEL, seed, 0, key);
 
-    let range = u64::from(geometry.segment_count()) * u64::from(geometry.segment_len());
-    debug_assert!(
-        range >= 1,
-        "a geometry has segment_count * segment_len >= 1"
-    );
-    // `below` only errors on an empty range, which the geometry's invariants rule out; `unwrap_or`
-    // keeps that unreachable case infallible without a panic.
-    let h0 = xof.below(range).unwrap_or(0);
+    // The range is non-empty by the geometry's type, so the draw has no error case.
+    let h0 = xof.below_nonzero(geometry.start_range());
     let start_segment = u32::try_from(h0 / u64::from(geometry.segment_len())).unwrap_or(0);
 
     let mask = geometry.segment_len() - 1;

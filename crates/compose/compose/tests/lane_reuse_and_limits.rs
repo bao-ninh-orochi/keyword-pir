@@ -271,3 +271,85 @@ fn a_public_of_another_width_gives_none_and_an_out_of_range_query() {
 fn kv_value(kv: &keyword_pir_testkit::SyntheticKv, i: usize) -> Vec<u8> {
     kv.value(i)
 }
+
+/// #122: the lane matrix check sums what is live at once, in `u32` words (two `u16` elements per word): the payloads
+/// (`m * w`), the per-lane solutions and the matrix (`rho * lanes * w` each). A ceiling of exactly that builds; one
+/// word less is refused as `lane matrix`.
+#[test]
+fn the_lane_matrix_limit_is_exact_in_words() {
+    let kv = store(100, "words");
+    let c = codec();
+    let a = LanePlacement::any_lane(Probe::new(32), 2, 0, RhoPolicy::Explicit(300)).unwrap();
+    let e = a
+        .encode(&kv, &c, &mut BuildCtx::new(Seed::from_u64(5)))
+        .unwrap();
+    let w = u64::from(c.width());
+    let matrix = u64::from(e.public.rho) * u64::from(e.public.lanes) * w;
+    let need = (100 * w + 2 * matrix).div_ceil(2);
+    let build = |max: u64| {
+        a.encode(
+            &kv,
+            &c,
+            &mut BuildCtx::new(Seed::from_u64(5)).with_limits(Limits {
+                max_buffer_words: max,
+            }),
+        )
+    };
+    assert!(build(need).is_ok());
+    let e = build(need - 1).err().expect("one word less is refused");
+    assert!(
+        matches!(
+            e,
+            Error::TooLarge {
+                what: "lane matrix",
+                ..
+            }
+        ),
+        "{e:?}"
+    );
+}
+
+/// #171: settings that could never work are refused at construction, not at the first `plan` or `encode`.
+#[test]
+fn construction_refuses_settings_that_could_never_work() {
+    let s = ToyRibbonLane::new();
+    for fill in [0.0, -1.0, 1.5, f64::NAN] {
+        let e = LanePlacement::any_lane(s.clone(), 4, 0, RhoPolicy::FitSquare { fill })
+            .err()
+            .expect("fill outside (0, 1]");
+        assert_eq!(e.kind(), ErrorKind::InvalidParams, "fill {fill}");
+    }
+    for (load, step) in [
+        (0.0, 0.1),
+        (1.5, 0.1),
+        (f64::NAN, 0.1),
+        (0.9, 0.0),
+        (0.9, f64::NAN),
+        (0.9, f64::INFINITY),
+    ] {
+        let r = RhoPolicy::TargetLoadNoBump {
+            load,
+            step,
+            max_retries: 4,
+        };
+        assert_eq!(
+            r.validate().err().map(|e| e.kind()),
+            Some(ErrorKind::InvalidParams)
+        );
+        let e = LanePlacement::any_lane(s.clone(), 4, 4, r)
+            .err()
+            .expect("bad load or step");
+        assert_eq!(
+            e.kind(),
+            ErrorKind::InvalidParams,
+            "load {load} step {step}"
+        );
+    }
+    // zero attempts is refused, one is enough
+    let a = LanePlacement::any_lane(s, 4, 0, RhoPolicy::FitSquare { fill: 0.9 }).unwrap();
+    assert_eq!(
+        a.clone().with_max_attempts(0).err().map(|e| e.kind()),
+        Some(ErrorKind::InvalidParams)
+    );
+    assert!(a.with_max_attempts(1).is_ok());
+}

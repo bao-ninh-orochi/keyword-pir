@@ -115,9 +115,9 @@ impl CuckooPublic {
             .derive("toy-cuckoo/fp")
             .as_bytes();
         if raw {
-            fp_of(&s, key, self.codec.fingerprint_bits())
+            fp_of(&s, key, self.codec.fp_bits())
         } else {
-            fp_nonzero(&s, key, self.codec.fingerprint_bits())
+            fp_nonzero(&s, key, self.codec.fp_bits())
         }
     }
 }
@@ -159,7 +159,7 @@ impl Adapter for ToyCuckoo {
         }
         let (d, b, w) = (u64::from(self.d), u64::from(self.slots), codec.width());
         let buckets = self.buckets_for(keys.len() as u64);
-        ctx.limits().check(
+        ctx.limits().check_u16(
             "toy cuckoo cells",
             (d * buckets * b).saturating_mul(u64::from(w)),
         )?;

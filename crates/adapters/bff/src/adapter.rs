@@ -33,7 +33,8 @@ pub const ATTEMPT_LABEL: &str = "bff/attempt";
 /// `derive` label of the fingerprint seed, derived from the winning attempt seed.
 pub const FINGERPRINT_LABEL: &str = "bff/fingerprint";
 
-/// Reseeding attempts before the build fails (LanePIR's default).
+/// Total build attempts, one per derived seed, before the build fails (LanePIR's default); `Bff::with_max_attempts`
+/// changes it.
 pub const DEFAULT_MAX_ATTEMPTS: u32 = 100;
 
 /// `pp_R` of the filter: the codec, the arity, the geometry as two integers (so the client never
@@ -76,8 +77,7 @@ impl BffPublic {
     }
 
     fn fingerprint(&self, key: &[u8]) -> u64 {
-        keyword_pir_hash::fingerprint(&self.fp_seed(), key, self.codec.fingerprint_bits())
-            .unwrap_or(0)
+        keyword_pir_hash::fingerprint_with(&self.fp_seed(), key, self.codec.fp_bits())
     }
 }
 
@@ -108,11 +108,17 @@ impl Bff {
         })
     }
 
-    /// Reseeding attempts before the build fails (default 100).
-    #[must_use]
-    pub fn with_max_attempts(mut self, attempts: u32) -> Self {
+    /// Total attempts, each under a fresh derived seed, before the build fails with a build error (default
+    /// [`DEFAULT_MAX_ATTEMPTS`]).
+    ///
+    /// # Errors
+    /// [`Error::InvalidParams`] if `attempts` is zero: at least one attempt is needed for any build to succeed.
+    pub fn with_max_attempts(mut self, attempts: u32) -> Result<Self> {
+        if attempts == 0 {
+            return Err(Error::invalid("max_attempts must be at least 1"));
+        }
         self.max_attempts = attempts;
-        self
+        Ok(self)
     }
 
     /// The arity `d`.
@@ -201,8 +207,7 @@ impl Adapter for Bff {
             let peeled = ctx.phase("peel", || -> Result<Option<Vec<u16>>> {
                 for (i, (key, row)) in keys.iter().zip(records.chunks_exact_mut(w)).enumerate() {
                     kv.value_into(i, &mut value)?;
-                    let fp = keyword_pir_hash::fingerprint(&fp_seed, key, codec.fingerprint_bits())
-                        .map_err(|_| Error::invalid("fingerprint bits must be in 1..=64"))?;
+                    let fp = keyword_pir_hash::fingerprint_with(&fp_seed, key, codec.fp_bits());
                     codec.encode(fp, &value, row)?;
                 }
                 Ok(try_peel(&geometry, &keys, &seed_bytes, &records, w, mask))
@@ -429,5 +434,33 @@ mod tests {
             // ... and is not a loose overestimate.
             assert!(got <= buffers + 16, "arity {arity} m {m} w {w}: {got}");
         }
+    }
+
+    /// #122: a ceiling of exactly `peak_words` builds; one word less is refused before any attempt runs.
+    #[test]
+    fn the_ceiling_is_exact_in_words() {
+        use keyword_pir_core::{BuildCtx, Limits, PlainSpace, Seed, VecKv};
+        let a = Bff::new(3, 32).unwrap();
+        let c = PayloadCodec::new(32, 8, PlainSpace::pow2(9).unwrap()).unwrap();
+        let pairs = (0..300u32)
+            .map(|i| (i.to_le_bytes().to_vec(), vec![7u8; 8]))
+            .collect();
+        let kv = VecKv::new(8, pairs).unwrap();
+        let n = u64::from(BffGeometry::for_keys(3, 300).unwrap().array_len());
+        let need = peak_words(300, n, u64::from(c.width()));
+        let build = |max: u64| {
+            let mut ctx = BuildCtx::new(Seed::from_u64(1)).with_limits(Limits {
+                max_buffer_words: max,
+            });
+            let r = a.encode(&kv, &c, &mut ctx).map(|_| ());
+            (r, ctx.phases().len())
+        };
+        assert!(build(need).0.is_ok());
+        let (err, phases) = build(need - 1);
+        assert_eq!(
+            err.err().map(|e| e.kind()),
+            Some(keyword_pir_core::ErrorKind::TooLarge)
+        );
+        assert_eq!(phases, 0);
     }
 }

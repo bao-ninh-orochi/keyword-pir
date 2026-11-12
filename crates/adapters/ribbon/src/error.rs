@@ -1,5 +1,5 @@
 // PORTED-FROM: LanePIR crates/lanepir-ribbon/src/error.rs @ 13b6a5a4cc3f17970893baf998638be9bd0509ad (Apache-2.0)
-// Changed: the placer variants (`InvalidPolicy`, `PublicLaneOutOfRange`, `LaneLimit`), `PlaintextBitsOutOfRange` and the never-constructed `Invariant` are removed (placement lives in core and the solver takes kappa from the records' `PlainSpace`); `From<RibbonError> for Error` is added (D9); `RowShapeMismatch` is added (a solution's row count, which `verify_lane` reported as a record-cell mismatch); the Display text and the other variants are unchanged.
+// Changed: the placer variants (`InvalidPolicy`, `PublicLaneOutOfRange`, `LaneLimit`), `PlaintextBitsOutOfRange` and the never-constructed `Invariant` are removed (placement lives in core and the solver takes kappa from the records' `PlainSpace`); `From<RibbonError> for Error` is added (D9); `RowShapeMismatch` is added (a solution's row count, which `verify_lane` reported as a record-cell mismatch); the Display text and the other variants are unchanged; `RibbonError` is `#[non_exhaustive]`.
 
 //! `RibbonError`: this crate's private-style error enum (D9). Every public entry point of the
 //! framework traits returns [`keyword_pir_core::Error`]; this type stays `Copy` so the band, lane
@@ -11,6 +11,7 @@ use keyword_pir_core::Error;
 
 /// Errors returned by the band, lane and solver layers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum RibbonError {
     /// A Ribbon band width `beta` outside the supported set (`32`, `64`, `128` or `256`).
     UnsupportedBeta {

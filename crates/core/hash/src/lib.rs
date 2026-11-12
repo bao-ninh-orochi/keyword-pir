@@ -25,7 +25,8 @@ pub mod error;
 pub mod xof;
 
 pub use derive::{
-    derive_seed, derive_seed_indexed, fingerprint, hash_below, hash_u64, master_from_u64,
+    FingerprintBits, derive_seed, derive_seed_indexed, fingerprint, fingerprint_with, hash_below,
+    hash_below_nonzero, hash_u64, master_from_u64,
 };
 pub use error::HashError;
 pub use xof::{PROTOCOL_TAG, RESERVED_DOMAINS, Seed32, Xof};

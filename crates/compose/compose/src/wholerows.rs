@@ -198,11 +198,15 @@ impl<A: UnitWindowed> LinearAdapter for WholeRows<A> {
         let (rows, stride) = self.layout(n, win.d, w)?;
         let lanes = Self::lanes(stride, win.d, self.slack)
             .ok_or_else(|| Error::invalid("too many lanes"))?;
-        let words = u64::from(rows)
-            .checked_mul(u64::from(lanes))
-            .and_then(|x| x.checked_mul(u64::from(w)))
-            .unwrap_or(u64::MAX);
-        ctx.limits().check("whole rows matrix", words)?;
+        // `u32` words live at once: the source cells (`n * w` `u16` elements, still held while the matrix is
+        // filled) and the matrix (`rows * lanes * w` `u16` elements), two elements per word.
+        let matrix_elems = u128::from(rows) * u128::from(lanes) * u128::from(w);
+        let source_elems = u128::from(n) * u128::from(w);
+        let words = (matrix_elems + source_elems).div_ceil(2);
+        ctx.limits().check(
+            "whole rows matrix",
+            u64::try_from(words).unwrap_or(u64::MAX),
+        )?;
         let mut m = CellMatrix::zeros(src.space(), rows, lanes, w)?;
         let wz = w as usize;
         for r in 0..rows {

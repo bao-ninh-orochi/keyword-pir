@@ -1,5 +1,5 @@
 // PORTED-FROM: LanePIR crates/lanepir-hash/src/xof.rs @ 13b6a5a4cc3f17970893baf998638be9bd0509ad (Apache-2.0)
-// Changed: module docs rewritten; the one-byte `Domain` enum is replaced by an open `&str` label encoded as `le64(len) || utf8` (D77); `PROTOCOL_TAG` is `keyword-pir/v1` and public; `tweak` renamed `index`; `Xof::below`, `lemire_below` and the crafted-draw unit tests are unchanged.
+// Changed: module docs rewritten; the one-byte `Domain` enum is replaced by an open `&str` label encoded as `le64(len) || utf8` (D77); `PROTOCOL_TAG` is `keyword-pir/v1` and public; `tweak` renamed `index`; `Xof::below`, `lemire_below` and the crafted-draw unit tests are unchanged; `Xof::below_nonzero` is the same draw for a range that is non-empty by type, and `below` wraps it.
 
 //! Domain-separated SHAKE128 reader (`Xof`) and exact rejection-sampled
 //! ranges (`below`), the random-oracle primitive every keyed derivation in
@@ -37,6 +37,7 @@
 
 use crate::error::HashError;
 use shake::{ExtendableOutput, Shake128, Shake128Reader, Update, XofReader};
+use std::num::NonZeroU64;
 
 /// Domains owned by this crate's own functions (`derive_seed`,
 /// `derive_seed_indexed`, `master_from_u64` and `fingerprint`); see the module
@@ -133,10 +134,14 @@ impl Xof {
     /// Returns [`HashError::EmptyRange`] if `n == 0`: there is no value
     /// in an empty range to draw.
     pub fn below(&mut self, n: u64) -> Result<u64, HashError> {
-        if n == 0 {
-            return Err(HashError::EmptyRange);
-        }
-        Ok(lemire_below(n, || self.next_u64()))
+        let n = NonZeroU64::new(n).ok_or(HashError::EmptyRange)?;
+        Ok(self.below_nonzero(n))
+    }
+
+    /// [`Xof::below`] for a range that is non-empty by type: the same draws, no error case. Use it where the
+    /// range comes from validated geometry, so an empty range cannot occur.
+    pub fn below_nonzero(&mut self, n: NonZeroU64) -> u64 {
+        lemire_below(n.get(), || self.next_u64())
     }
 }
 
