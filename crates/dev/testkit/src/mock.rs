@@ -62,8 +62,19 @@ pub enum Flaw {
     ImpureSetup,
     /// The query nonce is derived from the public salt (`client_secrets_from_rng_only`).
     SecretReuse,
+    /// The query nonce is a hash of the public salt and a per-client counter, not of the rng
+    /// (`client_secrets_from_rng_only`): two queries of one client differ, two fresh clients repeat.
+    SecretFromCounter,
+    /// `recover` reads the lane of the client's last query instead of the one in its state
+    /// (`state_single_use`, on a packing mock).
+    RecoverUsesLastQuery,
     /// The plan understates the answer size (`wire`).
     WireLenLiar,
+    /// `answer` multiplies only the first half of the rows (`Counting` with a cell probe: the cells actually
+    /// processed fall below the cells the plan declares).
+    ProcessesHalfRows,
+    /// `answer` indexes the query without checking its length (`edge_errors`).
+    UncheckedQuery,
     /// `answer` is not a function of the query (`server_pure`).
     NondetAnswer,
     /// The query length leaks the index parity (`query_shape_independent`).
@@ -88,6 +99,14 @@ pub enum Flaw {
     OrderDependentAgg,
     /// `log2_correctness_sum` is too small (`sum_bound`).
     SumBoundLow,
+    /// The sum bound, in the plan and in the built `pp` alike, is a tenth of what it should be: it agrees with
+    /// itself but falls below the single-instance bound (`sum_bound`, the `>= single` half).
+    SumBoundShrinks,
+    /// The sum bound, in the plan and in the built `pp` alike, is halved for three instances: above the single
+    /// bound but not monotone in `d` (`sum_bound`, the monotone half).
+    SumBoundNotMonotone,
+    /// `aggregate` appends a zero element, so the answer is longer than the plan says (`sizes_match`).
+    AggregateLenLiar,
     /// `alignment` says `Any` although cells pack, and `recover_sum` merges across slots (`alignment`).
     LyingAlignment,
     /// `alignment_hint` says one record per answer although cells pack (`alignment`).
@@ -121,6 +140,7 @@ pub struct MockPir {
     size: SizeModel,
     flaw: Option<Flaw>,
     counter: Arc<AtomicU64>,
+    cells_worked: Arc<AtomicU64>,
 }
 
 impl fmt::Debug for MockPir {
@@ -149,6 +169,7 @@ impl MockPir {
             size: SizeModel::Compact,
             flaw: None,
             counter: Arc::new(AtomicU64::new(0)),
+            cells_worked: Arc::new(AtomicU64::new(0)),
         }
     }
 
@@ -189,6 +210,13 @@ impl MockPir {
         self
     }
 
+    /// A counter of the cells `answer` and `answer_partial` actually multiplied: every row the product visits
+    /// counts `lanes` cells, so an honest run adds the plan's `cells_processed` (`rows x lanes`). Hand it to
+    /// `Counting::with_cell_probe` to compare the measured work with the declared one.
+    pub fn cell_probe(&self) -> Arc<AtomicU64> {
+        Arc::clone(&self.cells_worked)
+    }
+
     fn has(&self, f: Flaw) -> bool {
         self.flaw == Some(f)
     }
@@ -213,7 +241,14 @@ impl MockPir {
             FailureModel::None => 0.0,
             FailureModel::Constant(d) => d.clamp(0.0, 1.0),
             FailureModel::PerRow(d) => {
-                (rows.iter().map(|&r| f64::from(r)).sum::<f64>() * d).clamp(0.0, 1.0)
+                let mut p = rows.iter().map(|&r| f64::from(r)).sum::<f64>() * d;
+                if self.has(Flaw::SumBoundShrinks) {
+                    p *= 0.1;
+                }
+                if self.has(Flaw::SumBoundNotMonotone) && rows.len() == 3 {
+                    p *= 0.5;
+                }
+                p.clamp(0.0, 1.0)
             }
         }
     }
@@ -349,10 +384,20 @@ impl MockPir {
         self.consume(cp)?;
         let nonce = if self.has(Flaw::SecretReuse) {
             pp.salt.to_le_bytes()
+        } else if self.has(Flaw::SecretFromCounter) {
+            hash_u64(
+                "testkit/mock-counter",
+                &[0u8; 32],
+                cp.counter,
+                &pp.salt.to_le_bytes(),
+            )
+            .to_le_bytes()
         } else {
             rng.next_u64().to_le_bytes()
         };
         let broken = cp.broken;
+        cp.counter += 1;
+        cp.last_lane = state.lane;
         Ok((
             MockQuery {
                 nonce,
@@ -369,6 +414,22 @@ impl MockPir {
 
     fn product(&self, pp: &MockPublic, db: &MockDb, q: &MockQuery) -> Result<MockPartial> {
         let s = self.arrangement(pp)?;
+        if self.has(Flaw::UncheckedQuery) {
+            // The flaw: trust the query length, so a short query panics on the index.
+            let omega = usize::try_from(s.omega()).map_err(|_| Error::invalid("omega"))?;
+            let mut acc = vec![0u32; omega];
+            for r in 0..s.rows as usize {
+                let c = q.x[r];
+                let row = u32::try_from(r)
+                    .ok()
+                    .and_then(|r| db.0.row(r))
+                    .ok_or(Error::invariant("mock row"))?;
+                for (a, &v) in acc.iter_mut().zip(row) {
+                    *a = a.wrapping_add(c.wrapping_mul(u32::from(v)));
+                }
+            }
+            return Ok(MockPartial(acc));
+        }
         if q.x.len() != s.rows as usize {
             return Err(Error::ShapeMismatch {
                 what: "mock query",
@@ -378,7 +439,16 @@ impl MockPir {
         }
         let omega = usize::try_from(s.omega()).map_err(|_| Error::invalid("omega"))?;
         let mut acc = vec![0u32; omega];
-        for (r, &c) in q.x.iter().enumerate() {
+        let visited = if self.has(Flaw::ProcessesHalfRows) {
+            q.x.len() / 2
+        } else {
+            q.x.len()
+        };
+        self.cells_worked.fetch_add(
+            (visited as u64).saturating_mul(u64::from(s.lanes)),
+            Ordering::Relaxed,
+        );
+        for (r, &c) in q.x.iter().enumerate().take(visited) {
             if c == 0 {
                 continue;
             }
@@ -443,6 +513,10 @@ pub struct MockDb(pub CellMatrix);
 pub struct MockClient {
     remaining: Option<u64>,
     broken: bool,
+    /// Queries made so far (read only by [`Flaw::SecretFromCounter`]).
+    counter: u64,
+    /// Lane of the last query (read only by [`Flaw::RecoverUsesLastQuery`]).
+    last_lane: u32,
 }
 
 /// A query: 8 bytes of client randomness, the dense selector in the clear, and padding (empty unless a
@@ -618,6 +692,8 @@ impl IndexPir for MockPir {
         Ok(MockClient {
             remaining: (pp.budget > 0).then_some(pp.budget),
             broken: self.has(Flaw::ClientNeedsSetupState),
+            counter: 0,
+            last_lane: 0,
         })
     }
 
@@ -663,7 +739,7 @@ impl IndexPir for MockPir {
     fn recover(
         &self,
         pp: &MockPublic,
-        _cpriv: &mut MockClient,
+        cpriv: &mut MockClient,
         state: MockState,
         answer: &MockAnswer,
     ) -> Result<Vec<u16>> {
@@ -674,7 +750,12 @@ impl IndexPir for MockPir {
             });
         }
         let w = s.width as usize;
-        let lo = state.lane as usize * w;
+        let lane = if self.has(Flaw::RecoverUsesLastQuery) {
+            cpriv.last_lane
+        } else {
+            state.lane
+        };
+        let lo = lane as usize * w;
         let raw = answer
             .0
             .get(lo..lo + w)
@@ -779,6 +860,9 @@ impl AdditivePir for MockPir {
             }
         }
         let mut data = self.reduce(&sum);
+        if self.has(Flaw::AggregateLenLiar) {
+            data.push(0);
+        }
         if self.has(Flaw::AggD1) && partials.len() == 1 {
             if let Some(v) = data.first_mut() {
                 *v = v.wrapping_add(1) & u32::from(self.space.mask());
@@ -909,6 +993,8 @@ impl LinearAnswerPir for MockPir {
             client: MockClient {
                 remaining: self.stateful,
                 broken: false,
+                counter: 0,
+                last_lane: 0,
             },
             server: MockDb(db),
         })

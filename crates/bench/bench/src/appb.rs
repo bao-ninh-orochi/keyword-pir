@@ -115,7 +115,7 @@ pub fn row_of(
     row.set("bench", "appb")?;
     row.set("recipe", r.base_id())?;
     row.set("variant", format!("{}@L{lanes}", r.base_id()))?;
-    row.set("config", r.hash.short())?;
+    row.set("config", r.hash().short())?;
     row.set("schema", Kind::Appb.schema_id())?;
     row.set("table", table)?;
     row.set("run_id", &meta.run_id)?;

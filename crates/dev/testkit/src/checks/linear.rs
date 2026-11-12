@@ -534,6 +534,16 @@ pub fn bound_all_columns<P: LinearAnswerPir>(p: &P, k: &Knobs) -> Check {
         lin.log2(),
         cell.log2()
     );
+    kp_ensure!(
+        k,
+        PROP,
+        FailureKind::ColumnBound,
+        0,
+        lin.log2() <= 0.0 && cell.log2() <= 0.0,
+        "a bound is not a probability: delta_lin {}, cell {}",
+        lin.log2(),
+        cell.log2()
+    );
     let ok = p.linear_available().is_ok();
     let flag = p.info().caps.contains(Caps::LINEAR_ANSWER);
     kp_ensure!(

@@ -237,6 +237,33 @@ fn bad_usage_exits_4() {
         vec!["explain-expr", "anylane(ribbon{beta=128,eta=4})"],
         vec!["estimate", "nope@1"],
         vec!["estimate", "lanepir-s@256", "--set", "color=red"],
+        vec!["estimate", "lanepir-s@256", "--set", "kappa=40"],
+        vec!["estimate", "lanepir-s@256", "--set", "n=70000"],
+        vec!["estimate", "lanepir-s@256", "--set", "shape=bogus"],
+        vec![
+            "estimate",
+            "generic",
+            "frodo",
+            "bff{arity=3}",
+            "--set",
+            "shape=bogus",
+        ],
+        vec![
+            "estimate",
+            "generic",
+            "frodo",
+            "bff{arity=3}",
+            "--set",
+            "kappa=40",
+        ],
+        vec![
+            "estimate",
+            "generic",
+            "frodo",
+            "bff{arity=3}",
+            "--set",
+            "n=9223372036854775808",
+        ],
         vec!["estimate", "lanepir-s@256", "--sweep", "m=1,2"],
         vec!["run", "lanepir-s@4"],
         vec!["run", "expansion-figure"],
@@ -499,7 +526,7 @@ fn trace_shows_how_a_key_travels() {
         "--m",
         "100",
         "--key",
-        "user:42",
+        "0x2a00000000000000",
         "--format",
         "ascii",
     ]);
@@ -526,7 +553,14 @@ fn trace_shows_how_a_key_travels() {
     );
     // the client view has no server fields
     let c = json(&[
-        "trace", "dev-s", "--m", "100", "--key", "user:1", "--format", "json",
+        "trace",
+        "dev-s",
+        "--m",
+        "100",
+        "--key",
+        "0x0100000000000000",
+        "--format",
+        "json",
     ]);
     assert!(c["fields"].get("server_view").is_none());
     assert!(
@@ -541,18 +575,62 @@ fn trace_shows_how_a_key_travels() {
         "--m",
         "100",
         "--key",
-        "0x757365723a31",
+        "0x6300000000000000",
         "--format",
         "json",
     ]);
     assert_eq!(h["fields"]["key_in_store"], "true");
+    // the store is the bench's: the keys are le64(i) for i < m, so index 100 and the old text keys are absent
+    for key in ["0x6400000000000000", "user:1", "0x6300"] {
+        let a = json(&[
+            "trace",
+            "kpir-kvs-s",
+            "--m",
+            "100",
+            "--key",
+            key,
+            "--format",
+            "json",
+        ]);
+        assert_eq!(a["fields"]["key_in_store"], "false", "{key}");
+    }
 }
 
 // ---- docs ----
 
+/// A directory that looks like a checkout: `Cargo.toml` and the shipped recipes (`docs` refuses any other root).
+fn fake_checkout() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("Cargo.toml"), "[workspace]\n").unwrap();
+    let recipes = dir.path().join("recipes");
+    std::fs::create_dir_all(&recipes).unwrap();
+    for (stem, text) in keyword_pir_zoo::EMBEDDED {
+        std::fs::write(recipes.join(format!("{stem}.toml")), text).unwrap();
+    }
+    dir
+}
+
+#[test]
+fn docs_refuse_a_root_that_is_not_a_checkout() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().to_str().unwrap();
+    for mode in ["--write", "--check"] {
+        let (code, _, err) = run(&["docs", mode, "--root", root]);
+        assert_eq!(code, 4, "{err}");
+        assert!(err.contains("not a keyword-pir checkout"), "{err}");
+    }
+    // nothing was written
+    assert!(!dir.path().join("docs").exists());
+    // Cargo.toml alone is not enough
+    std::fs::write(dir.path().join("Cargo.toml"), "").unwrap();
+    let (code, _, err) = run(&["docs", "--write", "--root", root]);
+    assert_eq!(code, 4, "{err}");
+    assert!(!dir.path().join("docs").exists());
+}
+
 #[test]
 fn docs_write_then_check_then_tamper() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = fake_checkout();
     let root = dir.path().to_str().unwrap();
     let w = ok(&["docs", "--write", "--root", root]);
     for f in ["catalogue.md", "compat-matrix.md", "zoo.md", "cli.md"] {
@@ -593,11 +671,10 @@ fn docs_write_then_check_then_tamper() {
 
 #[test]
 fn docs_check_fails_on_a_recipe_that_does_not_resolve() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = fake_checkout();
     let root = dir.path().to_str().unwrap();
     ok(&["docs", "--write", "--root", root]);
     let recipes = dir.path().join("recipes");
-    std::fs::create_dir_all(&recipes).unwrap();
     std::fs::write(
         recipes.join("broken.toml"),
         "schema = \"keyword-pir/recipe/v1\"\n[recipe]\nid = \"broken\"\n",

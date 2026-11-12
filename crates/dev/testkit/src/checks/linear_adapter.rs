@@ -1,5 +1,6 @@
 //! `linear_adapter_conformance!`: the invariants L1, L2 of 05 section 1.8 (the any-lane law L3 needs the
 //! fingerprint of the lane placement and is checked in compose's `thm_lane`).
+use super::adapter::STAT_SETUPS;
 use super::*;
 use crate::data::naive_product;
 use crate::kv::SyntheticKv;
@@ -101,8 +102,10 @@ pub fn geometry_and_support<L: LinearAdapter>(l: &L, k: &Knobs) -> Check {
     PASS
 }
 
-/// L2: with `y` the naive product (no PIR) every present key decodes; failures respect `delta_R` (zero when the
-/// claim is at most 2^-30, else Clopper-Pearson).
+/// L2: with `y` the naive product (no PIR) every present key decodes; zero failures when the claimed `delta_R`
+/// is at most 2^-30. A larger claim is tested over [`STAT_SETUPS`] small setups with fresh seeds (`m / 16` keys
+/// each, D84 (7): the failures of one build's keys are not independent), against the mean of the builds' own
+/// `delta_R` (Clopper-Pearson).
 pub fn present_decode<L: LinearAdapter>(l: &L, k: &Knobs) -> Check {
     const PROP: &str = "present_decode";
     let m = k.store_m();
@@ -113,29 +116,59 @@ pub fn present_decode<L: LinearAdapter>(l: &L, k: &Knobs) -> Check {
         0,
         build(l, k, m, k.seed_u64(PROP, 0), 1)
     );
-    let pp = &b.enc.public;
+    let delta = l.bounds(&b.enc.public).log2_delta;
+    if delta.log2() > -30.0 {
+        return present_decode_statistical(l, k);
+    }
+    let n = m.min(2000) as u64;
+    let fails = present_failures(l, &b, n as usize);
+    kp_ensure!(
+        k,
+        PROP,
+        FailureKind::LinearDecode,
+        0,
+        fails == 0,
+        "{fails} of {n} present keys failed (claimed delta 2^{})",
+        delta.log2()
+    );
+    PASS
+}
+
+fn present_failures<L: LinearAdapter>(l: &L, b: &LBuilt<L>, n: usize) -> u64 {
     let mut fails = 0u64;
-    for i in 0..m.min(2000) {
-        if run(l, pp, &b.enc.db, &SyntheticKv::key(i)).as_deref() != Some(&b.kv.value(i)[..]) {
+    for i in 0..n {
+        if run(l, &b.enc.public, &b.enc.db, &SyntheticKv::key(i)).as_deref()
+            != Some(&b.kv.value(i)[..])
+        {
             fails += 1;
         }
     }
-    let n = m.min(2000) as u64;
-    let delta = l.bounds(pp).log2_delta;
-    if delta.log2() <= -30.0 {
-        kp_ensure!(
+    fails
+}
+
+fn present_decode_statistical<L: LinearAdapter>(l: &L, k: &Knobs) -> Check {
+    const PROP: &str = "present_decode";
+    let per = (k.store_m() / STAT_SETUPS as usize).max(k.min_store).max(2);
+    let (mut fails, mut trials, mut claim) = (0u64, 0u64, 0.0f64);
+    for case in 0..STAT_SETUPS {
+        let b = kp_try!(
             k,
             PROP,
             FailureKind::LinearDecode,
-            0,
-            fails == 0,
-            "{fails} of {n} present keys failed (claimed delta 2^{})",
-            delta.log2()
+            case,
+            build(l, k, per, k.seed_u64(PROP, case), 1)
         );
-    } else {
-        claim_not_refuted("linear_present_decode", fails, n, delta.log2().exp2())
-            .map_err(|f| k.stamp(FailureKind::LinearDecode, PROP, 0, f))?;
+        fails += present_failures(l, &b, per);
+        trials += per as u64;
+        claim += per as f64 * l.bounds(&b.enc.public).log2_delta.log2().exp2();
     }
+    claim_not_refuted(
+        "linear_present_decode",
+        fails,
+        trials,
+        claim / trials as f64,
+    )
+    .map_err(|f| k.stamp(FailureKind::LinearDecode, PROP, 0, f))?;
     PASS
 }
 
@@ -146,9 +179,9 @@ pub fn absent_fp_rate<L: LinearAdapter>(l: &L, small: Option<&L>, k: &Knobs) -> 
         Some(s) => s,
         None if l.fingerprint_bits() <= 20 => l,
         None => {
-            eprintln!(
-                "[testkit] SKIP {}/{PROP}: f > 20 and no small_f instance",
-                k.suite
+            k.note_skip(
+                PROP,
+                &format!("f = {} > 20 and no small_f instance", l.fingerprint_bits()),
             );
             return PASS;
         }
@@ -277,10 +310,15 @@ pub fn deterministic<L: LinearAdapter>(l: &L, k: &Knobs) -> Check {
 }
 
 /// ADP-A9 and P8: an adapter configured with another rule, rho policy or lane count than `Public` stores returns
-/// `None`, never a wrong value. Needs the `mismatch` constructor; passes without it.
+/// `None`, never a wrong value. Needs the `mismatch` constructor; without it the property is recorded as
+/// skipped ([`Knobs::note_skip`]) and passes.
 pub fn config_mismatch<L: LinearAdapter>(l: &L, mismatch: Option<&L>, k: &Knobs) -> Check {
     const PROP: &str = "config_mismatch";
     let Some(other) = mismatch else {
+        k.note_skip(
+            PROP,
+            "no `mismatch` constructor: a differently configured adapter is not tried",
+        );
         return PASS;
     };
     let b = kp_try!(
@@ -388,7 +426,6 @@ pub fn plan_matches_build<L: LinearAdapter>(l: &L, k: &Knobs) -> Check {
                 "fitted plan {pc} cells vs built {bc}: more than 5 percent"
             );
         }
-        let _ = pc;
     }
     PASS
 }

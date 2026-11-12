@@ -259,6 +259,15 @@ impl<P: AdditivePir, A: Adapter + Partite + Mergeable> KeywordPir for Homomorphi
     }
 
     fn client_init(&self, pp: &Self::Public) -> Result<Self::ClientPriv> {
+        let geo = self.adapter.geometry(&pp.adapter);
+        require(
+            geo.part_lens.len() == pp.pirs.len() && pp.pirs.len() == self.adapter.probes(),
+            "d parts, d instances and d probes are required",
+        )?;
+        for (len, p) in geo.part_lens.iter().zip(&pp.pirs) {
+            check_fits(*len, geo.cell_width, &self.pir.plan_for(p)?.arrangement)?;
+            self.check_alignment_built(p)?; // rule A2, on the received instance too
+        }
         pp.pirs.iter().map(|p| self.pir.client_init(p)).collect()
     }
 
@@ -279,7 +288,9 @@ impl<P: AdditivePir, A: Adapter + Partite + Mergeable> KeywordPir for Homomorphi
             require(p.part as usize == j, "probe j must lie in partition j")?;
         }
         // Rule A3: for a PIR that packs cells into slots, the d probes of this key must share a slot. Checked
-        // before anything is sent; the server learns nothing.
+        // before anything is sent. Rule A2 held for the built instances (`setup`) and is re-checked on the
+        // received ones in `client_init`, so for an accepted `pp` this never fails and the absence of a query
+        // does not depend on the key.
         let first = pp.pirs.first().ok_or(Error::invariant("no PIR instance"))?;
         if self.pir.alignment(first)? == Alignment::SameSlot
             && self.pir.plan_for(first)?.arrangement.lanes > 1

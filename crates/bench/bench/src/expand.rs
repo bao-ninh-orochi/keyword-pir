@@ -510,7 +510,7 @@ pub fn row_of(
     row.set("bench", "expansion")?;
     row.set("recipe", r.base_id())?;
     row.set("variant", variant)?;
-    row.set("config", r.hash.short())?;
+    row.set("config", r.hash().short())?;
     row.set("schema", Kind::Bench(Bench::Expansion).schema_id())?;
     row.set("table", table)?;
     row.set("run_id", &meta.run_id)?;

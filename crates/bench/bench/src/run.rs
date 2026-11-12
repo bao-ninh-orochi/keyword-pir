@@ -118,6 +118,43 @@ pub fn answer(a: &AnswerArgs) -> Result<(), BenchError> {
     )
 }
 
+/// `[checks] present/absent` are hashed into the recipe but the self-check runs the constants of D40; a recipe
+/// that says otherwise would be benchmarked as if it did not, so it is refused (F-TOOLB-02).
+///
+/// # Errors
+/// [`BenchError::Recipe`] when the recipe's counts differ from `SELFCHECK_PRESENT` and `SELFCHECK_ABSENT`.
+pub fn check_recipe_selfcheck(r: &ResolvedRecipe) -> Result<(), BenchError> {
+    let want = (SELFCHECK_PRESENT, SELFCHECK_ABSENT);
+    let got = (r.checks.present as usize, r.checks.absent as usize);
+    if got == want {
+        Ok(())
+    } else {
+        Err(BenchError::Recipe {
+            message: format!(
+                "{}: [checks] present/absent = {}/{}, but the self-check runs {}/{} keys (D40); the bench reads only the constants (override with --selfcheck-keys, which clears `contract`)",
+                r.variant, got.0, got.1, want.0, want.1
+            ),
+        })
+    }
+}
+
+/// The D70 gate band is the constant of the report; the recipe's `gate_band` must agree with it.
+///
+/// # Errors
+/// [`BenchError::Recipe`] when they differ.
+pub fn check_gate_band(sweep: &keyword_pir_recipe::recipe::ExpandSweep) -> Result<(), BenchError> {
+    if (sweep.gate_band - crate::report::expansion::GATE_BAND).abs() > f64::EPSILON {
+        return Err(BenchError::Recipe {
+            message: format!(
+                "expansion-figure: sweep.gate_band = {} but the report gates with {} (D70)",
+                sweep.gate_band,
+                crate::report::expansion::GATE_BAND
+            ),
+        });
+    }
+    Ok(())
+}
+
 /// The body of [`answer`], with the dry-run and thread-check switches the unit tests need.
 ///
 /// # Errors
@@ -137,11 +174,13 @@ pub fn answer_with(
     let variant = catalog.find(recipe)?;
     let scale = common.scale();
     let mut r = scale.apply(&variant.resolved)?;
+    if selfcheck == (SELFCHECK_PRESENT, SELFCHECK_ABSENT) {
+        check_recipe_selfcheck(&r)?;
+    }
     if let Some(s) = seed {
+        // The recipe hash covers the seed source, so it follows.
         r.seed = Seed::from_u64(s);
         r.seed_source = format!("u64:{s}");
-        // The hash covers the seed source: recompute it.
-        r = r.with_store_m(r.store.m)?;
     }
     let scaled = scale.is_scaled();
     let results = common.results();
@@ -450,6 +489,7 @@ pub fn expand_cmd(
             what: "expansion-figure is not an expand sweep".into(),
         });
     };
+    check_gate_band(&es)?;
     let m = common
         .m
         .unwrap_or(if common.dev { 16_384 } else { recipe.store.m });

@@ -392,11 +392,7 @@ pub fn recipe_problems(ctx: &Ctx, root: &Path) -> Vec<String> {
                 }
             }
         }
-        Err(_) => {
-            for r in &ctx.recipes {
-                recipes.push((r.base_id().to_string(), r.clone()));
-            }
-        }
+        Err(e) => problems.push(format!("{}: {e}", dir.display())),
     }
     for (stem, recipe) in &recipes {
         for v in recipe.variants() {
@@ -450,8 +446,22 @@ pub fn recipe_problems(ctx: &Ctx, root: &Path) -> Vec<String> {
     problems
 }
 
+/// A keyword-pir checkout has `Cargo.toml` and `recipes/` at its root. `docs` writes `docs/` and reads
+/// `recipes/` there, so run from elsewhere it would create a stray `docs/` and check no recipe at all.
+fn require_checkout(root: &Path) -> Result<(), Failure> {
+    if root.join("Cargo.toml").is_file() && root.join("recipes").is_dir() {
+        Ok(())
+    } else {
+        Err(Failure::usage(format!(
+            "not a keyword-pir checkout: {} has no Cargo.toml and recipes/ (run from the repository root, or pass --root)",
+            root.display()
+        )))
+    }
+}
+
 /// `docs`.
 pub fn docs(ctx: &Ctx, a: &DocsArgs) -> CmdResult {
+    require_checkout(&a.root)?;
     let docs_dir = a.root.join("docs");
     let generated = generate(ctx)?;
     if a.write {

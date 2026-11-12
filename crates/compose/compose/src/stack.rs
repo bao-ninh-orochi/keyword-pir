@@ -135,7 +135,7 @@ impl<A: Adapter> Adapter for Stack<A> {
     fn plan(&self, shape: StoreShape, codec: &PayloadCodec) -> AdapterPlan {
         let mut p = self.inner.plan(shape, codec);
         p.seed_bytes += 8 * p.parts.len() as u64;
-        p.parts = vec![p.parts.iter().sum()];
+        p.parts = vec![p.parts.iter().fold(0u64, |a, &x| a.saturating_add(x))];
         p.window = None;
         p
     }

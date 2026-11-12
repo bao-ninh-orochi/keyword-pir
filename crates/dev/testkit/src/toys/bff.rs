@@ -36,6 +36,30 @@ pub enum BffFlaw {
     LyingMergeable,
     /// `decode` is not `check` of the sum: it reads the first cell only (`sum_decode`).
     DecodeNotSum,
+    /// `bounds` reports a `xi_R` eight times too large: safe for the one-sided law, caught only by the exact
+    /// law of `exact_xi` (`absent_fp_rate`). A factor of two stays inside the law's `[xi/4, xi]` window.
+    PessimisticXi,
+    /// `decode` panics on cells one element short, though not on empty ones (`no_panic_lite`, ragged half).
+    PanicOnShortCells,
+    /// `decode` panics on cells one element too long (`no_panic_lite`, ragged half).
+    PanicOnLongCells,
+    /// `check` accepts every merged cell, whatever its fingerprint, while `decode` stays `check` of the sum
+    /// (`sum_decode` garbage-rate half).
+    AcceptsGarbage,
+    /// `geometry` panics when `Public` says fewer segments than probes (`no_panic_lite` corrupt-Public half).
+    PanicOnBadPublic,
+    /// `encode` of the empty store panics (`edge_stores`).
+    PanicOnEmptyStore,
+    /// `encode` panics on a key longer than 1 KiB (`edge_stores`).
+    PanicOnLongKey,
+    /// `encode` cuts or pads a value of the wrong length instead of rejecting it (`edge_stores`).
+    AcceptsWrongValueLen,
+    /// `encode` fails for stores of a multiple of 13 pairs (`edge_stores`, `encode_robust`).
+    FailsRobust,
+    /// The attempt seeds depend on `threads` (`deterministic`, thread half).
+    ThreadDependent,
+    /// The attempt seeds ignore the build seed (`deterministic`, other-seed half).
+    SeedIgnored,
 }
 
 /// Toy binary-fuse-like adapter.
@@ -233,7 +257,24 @@ impl Adapter for ToyBff {
         codec: &PayloadCodec,
         ctx: &mut BuildCtx,
     ) -> Result<Encoded<Self>> {
-        let (keys, values) = read_store(kv, codec, self.has(BffFlaw::PanicOnDup))?;
+        if self.has(BffFlaw::PanicOnEmptyStore) && kv.is_empty() {
+            panic!("toy adapter flaw: empty store");
+        }
+        let (keys, values) = read_store_lenient(
+            kv,
+            codec,
+            self.has(BffFlaw::PanicOnDup),
+            self.has(BffFlaw::AcceptsWrongValueLen),
+        )?;
+        if self.has(BffFlaw::PanicOnLongKey) && keys.iter().any(|k| k.len() > 1024) {
+            panic!("toy adapter flaw: long key");
+        }
+        if self.has(BffFlaw::FailsRobust) && keys.len() % 13 == 0 {
+            return Err(Error::Build {
+                what: "toy bff flaw",
+                attempts: 1,
+            });
+        }
         if self.arity < 2 || self.arity > 64 || self.tau == 0 {
             return Err(Error::invalid("ToyBff needs 2 <= arity <= 64 and tau >= 1"));
         }
@@ -250,9 +291,18 @@ impl Adapter for ToyBff {
             ctx.phase("bogus", || ());
         }
         for attempt in 0..256u32 {
-            let seed = ctx
-                .seed()
-                .derive_indexed("toy-bff/attempt", u64::from(attempt));
+            let base = if self.has(BffFlaw::SeedIgnored) {
+                Seed::from_u64(0)
+            } else {
+                ctx.seed().clone()
+            };
+            let tag = u64::from(attempt)
+                + if self.has(BffFlaw::ThreadDependent) {
+                    1000 * (ctx.threads() as u64 - 1)
+                } else {
+                    0
+                };
+            let seed = base.derive_indexed("toy-bff/attempt", tag);
             let pp = BffPublic {
                 codec: *codec,
                 seed: *seed.as_bytes(),
@@ -312,6 +362,9 @@ impl Adapter for ToyBff {
     }
 
     fn geometry(&self, pp: &BffPublic) -> Geometry {
+        if self.has(BffFlaw::PanicOnBadPublic) && pp.segments < u64::from(pp.d) {
+            panic!("toy adapter flaw: corrupt Public");
+        }
         Geometry {
             part_lens: vec![pp.segments.saturating_mul(u64::from(pp.tau))],
             cell_width: pp.codec.width(),
@@ -369,6 +422,15 @@ impl Adapter for ToyBff {
         if self.has(BffFlaw::PanickyDecode) {
             let _ = cells[0][0];
         }
+        let w = pp.codec.width() as usize;
+        if self.has(BffFlaw::PanicOnShortCells)
+            && cells.iter().any(|c| !c.is_empty() && c.len() + 1 == w)
+        {
+            panic!("toy adapter flaw: short cell");
+        }
+        if self.has(BffFlaw::PanicOnLongCells) && cells.iter().any(|c| c.len() == w + 1) {
+            panic!("toy adapter flaw: long cell");
+        }
         if self.has(BffFlaw::DecodeNotSum) {
             return self.check(pp, key, cells.first()?);
         }
@@ -384,9 +446,14 @@ impl Adapter for ToyBff {
     }
 
     fn bounds(&self, pp: &BffPublic) -> AdapterBounds {
+        let lie = if self.has(BffFlaw::PessimisticXi) {
+            3.0
+        } else {
+            0.0
+        };
         AdapterBounds {
             log2_delta: Log2Prob::ZERO,
-            log2_xi: log2_prob(-f64::from(pp.codec.fingerprint_bits())),
+            log2_xi: log2_prob(lie - f64::from(pp.codec.fingerprint_bits())),
             basis: Basis::Derived,
         }
     }
@@ -442,6 +509,14 @@ impl SumDecode for ToyBff {
     }
 
     fn check(&self, pp: &BffPublic, key: &[u8], merged: &[u16]) -> Option<Vec<u8>> {
+        // `check` is also the decoder of a linear adapter wrapping this one (`OneLane`), which never calls
+        // `decode`: a configuration other than the one `Public` records is no match there either (ADP-A9).
+        if !self.has(BffFlaw::IgnoreArity) && (pp.d != self.arity || pp.tau < self.tau) {
+            return None;
+        }
+        if self.has(BffFlaw::AcceptsGarbage) {
+            return Some(value_of(&pp.codec, merged));
+        }
         let sloppy = self.has(BffFlaw::SloppyFp);
         let f = pp.codec.fingerprint_bits();
         let got = pp.codec.fingerprint(merged);

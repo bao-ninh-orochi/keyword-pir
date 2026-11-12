@@ -31,9 +31,22 @@ pub struct KwInst<K: KeywordPir> {
 
 /// `Setup` on a synthetic store of `m` pairs with a fixed build seed and setup rng.
 pub fn setup<K: KeywordPir>(kp: &K, tag: &str, m: usize, seed: u64) -> Result<KwInst<K>> {
+    setup_with(kp, tag, m, seed, seed, 1)
+}
+
+/// `Setup` with the build `seed`, a setup rng seeded from `rng_seed`, and `threads` workers: the three inputs
+/// that S1 and S2 keep apart.
+fn setup_with<K: KeywordPir>(
+    kp: &K,
+    tag: &str,
+    m: usize,
+    seed: u64,
+    rng_seed: u64,
+    threads: usize,
+) -> Result<KwInst<K>> {
     let kv = SyntheticKv::new(m, VALUE, tag);
-    let mut rng = ChaCha20Rng::seed_from_u64(seed);
-    let mut ctx = BuildCtx::new(Seed::from_u64(seed));
+    let mut rng = ChaCha20Rng::seed_from_u64(rng_seed);
+    let mut ctx = BuildCtx::new(Seed::from_u64(seed)).with_threads(threads);
     let s = kp.setup(&kv, &mut ctx, &mut rng)?;
     Ok(KwInst {
         kv,
@@ -143,8 +156,11 @@ pub fn e2e<K: KeywordPir>(kp: &K, k: &Knobs) -> Check {
 }
 
 /// KW2, 06 section 6.5: `CostReport` columns equal the measured payload lengths, and (with a `Counting` PIR)
-/// the number of queries, answers, `Answer` runs and cells processed over those runs. "Answer runs k times,
-/// each on a database of N cells" is the wording of D31.
+/// the number of queries, answers and `Answer` runs, and the cells those runs declare in the PIR's plan
+/// (`answer_cells` is built from the same plan field, so that comparison checks the run multiplicity and which
+/// instance's plan each run used, not the work itself). A `Counting` PIR with a cell probe
+/// (`Counting::with_cell_probe`) also compares the cells the runs actually processed with `answer_cells`.
+/// "Answer runs k times, each on a database of N cells" is the wording of D31.
 pub fn costs_match_wire<K: KeywordPir>(
     kp: &K,
     k: &Knobs,
@@ -245,8 +261,25 @@ pub fn costs_match_wire<K: KeywordPir>(
             FailureKind::KwCosts,
             0,
             got == want,
-            "(queries, answers, runs, cells): counted {got:?} != cost {want:?}"
+            "(queries, answers, runs, declared cells): counted {got:?} != cost {want:?}"
         );
+        let measured = c.measured_cells_per_run();
+        if measured.is_empty() {
+            k.note_skip(
+                PROP,
+                "no cell probe: only the cells declared in the PIR's plan are counted",
+            );
+        } else {
+            kp_ensure!(
+                k,
+                PROP,
+                FailureKind::KwCosts,
+                0,
+                measured.iter().sum::<u64>() == cost.answer_cells,
+                "cells actually processed {measured:?} != cost answer_cells {}",
+                cost.answer_cells
+            );
+        }
     }
     PASS
 }
@@ -400,6 +433,80 @@ pub fn bounds_formula<K: KeywordPir>(kp: &K, k: &Knobs, expect: BoundsExpect<'_,
     );
     if let Some(e) = expect {
         e(&inst.pp, &b).map_err(|m| k.fail(FailureKind::KwBounds, PROP, 1, m))?;
+    } else {
+        k.note_skip(
+            PROP,
+            "no `expect` hook: the independent numeric re-derivation of the failure terms is not checked",
+        );
+    }
+    PASS
+}
+
+/// KW-S1 (CLAUDE.md section 4): `Setup` is a pure function of `(config, store, seed)`. Two setups with the same
+/// build `Seed` but different setup rngs and `threads` 1 and 4 give byte-identical `Public`, and the servers
+/// answer one fixed query (made by the first client) with identical bytes, for a present and an absent key. A
+/// reduction that draws a part seed, an adapter seed or any `Public` data from the client rng fails here: it
+/// would also leak client randomness into public data.
+pub fn setup_is_pure<K: KeywordPir>(kp: &K, k: &Knobs) -> Check {
+    const PROP: &str = "setup_is_pure";
+    let seed = k.seed_u64(PROP, 0);
+    let mut a = kp_try!(
+        k,
+        PROP,
+        FailureKind::SetupImpure,
+        0,
+        setup_with(kp, &k.suite, 100, seed, 1, 1)
+    );
+    let b = kp_try!(
+        k,
+        PROP,
+        FailureKind::SetupImpure,
+        0,
+        setup_with(kp, &k.suite, 100, seed, 2, 4)
+    );
+    kp_ensure!(
+        k,
+        PROP,
+        FailureKind::SetupImpure,
+        0,
+        a.pp.to_bytes() == b.pp.to_bytes(),
+        "Public differs for the same (config, store, seed) under another setup rng and threads 4"
+    );
+    for (case, key) in [SyntheticKv::key(3), SyntheticKv::absent_key(3)]
+        .into_iter()
+        .enumerate()
+    {
+        let case = u32::try_from(case + 1).unwrap_or(1);
+        let mut qr = ChaCha20Rng::seed_from_u64(77);
+        let (q, _) = kp_try!(
+            k,
+            PROP,
+            FailureKind::SetupImpure,
+            case,
+            kp.query(&a.pp, &mut a.cp, &key, &mut qr)
+        );
+        let ans_a = kp_try!(
+            k,
+            PROP,
+            FailureKind::SetupImpure,
+            case,
+            kp.answer(&a.pp, &a.db, &q)
+        );
+        let ans_b = kp_try!(
+            k,
+            PROP,
+            FailureKind::SetupImpure,
+            case,
+            kp.answer(&b.pp, &b.db, &q)
+        );
+        kp_ensure!(
+            k,
+            PROP,
+            FailureKind::SetupImpure,
+            case,
+            ans_a.to_bytes() == ans_b.to_bytes(),
+            "answers differ for the same (config, store, seed) under another setup rng and threads 4"
+        );
     }
     PASS
 }
@@ -494,7 +601,10 @@ pub fn client_from_bytes<K: KeywordPir>(kp: &K, k: &Knobs) -> Check {
     );
     let mut cp2 = match kp.client_init(&pp2) {
         Ok(c) => c,
-        Err(e) if e.kind() == ErrorKind::Unsupported => return PASS,
+        Err(e) if e.kind() == ErrorKind::Unsupported => {
+            k.note_skip(PROP, "client_init is unsupported by this keyword PIR");
+            return PASS;
+        }
         Err(e) => return Err(k.fail(FailureKind::KwClient, PROP, 0, format!("client_init: {e}"))),
     };
     let mut rng = k.rng(PROP, 0);

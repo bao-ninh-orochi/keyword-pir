@@ -3,6 +3,7 @@ use crate::{Ctx, Failure};
 use keyword_pir_catalogue::matrix::{construction_of, flavor_of};
 use keyword_pir_catalogue::{construction_kind, to_registry_expr};
 use keyword_pir_core::{ConstructionKind, StoreShape};
+use keyword_pir_recipe::recipe::{PIR_KAPPA_RANGE, PIR_N_MAX};
 use keyword_pir_recipe::{
     AdapterExpr as RecipeExpr, Flavor, PirKind, Recipe, ResolvedRecipe, ShapePolicy, VariantId,
 };
@@ -59,24 +60,44 @@ pub fn resolve_variant(ctx: &Ctx, text: &str) -> Result<ResolvedRecipe, Failure>
     recipe.resolve(v).map_err(|e| Failure::usage(e.to_string()))
 }
 
-fn set_value(r: &mut ResolvedRecipe, key: &str, value: &str) -> Result<(), Failure> {
-    let num = |v: &str| {
-        crate::args::parse_count(v).map_err(|e| Failure::usage(format!("--set {key}: {e}")))
+/// A `--set` number: a positive count that fits `u32`, and for `kappa` and `n` the range the recipe and the
+/// registry state (`PIR_KAPPA_RANGE`, `PIR_N_MAX`).
+fn set_number(key: &str, value: &str) -> Result<u64, Failure> {
+    let x =
+        crate::args::parse_count(value).map_err(|e| Failure::usage(format!("--set {key}: {e}")))?;
+    let (lo, hi) = match key {
+        "kappa" => {
+            let (lo, hi) = PIR_KAPPA_RANGE;
+            (u64::from(lo), u64::from(hi))
+        }
+        "n" => (1, u64::from(PIR_N_MAX)),
+        "value_bytes" => (1, u64::from(u32::MAX)),
+        _ => (1, u64::MAX),
     };
-    let small = |v: &str| {
-        u32::try_from(num(v)?).map_err(|_| Failure::usage(format!("--set {key}: too large")))
+    if !(lo..=hi).contains(&x) {
+        return Err(Failure::usage(format!(
+            "--set {key}: {x} is outside {lo}..={hi}"
+        )));
+    }
+    Ok(x)
+}
+
+fn set_value(r: &mut ResolvedRecipe, key: &str, value: &str) -> Result<(), Failure> {
+    let small = |key: &str, v: &str| {
+        u32::try_from(set_number(key, v)?)
+            .map_err(|_| Failure::usage(format!("--set {key}: too large")))
     };
     match key {
-        "m" => r.store.m = num(value)?,
-        "value_bytes" => r.store.value_bytes = Some(small(value)?),
+        "m" => r.store.m = set_number(key, value)?,
+        "value_bytes" => r.store.value_bytes = Some(small(key, value)?),
         "kappa" | "n" | "shape" => {
             let p = r
                 .pir
                 .as_mut()
                 .ok_or_else(|| Failure::usage(format!("--set {key}: a sweep has no PIR")))?;
             match key {
-                "kappa" => p.kappa = small(value)?,
-                "n" => p.n = Some(small(value)?),
+                "kappa" => p.kappa = small(key, value)?,
+                "n" => p.n = Some(small(key, value)?),
                 _ => {
                     p.shape = ShapePolicy::from_str(value)
                         .map_err(|e| Failure::usage(format!("--set shape: {e}")))?;
@@ -145,7 +166,12 @@ pub fn resolve_target(ctx: &Ctx, words: &[String], sets: &[String]) -> Result<Ta
             let pir = p.kind.as_str().to_string();
             let expr = to_registry_expr(a).map_err(|e| Failure::usage(e.to_string()))?;
             Ok(Target {
-                label: r.variant.to_string(),
+                // An override makes it another composition than the one the variant names.
+                label: if sets.is_empty() {
+                    r.variant.to_string()
+                } else {
+                    format!("{} with {}", r.variant, sets.join(", "))
+                },
                 kind: construction_kind(c),
                 pir_params: pir_params_of(&r)?,
                 pir,
@@ -176,20 +202,23 @@ pub fn resolve_target(ctx: &Ctx, words: &[String], sets: &[String]) -> Result<Ta
                 let (k, v) = s
                     .split_once('=')
                     .ok_or_else(|| Failure::usage(format!("--set `{s}`: expected KEY=VALUE")))?;
-                let num = |v: &str| {
-                    crate::args::parse_count(v)
-                        .map_err(|e| Failure::usage(format!("--set {k}: {e}")))
-                };
-                match k.trim() {
-                    "m" => m = num(v)?,
+                let k = k.trim();
+                match k {
+                    "m" => m = set_number(k, v)?,
                     "value_bytes" => {
-                        vb = u32::try_from(num(v)?)
+                        vb = u32::try_from(set_number(k, v)?)
                             .map_err(|_| Failure::usage("--set value_bytes: too large"))?;
                     }
                     "kappa" | "n" => {
-                        params = params.with(k.trim(), i64::try_from(num(v)?).unwrap_or(0))
+                        let x = i64::try_from(set_number(k, v)?)
+                            .map_err(|_| Failure::usage(format!("--set {k}: too large")))?;
+                        params = params.with(k, x);
                     }
-                    "shape" => params = params.with("shape", v.trim()),
+                    "shape" => {
+                        ShapePolicy::from_str(v.trim())
+                            .map_err(|e| Failure::usage(format!("--set shape: {e}")))?;
+                        params = params.with("shape", v.trim());
+                    }
                     other => {
                         return Err(Failure::usage(format!(
                             "--set {other}: only m, value_bytes, kappa, n and shape can be set"

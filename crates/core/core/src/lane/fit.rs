@@ -1,5 +1,5 @@
 // PORTED-FROM: LanePIR crates/lanepir-ribbon/src/fit.rs @ 13b6a5a4cc3f17970893baf998638be9bd0509ad (Apache-2.0)
-// Changed: `beta` is renamed `min_rows`; the module docs are shortened; `From<FitError<E>> for Error` is added (04 section 8); the `f64` to `u64` conversions go through one documented saturating helper; the algorithms, the oracle contract and the unit tests are unchanged.
+// Changed: `beta` is renamed `min_rows`; the module docs are shortened; `From<FitError<E>> for Error` is added (04 section 8); the `f64` to `u64` conversions go through one documented saturating helper; `square_target_lanes` is `L*` factored out of `fit_square` (same arithmetic, so compose can name the fit's lane budget); the algorithms, the oracle contract and the unit tests are unchanged.
 
 //! rho fitting: the square fit (LanePIR-S) and the no-bump fit (LanePIR-F), generic over a
 //! lanes-used oracle, so this module knows nothing about keys, hashing or key-value stores.
@@ -124,6 +124,15 @@ fn grow_by_factor(x: u32, factor: f64) -> u32 {
     u64_to_u32_saturating(f64_to_u64_saturating(grown)).max(x.saturating_add(1))
 }
 
+/// `L* = max(1, round(sqrt(m / (fill * record_cells))))`, the lane budget [`fit_square`] aims at (it narrows it to
+/// `u32` by saturation). Total: a non-positive or non-finite `fill` gives 1 (the fit itself rejects such a `fill`).
+#[must_use]
+pub fn square_target_lanes(m: u64, record_cells: u32, fill: f64) -> u64 {
+    let w = f64::from(record_cells);
+    let l_star = (to_f64(m) / (fill * w)).sqrt().round();
+    f64_to_u64_saturating(l_star).max(1)
+}
+
 /// The square fit (`RhoPolicy::FitSquare`, LanePIR-S): the smallest rho found by bisection such
 /// that placing all `m` keys uses at most `L* = max(1, round(sqrt(m / (fill * record_cells))))`
 /// lanes.
@@ -170,9 +179,7 @@ pub fn fit_square<E>(
     }
 
     // L* = max(1, round(sqrt(m / (fill * w)))): the target lane count for a near-square matrix.
-    let w = f64::from(record_cells);
-    let l_star_f = (to_f64(m) / (fill * w)).sqrt().round();
-    let l_star_u64 = f64_to_u64_saturating(l_star_f).max(1);
+    let l_star_u64 = square_target_lanes(m, record_cells, fill);
     let target_lanes = u64_to_u32_saturating(l_star_u64);
 
     let mut candidates: Vec<FitCandidate> = Vec::new();

@@ -8,7 +8,7 @@
 use keyword_pir_core::ct::ct_eq_u64_mask;
 use keyword_pir_core::lane::{
     LaneRecords, LaneStructure, Offer, Placement, PlacementPolicy, Placer, RhoPolicy, fit_square,
-    target_load_no_bump,
+    square_target_lanes, target_load_no_bump,
 };
 use keyword_pir_core::*;
 use keyword_pir_hash::fingerprint;
@@ -74,6 +74,14 @@ impl<P: Wire> Wire for LanePublic<P> {
             inner: P::decode(input)?,
         })
     }
+}
+
+/// The placement of one fit candidate, kept for reuse at the chosen rho.
+struct Fitted<I> {
+    rho: u32,
+    items: Vec<I>,
+    unplaced: bool,
+    placement: Placement,
 }
 
 struct Recs {
@@ -166,6 +174,21 @@ impl<S: LaneStructure> LanePlacement<S> {
             _ => {}
         }
         match rho {
+            RhoPolicy::Explicit(r) if r == 0 || r < structure.min_rows() => {
+                return Err(Error::invalid(
+                    "an explicit rho must be at least the structure's minimum number of rows",
+                ));
+            }
+            RhoPolicy::FitSquare { fill } if !(fill > 0.0 && fill <= 1.0) => {
+                return Err(Error::invalid("fit_square needs a fill in (0, 1]"));
+            }
+            RhoPolicy::TargetLoadNoBump { load, step, .. }
+                if !(load > 0.0 && load <= 1.0 && step > 0.0 && step.is_finite()) =>
+            {
+                return Err(Error::invalid(
+                    "target_load needs a load in (0, 1] and a positive finite step",
+                ));
+            }
             RhoPolicy::FitSquare { .. }
                 if !matches!(
                     policy,
@@ -251,16 +274,18 @@ impl<S: LaneStructure> LanePlacement<S> {
         }
     }
 
-    /// Run the placer at `rho`; returns the lane count (plus one if a key is unplaced, the oracle convention of
-    /// `core::lane`), whether anything was unplaced, and the placement.
+    /// Run the placer at `rho`, its lanes checked against `limits` before they are allocated; returns the lane count
+    /// (plus one if a key is unplaced, the oracle convention of `core::lane`), whether anything was unplaced, and
+    /// the placement.
     fn run_placer(
         &self,
         items: &[S::Item],
         public_lanes: &[u32],
         rho: u32,
         max_lanes: u32,
+        limits: &Limits,
     ) -> Result<(u32, bool, Placement)> {
-        let mut p = Placer::new(&self.structure, self.policy, rho, max_lanes)?;
+        let mut p = Placer::with_limits(&self.structure, self.policy, rho, max_lanes, limits)?;
         let mut unplaced = false;
         for (id, it) in items.iter().enumerate() {
             let id32 = u32::try_from(id).map_err(|_| Error::invalid("too many keys"))?;
@@ -278,6 +303,11 @@ impl<S: LaneStructure> LanePlacement<S> {
         let min = self.structure.min_rows();
         let mf = m.max(1) as f64;
         let target = lane_target(&self.policy);
+        // The fill a lane reaches: the fit's own target for `fit_square`, else the paper's 0.99 (D94).
+        let fill = match self.rho {
+            RhoPolicy::FitSquare { fill } => fill,
+            _ => 0.99,
+        };
         let rho = match self.rho {
             RhoPolicy::Explicit(r) => r,
             RhoPolicy::FitSquare { fill } => {
@@ -294,13 +324,40 @@ impl<S: LaneStructure> LanePlacement<S> {
             PlacementPolicy::FirstFit { cap: Some(c) } => c,
             PlacementPolicy::Single => 1,
             PlacementPolicy::AnyLane { l0, .. } => {
-                l0.max((mf / (0.99 * f64::from(rho))).ceil().max(1.0) as u32)
+                l0.max((mf / (fill * f64::from(rho))).ceil().max(1.0) as u32)
             }
             PlacementPolicy::FirstFit { cap: None } => {
-                (mf / (0.99 * f64::from(rho))).ceil().max(1.0) as u32
+                (mf / (fill * f64::from(rho))).ceil().max(1.0) as u32
             }
         };
         (rho, lanes)
+    }
+
+    /// `(delta_R, xi_R)` of a decode that walks (or hashes to) `lanes` lanes with `f` fingerprint bits.
+    fn walk_bounds(&self, rule: LaneRule, lanes: u32, f: u32) -> AdapterBounds {
+        let f = f64::from(f);
+        let l = f64::from(lanes.max(1));
+        let p = |v: f64| Log2Prob::new(v).unwrap_or(Log2Prob::ZERO);
+        match rule {
+            LaneRule::Hash => AdapterBounds {
+                log2_delta: Log2Prob::ZERO,
+                log2_xi: p(-f),
+                basis: Basis::Derived,
+            },
+            LaneRule::Walk => AdapterBounds {
+                log2_delta: if lanes <= 1 {
+                    Log2Prob::ZERO
+                } else {
+                    p((l - 1.0).log2() - f)
+                },
+                log2_xi: p(l.log2() - f),
+                basis: if matches!(self.policy, PlacementPolicy::AnyLane { .. }) {
+                    Basis::Proven("Prop. 4")
+                } else {
+                    Basis::Derived
+                },
+            },
+        }
     }
 
     fn describe(&self) -> String {
@@ -362,21 +419,22 @@ impl<S: LaneStructure> LinearAdapter for LanePlacement<S> {
                 got: u64::try_from(kv.value_len()).unwrap_or(u64::MAX),
             });
         }
-        let (mut keys, mut values) = (Vec::new(), Vec::new());
-        let mut seen = HashSet::with_capacity(kv.len());
-        for i in 0..kv.len() {
+        let m32 = u32::try_from(kv.len()).map_err(|_| Error::invalid("too many keys"))?;
+        let m = m32 as usize;
+        let limits = *ctx.limits();
+        let mut keys: Vec<Vec<u8>> = Vec::with_capacity(m);
+        for i in 0..m {
             let mut k = Vec::new();
             kv.key_into(i, &mut k)?;
-            let mut v = vec![0u8; kv.value_len()];
-            kv.value_into(i, &mut v)?;
-            if !seen.insert(k.clone()) {
+            keys.push(k);
+        }
+        {
+            // Borrowed keys: no second copy of them for the duplicate check.
+            let mut seen = HashSet::with_capacity(m);
+            if !keys.iter().all(|k| seen.insert(k.as_slice())) {
                 return Err(Error::invalid("duplicate key"));
             }
-            keys.push(k);
-            values.push(v);
         }
-        let m = keys.len();
-        let m32 = u32::try_from(m).map_err(|_| Error::invalid("too many keys"))?;
         let initial = match self.policy {
             PlacementPolicy::AnyLane { l0, .. } => l0,
             PlacementPolicy::HashLane { lanes } => lanes,
@@ -406,12 +464,36 @@ impl<S: LaneStructure> LinearAdapter for LanePlacement<S> {
                     .map(|k| self.structure.item(&pp_s, rho, k))
                     .collect()
             };
+            // What the fit evaluates is a placement at a candidate rho. The rho it returns is always a candidate it
+            // evaluated (the first for `target_load`, the last feasible one for `fit_square`), and placement is a
+            // pure function of (items, public lanes, rho, max_lanes), so the placement of the smallest feasible
+            // candidate is kept and reused instead of placing every key a second time. Feasible means the fit's own
+            // test: at most its lane budget.
+            let budget = match self.rho {
+                RhoPolicy::Explicit(_) => None,
+                RhoPolicy::FitSquare { fill } => {
+                    Some(u32::try_from(square_target_lanes(m as u64, w, fill)).unwrap_or(u32::MAX))
+                }
+                RhoPolicy::TargetLoadNoBump { .. } => Some(lane_target(&self.policy).unwrap_or(1)),
+            };
+            let mut best: Option<Fitted<S::Item>> = None;
             let mut fit_calls = 0u32;
             let fitted = ctx.phase("fit", || -> Result<u32> {
                 let mut oracle = |rho: u32| -> Result<u32> {
                     fit_calls += 1;
-                    let (lanes, _, _) =
-                        self.run_placer(&items_at(rho), &public_lanes, rho, max_lanes)?;
+                    let items = items_at(rho);
+                    let (lanes, unplaced, placement) =
+                        self.run_placer(&items, &public_lanes, rho, max_lanes, &limits)?;
+                    if budget.is_some_and(|b| lanes <= b)
+                        && best.as_ref().is_none_or(|b| rho < b.rho)
+                    {
+                        best = Some(Fitted {
+                            rho,
+                            items,
+                            unplaced,
+                            placement,
+                        });
+                    }
                     Ok(lanes)
                 };
                 match self.rho {
@@ -446,29 +528,43 @@ impl<S: LaneStructure> LinearAdapter for LanePlacement<S> {
                 }
                 Err(e) => return Err(e),
             };
-            let items = items_at(rho);
-            let placed = ctx.phase("place", || {
-                self.run_placer(&items, &public_lanes, rho, max_lanes)
-            })?;
-            let (_, unplaced, placement) = placed;
+            let reused = best.take().filter(|b| b.rho == rho);
+            let place_reused = reused.is_some();
+            let (items, unplaced, placement) = match reused {
+                Some(b) => ctx.phase("place", move || (b.items, b.unplaced, b.placement)),
+                None => {
+                    let items = items_at(rho);
+                    let (_, unplaced, placement) = ctx.phase("place", || {
+                        self.run_placer(&items, &public_lanes, rho, max_lanes, &limits)
+                    })?;
+                    (items, unplaced, placement)
+                }
+            };
             if unplaced {
                 last = Error::Build {
                     what: self.fail_what(),
-                    attempts: reseed + 1,
+                    attempts: reseed.saturating_add(1),
                 };
                 continue;
             }
             let lanes = u32::try_from(placement.lanes.len())
                 .map_err(|_| Error::invariant("lane count exceeds u32"))?;
-            ctx.limits().check(
-                "lane matrix",
-                u64::from(rho) * u64::from(lanes) * u64::from(w),
-            )?;
-            let mut payloads = vec![0u16; m * w as usize];
+            let matrix_words = u64::from(rho)
+                .checked_mul(u64::from(lanes))
+                .and_then(|x| x.checked_mul(u64::from(w)))
+                .unwrap_or(u64::MAX);
+            limits.check("lane matrix", matrix_words)?;
+            let payload_len = m
+                .checked_mul(w as usize)
+                .ok_or(Error::invalid("too many payload cells"))?;
+            let mut payloads = vec![0u16; payload_len];
+            // Values are read here, one at a time, not held for the whole build.
+            let mut value = vec![0u8; kv.value_len()];
             for (i, chunk) in payloads.chunks_mut(w as usize).enumerate() {
+                kv.value_into(i, &mut value)?;
                 let fp = fingerprint(fp_seed.as_bytes(), &keys[i], self.f)
                     .map_err(|_| Error::invalid("fingerprint bits"))?;
-                codec.encode(fp, &values[i], chunk)?;
+                codec.encode(fp, &value, chunk)?;
             }
             let free_root = ctx.seed().derive("lane/free");
             let wz = w as usize;
@@ -527,6 +623,8 @@ impl<S: LaneStructure> LinearAdapter for LanePlacement<S> {
                 ("full_skips", s.full_skips as f64),
                 ("lanes_opened", s.lanes_opened as f64),
                 ("max_walks_per_key", f64::from(s.max_walks_per_key)),
+                // Timing only: 1 if the fit's placement at the chosen rho was reused (no second placement).
+                ("place_reused", f64::from(u8::from(place_reused))),
             ];
             return Ok(LinearEncoded {
                 db: mat,
@@ -540,7 +638,7 @@ impl<S: LaneStructure> LinearAdapter for LanePlacement<S> {
                 },
                 private,
                 report: EncodeReport {
-                    attempts: reseed + 1,
+                    attempts: reseed.saturating_add(1),
                     metrics,
                 },
             });
@@ -548,7 +646,7 @@ impl<S: LaneStructure> LinearAdapter for LanePlacement<S> {
         match last {
             Error::Build { what, .. } => Err(Error::Build {
                 what,
-                attempts: self.max_reseeds + 1,
+                attempts: self.max_reseeds.saturating_add(1),
             }),
             e => Err(e),
         }
@@ -567,13 +665,20 @@ impl<S: LaneStructure> LinearAdapter for LanePlacement<S> {
     }
 
     fn locate(&self, pp: &Self::Public, key: &[u8]) -> QueryVector {
+        // R1: a `Public` of another structure gives a row the PIR rejects, never another key's row.
+        if !self.structure.check_public(&pp.inner) {
+            return QueryVector::Unit(u32::MAX);
+        }
         let item = self.structure.item(&pp.inner, pp.rho, key);
         self.structure.query_of(&item)
     }
 
     fn decode(&self, pp: &Self::Public, key: &[u8], y: &[u16]) -> Option<Vec<u8>> {
         // R1/P8: the rule and the fingerprint width in pp must be the ones this configuration produces.
-        if pp.rule != rule_of(&self.policy) || pp.codec.fingerprint_bits() != self.f {
+        if pp.rule != rule_of(&self.policy)
+            || pp.codec.fingerprint_bits() != self.f
+            || !self.structure.check_public(&pp.inner)
+        {
             return None;
         }
         let w = pp.codec.width() as usize;
@@ -607,57 +712,13 @@ impl<S: LaneStructure> LinearAdapter for LanePlacement<S> {
     }
 
     fn bounds(&self, pp: &Self::Public) -> AdapterBounds {
-        let f = f64::from(pp.codec.fingerprint_bits());
-        let l = f64::from(pp.lanes.max(1));
-        let p = |v: f64| Log2Prob::new(v).unwrap_or(Log2Prob::ZERO);
-        match pp.rule {
-            LaneRule::Hash => AdapterBounds {
-                log2_delta: Log2Prob::ZERO,
-                log2_xi: p(-f),
-                basis: Basis::Derived,
-            },
-            LaneRule::Walk => AdapterBounds {
-                log2_delta: if pp.lanes <= 1 {
-                    Log2Prob::ZERO
-                } else {
-                    p((l - 1.0).log2() - f)
-                },
-                log2_xi: p(l.log2() - f),
-                basis: if matches!(self.policy, PlacementPolicy::AnyLane { .. }) {
-                    Basis::Proven("Prop. 4")
-                } else {
-                    Basis::Derived
-                },
-            },
-        }
+        self.walk_bounds(pp.rule, pp.lanes, pp.codec.fingerprint_bits())
     }
 
     fn plan(&self, shape: StoreShape, codec: &PayloadCodec) -> LinearPlan {
         let (rho, lanes) = self.model(shape.m, codec.width());
         let pp = self.structure.derive_public(&Seed::from_u64(0));
-        let f = f64::from(self.f);
-        let l = f64::from(lanes.max(1));
-        let p = |v: f64| Log2Prob::new(v).unwrap_or(Log2Prob::ZERO);
-        let bounds = match rule_of(&self.policy) {
-            LaneRule::Hash => AdapterBounds {
-                log2_delta: Log2Prob::ZERO,
-                log2_xi: p(-f),
-                basis: Basis::Derived,
-            },
-            LaneRule::Walk => AdapterBounds {
-                log2_delta: if lanes <= 1 {
-                    Log2Prob::ZERO
-                } else {
-                    p((l - 1.0).log2() - f)
-                },
-                log2_xi: p(l.log2() - f),
-                basis: if matches!(self.policy, PlacementPolicy::AnyLane { .. }) {
-                    Basis::Proven("Prop. 4")
-                } else {
-                    Basis::Derived
-                },
-            },
-        };
+        let bounds = self.walk_bounds(rule_of(&self.policy), lanes, self.f);
         LinearPlan {
             rows: rho,
             lanes,

@@ -135,3 +135,101 @@ fn a_hole_is_an_error_in_run() {
     assert_eq!(code, exit::USAGE, "{out}");
     assert!(out.contains("pla.eps"), "{out}");
 }
+
+#[test]
+fn a_documented_refusal_that_builds_is_exit_3() {
+    // a combination that builds, documented as a why-not: the CLI notices that the failure is gone
+    let text = r#"schema = "keyword-pir/recipe/v1"
+[recipe]
+id = "stale-why-not"
+title = "stale"
+construction = "partite"
+tables = []
+paper = "test"
+tags = ["dev"]
+expect_failure = "E-ALIGN"
+[pir]
+id = "simple"
+kappa = 9
+n = 128
+[adapter]
+expr = "interleave(ribbon{beta=64,f=64})"
+[store]
+m = 400
+workload = "synthetic"
+[variants]
+value_bytes = [32]
+[seeds]
+master = "label:keyword-pir/stale-why-not"
+[profile]
+name = "reference"
+[checks]
+present = 4
+absent = 4
+delta_target = "none"
+"#;
+    let c = ctx(vec![Recipe::parse_named("stale-why-not", text).unwrap()]);
+    let (code, out) = go(&c, &["run", "stale-why-not", "--keys", "4"]);
+    assert_eq!(code, exit::CHECK, "{out}");
+    assert!(
+        out.contains("expected E-ALIGN, but the build succeeded"),
+        "{out}"
+    );
+}
+
+#[test]
+fn run_builds_the_store_of_the_bench() {
+    // The present keys are le64(i) and the values come from the recipe seed (keyword_pir_zoo::SyntheticKv,
+    // also the bench's): a key of the old CLI store is absent, and every present key decodes.
+    let c = ctx(vec![recipe(
+        "shared-store",
+        "partite",
+        "simple",
+        "interleave(ribbon{beta=64,f=64})",
+        "\"none\"",
+    )]);
+    let (code, out) = go(
+        &c,
+        &["trace", "shared-store", "--key", "0x0300000000000000"],
+    );
+    assert_eq!(code, exit::OK, "{out}");
+    assert!(out.contains("key_in_store: true"), "{out}");
+    let (_, out) = go(&c, &["trace", "shared-store", "--key", "user:3"]);
+    assert!(out.contains("key_in_store: false"), "{out}");
+    let (code, out) = go(&c, &["run", "shared-store", "--keys", "8"]);
+    assert_eq!(code, exit::OK, "{out}");
+    assert!(out.contains("present 8/8 decode, absent 8/8 bot"), "{out}");
+}
+
+#[test]
+fn the_sidecar_has_no_empty_provenance_string() {
+    let c = ctx(vec![recipe(
+        "sidecar",
+        "partite",
+        "simple",
+        "interleave(ribbon{beta=64,f=64})",
+        "\"none\"",
+    )]);
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("run.json");
+    let (code, text) = go(
+        &c,
+        &[
+            "run",
+            "sidecar",
+            "--keys",
+            "2",
+            "--out",
+            out.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(code, exit::OK, "{text}");
+    let doc: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
+    let p = doc["provenance"].as_object().unwrap();
+    assert!(p.len() >= 11);
+    for (k, v) in p {
+        assert!(!v.as_str().unwrap().is_empty(), "provenance.{k} is empty");
+    }
+    assert!(p["utc"].as_str().unwrap().ends_with('Z'));
+}

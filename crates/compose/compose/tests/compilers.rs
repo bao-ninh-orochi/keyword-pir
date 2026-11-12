@@ -89,7 +89,8 @@ compiler_conformance!(
 linear_adapter_conformance!(
     onelane_bff,
     OneLane::new(bff()),
-    small_f = OneLane::new(ToyBff::new(3, 8))
+    small_f = OneLane::new(ToyBff::new(3, 8)),
+    max_support = 3
 );
 linear_adapter_conformance!(
     onelane_il,
@@ -99,7 +100,8 @@ linear_adapter_conformance!(
 linear_adapter_conformance!(
     onelane_ribbon,
     OneLane::new(ribbon()),
-    small_f = OneLane::new(ToyRibbon::new(8))
+    small_f = OneLane::new(ToyRibbon::new(8)),
+    max_support = 32
 );
 compiler_conformance!(
     onelane_x,

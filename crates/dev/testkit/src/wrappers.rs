@@ -22,12 +22,21 @@ pub struct Counters {
     /// Calls to `recover`, `recover_sum` and `recover_vector`.
     pub recovers: AtomicU64,
     cells: Mutex<Vec<u64>>,
+    measured: Mutex<Vec<u64>>,
 }
 
 impl Counters {
-    /// The cells (padding included) each `answer` run processed, in order.
+    /// The cells each `answer` run declares, in order: `plan_for(pp).work.cells_processed` of the PIR (padding
+    /// included). This is the PIR's own claim, not a measurement; it checks how many runs there were and
+    /// which instance's plan each used.
     pub fn cells_per_run(&self) -> Vec<u64> {
         self.cells.lock().map(|g| g.clone()).unwrap_or_default()
+    }
+
+    /// The cells each `answer` run actually processed according to the cell probe of
+    /// [`Counting::with_cell_probe`], in order; empty without a probe.
+    pub fn measured_cells_per_run(&self) -> Vec<u64> {
+        self.measured.lock().map(|g| g.clone()).unwrap_or_default()
     }
 
     /// Load one counter.
@@ -47,8 +56,10 @@ impl Counters {
         ] {
             c.store(0, Ordering::Relaxed);
         }
-        if let Ok(mut g) = self.cells.lock() {
-            g.clear();
+        for v in [&self.cells, &self.measured] {
+            if let Ok(mut g) = v.lock() {
+                g.clear();
+            }
         }
     }
 
@@ -62,14 +73,23 @@ impl Counters {
             g.push(cells);
         }
     }
+
+    fn measured_run(&self, cells: u64) {
+        if let Ok(mut g) = self.measured.lock() {
+            g.push(cells);
+        }
+    }
 }
 
-/// Counts `setup / query / answer / recover` calls and the cells each `answer` ran on. Clone the
-/// [`Counting::counters`] handle before moving the PIR into a reduction.
+/// Counts `setup / query / answer / recover` calls and the cells each `answer` run declares in the PIR's plan
+/// (what the plan claims, see [`Counters::cells_per_run`]). With [`Counting::with_cell_probe`] it also records
+/// the cells each run processed according to a counter the PIR itself updates (for `MockPir`, `cell_probe`).
+/// Clone the [`Counting::counters`] handle before moving the PIR into a reduction.
 #[derive(Clone, Debug)]
 pub struct Counting<P> {
     inner: P,
     counters: Arc<Counters>,
+    probe: Option<Arc<AtomicU64>>,
 }
 
 impl<P> Counting<P> {
@@ -78,7 +98,29 @@ impl<P> Counting<P> {
         Counting {
             inner,
             counters: Arc::new(Counters::default()),
+            probe: None,
         }
+    }
+
+    /// Wrap `inner` and measure each `answer` run's work with `probe`, a counter of cells the PIR bumps as it
+    /// works: the difference across one run is recorded in [`Counters::measured_cells_per_run`].
+    pub fn with_cell_probe(inner: P, probe: Arc<AtomicU64>) -> Self {
+        Counting {
+            probe: Some(probe),
+            ..Counting::new(inner)
+        }
+    }
+
+    /// Run `f` as one `answer` run: declare `plan_cells` and record the cells the probe saw.
+    fn timed_run<T>(&self, plan_cells: u64, f: impl FnOnce() -> Result<T>) -> Result<T> {
+        self.counters.run(plan_cells);
+        let before = self.probe.as_ref().map(|p| p.load(Ordering::Relaxed));
+        let out = f();
+        if let (Some(p), Some(before)) = (&self.probe, before) {
+            self.counters
+                .measured_run(p.load(Ordering::Relaxed).saturating_sub(before));
+        }
+        out
     }
 
     /// The shared counters.
@@ -89,6 +131,15 @@ impl<P> Counting<P> {
     /// The wrapped PIR.
     pub fn inner(&self) -> &P {
         &self.inner
+    }
+}
+
+impl Counting<crate::mock::MockPir> {
+    /// Wrap a [`MockPir`](crate::mock::MockPir) with the probe of its own work counter, so that the cells each
+    /// run actually multiplies are measured next to the cells its plan declares.
+    pub fn with_mock_probe(mock: crate::mock::MockPir) -> Self {
+        let probe = mock.cell_probe();
+        Counting::with_cell_probe(mock, probe)
     }
 }
 
@@ -156,10 +207,9 @@ impl<P: IndexPir> IndexPir for Counting<P> {
         db: &Self::ServerDb,
         query: &Self::Query,
     ) -> Result<Self::Answer> {
-        self.counters
-            .run(self.inner.plan_for(pp)?.work.cells_processed);
+        let plan_cells = self.inner.plan_for(pp)?.work.cells_processed;
         Counters::bump(&self.counters.answers_sent);
-        self.inner.answer(pp, db, query)
+        self.timed_run(plan_cells, || self.inner.answer(pp, db, query))
     }
     fn recover(
         &self,
@@ -200,9 +250,8 @@ impl<P: AdditivePir> AdditivePir for Counting<P> {
         db: &Self::ServerDb,
         q: &Self::Query,
     ) -> Result<Self::Partial> {
-        self.counters
-            .run(self.inner.plan_for(pp)?.work.cells_processed);
-        self.inner.answer_partial(pp, db, q)
+        let plan_cells = self.inner.plan_for(pp)?.work.cells_processed;
+        self.timed_run(plan_cells, || self.inner.answer_partial(pp, db, q))
     }
     fn finalize(&self, pp: &Self::Public, partial: Self::Partial) -> Result<Self::Answer> {
         self.inner.finalize(pp, partial)
@@ -302,6 +351,13 @@ pub enum KwFlaw {
     PanicOnAbsent,
     /// `query` of an absent key fails, so its message count differs (`query_shape_independent`).
     LeakyShape,
+    /// `setup` builds the inner reduction with a build seed drawn from the setup rng, so `Public` depends on the
+    /// rng (`setup_is_pure`).
+    SetupSeedFromRng,
+    /// `client_init` fails although the reduction supports it (`client_from_bytes`).
+    ClientInitBroken,
+    /// `recover` turns an absent key's `None` into a value (`e2e`, the absent half).
+    AbsentAccepted,
 }
 
 /// A keyword PIR with one deliberate bug, generic over the reduction.
@@ -351,7 +407,13 @@ impl<K: KeywordPir> KeywordPir for KwMutant<K> {
         ctx: &mut BuildCtx,
         rng: &mut R,
     ) -> Result<KeywordSetup<Self>> {
-        let s = self.inner.setup(kv, ctx, rng)?;
+        let s = if self.flaw == KwFlaw::SetupSeedFromRng {
+            let mut seeded =
+                BuildCtx::new(Seed::from_u64(rng.next_u64())).with_threads(ctx.threads());
+            self.inner.setup(kv, &mut seeded, rng)?
+        } else {
+            self.inner.setup(kv, ctx, rng)?
+        };
         Ok(KeywordSetup {
             public: s.public,
             client: s.client,
@@ -360,6 +422,9 @@ impl<K: KeywordPir> KeywordPir for KwMutant<K> {
         })
     }
     fn client_init(&self, pp: &Self::Public) -> Result<Self::ClientPriv> {
+        if self.flaw == KwFlaw::ClientInitBroken {
+            return Err(Error::invalid("KwMutant flaw: client_init"));
+        }
         self.inner.client_init(pp)
     }
     fn query<R: CryptoRng + ?Sized>(
@@ -395,7 +460,11 @@ impl<K: KeywordPir> KeywordPir for KwMutant<K> {
         st: Self::QueryState,
         a: &Self::Answer,
     ) -> Result<Option<Vec<u8>>> {
-        self.inner.recover(pp, cpriv, st, a)
+        let got = self.inner.recover(pp, cpriv, st, a)?;
+        if self.flaw == KwFlaw::AbsentAccepted && got.is_none() {
+            return Ok(Some(vec![0]));
+        }
+        Ok(got)
     }
     fn bounds(&self, pp: &Self::Public) -> Result<Bounds> {
         let mut b = self.inner.bounds(pp)?;

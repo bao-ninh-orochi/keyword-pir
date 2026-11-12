@@ -1,6 +1,6 @@
 # Interleaved BFF (Sigma_part) on the square (SimplePIR) shape.
-# Paper: Table II row 'ibff-S, Sigma_part' (50.4 ms, 1.13 M cells, query 113.1 kB, answer 112.8 kB, hint 143.8 MB) at 256 B, d=3.
-# Eight settings as for kpir-kvs; 1 kB text: 194.1 ms (S). IDs: T2-S-PART-*.
+# Paper: Table II (tab:steps) row 'ibff-S, Sigma_part' at 256 B and 1 kB; the numbers are in results/aws-20261011. d=3 and d=4.
+# Eight settings as for kpir-kvs. IDs: T2-S-PART-*.
 # kappa = 9 (D118): the largest kappa with delta_PIR <= 2^-41 for this recipe (kappa = 10 fails). delta_target = -40 (D119): the bench refuses any row above the paper's 2^-40.
 schema = "keyword-pir/recipe/v1"
 [recipe]
@@ -8,7 +8,7 @@ id = "ibff-s"
 title = "Interleaved BFF on SimplePIR"
 construction = "partite"
 tables = ["II"]
-paper = "Table II, Sigma_part"
+paper = "Table II (tab:steps), Sigma_part; Tables III-V (App. E)"
 tags = ["paper", "table2", "square"]
 [pir]
 id = "simple"
