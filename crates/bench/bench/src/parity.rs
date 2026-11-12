@@ -1,6 +1,7 @@
 //! `kernel_parity` (manual gate, 09 section 3): the typed Sigma_lane `answer` against the PIR's own `answer` on the
-//! same matrix and query. The construction must add no work, so the two means agree within 3 percent. Both runs
-//! use the Criterion contract.
+//! same matrix and query. The construction must add no work, so the two means agree within 3 percent. Each
+//! measurement uses the Criterion contract and runs twice, in the order typed, PIR, PIR, typed; a FAIL verdict is
+//! an error (non-zero exit). It is a tool of the author's machine, not a paper measurement.
 //!
 //! The comparison against the raw `matvec_accumulate` loop of `keyword-pir-lwe` and against LanePIR@13b6a5a
 //! needs that crate's private kernel or LanePIR's own bench, so it runs only on the author's machine
@@ -66,9 +67,13 @@ impl KeywordVisitor for ParityVisitor {
             });
         };
         guard::assert_single_threaded()?;
+        // A B B A: each measurement runs once in each order, so a drift of the clock or of the temperature
+        // over the ~30 s lands on both sides (typed first, then the PIR alone, always, biased the ratio by a
+        // sign-stable amount comparable to the gate).
         let mut err: Option<keyword_pir_core::Error> = None;
-        let typed =
-            measure::criterion_contract("kernel_parity/typed", &self.knobs, &[], || {
+        let mut err2: Option<keyword_pir_core::Error> = None;
+        let mut typed_run = |label: &str| {
+            measure::criterion_contract(label, &self.knobs, &[], || {
                 match k.answer(&pp, &db, black_box(&q)) {
                     Ok(a) => {
                         black_box(a);
@@ -77,32 +82,86 @@ impl KeywordVisitor for ParityVisitor {
                         err.get_or_insert(e);
                     }
                 }
-            })?;
-        let mut err2: Option<keyword_pir_core::Error> = None;
-        let plain =
-            measure::criterion_contract("kernel_parity/pir", &self.knobs, &[], || match raw() {
+            })
+            .map(|m| m.stats.all.mean_ns)
+        };
+        let t1 = typed_run("kernel_parity/typed-1")?;
+        let mut pir_run = |label: &str| {
+            measure::criterion_contract(label, &self.knobs, &[], || match raw() {
                 Ok(n) => {
                     black_box(n);
                 }
                 Err(e) => {
                     err2.get_or_insert(e);
                 }
-            })?;
+            })
+            .map(|m| m.stats.all.mean_ns)
+        };
+        let p1 = pir_run("kernel_parity/pir-1")?;
+        let p2 = pir_run("kernel_parity/pir-2")?;
+        let t2 = typed_run("kernel_parity/typed-2")?;
         if let Some(e) = err.or(err2) {
             return Err(e.into());
         }
-        let (t, p) = (typed.stats.all.mean_ns, plain.stats.all.mean_ns);
-        let ratio = t / p;
-        let verdict = if (ratio - 1.0).abs() <= GATE {
-            "PASS"
-        } else {
-            "FAIL"
-        };
-        Ok(format!(
-            "kernel_parity {}: typed {:.1} us, PIR alone {:.1} us, ratio {ratio:.4} (gate {GATE}): {verdict}",
-            r.variant,
-            t / 1e3,
-            p / 1e3
-        ))
+        judge(&r.variant.to_string(), [t1, t2], [p1, p2])
+    }
+}
+
+/// The verdict of the gate on the mean nanoseconds of the typed `answer` (`typed`) and of the PIR's own
+/// `answer` (`pir`), each measured twice in the order typed, PIR, PIR, typed: the ratio of the two pooled means
+/// must be within [`GATE`] of 1.
+///
+/// # Errors
+/// [`BenchError::GateFailed`] carrying the report line when the ratio is outside the gate, or is not a number,
+/// so that `kernel_parity` exits non-zero on FAIL (F-BENA-16).
+pub fn judge(variant: &str, typed: [f64; 2], pir: [f64; 2]) -> Result<String, BenchError> {
+    let (t, p) = ((typed[0] + typed[1]) / 2.0, (pir[0] + pir[1]) / 2.0);
+    let ratio = t / p;
+    let pass = ratio.is_finite() && (ratio - 1.0).abs() <= GATE;
+    let line = format!(
+        "kernel_parity {variant}: typed {:.1} us ({:.1}, {:.1}), PIR alone {:.1} us ({:.1}, {:.1}), \
+         ratio {ratio:.4} (gate {GATE}): {}",
+        t / 1e3,
+        typed[0] / 1e3,
+        typed[1] / 1e3,
+        p / 1e3,
+        pir[0] / 1e3,
+        pir[1] / 1e3,
+        if pass { "PASS" } else { "FAIL" }
+    );
+    if pass {
+        Ok(line)
+    } else {
+        Err(BenchError::GateFailed { what: line })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_ratio_inside_the_gate_passes_and_outside_it_is_an_error() {
+        let ok = judge("v", [1000.0, 1010.0], [1000.0, 1000.0]).unwrap();
+        assert!(ok.ends_with("PASS"), "{ok}");
+        // 5 percent slower: FAIL is an error, so the bench exits non-zero
+        let err = judge("v", [1050.0, 1050.0], [1000.0, 1000.0]).unwrap_err();
+        assert!(matches!(&err, BenchError::GateFailed { what } if what.ends_with("FAIL")));
+        assert_eq!(err.exit_code(), 1);
+        assert!(
+            judge("v", [900.0, 900.0], [1000.0, 1000.0]).is_err(),
+            "faster is outside the gate too"
+        );
+        assert!(judge("v", [f64::NAN, 1.0], [1.0, 1.0]).is_err());
+        assert!(judge("v", [1.0, 1.0], [0.0, 0.0]).is_err());
+    }
+
+    #[test]
+    fn the_two_orders_cancel_a_linear_drift() {
+        // a clock that slows 4 percent per measurement: 100, 104, 108, 112 in the order A B B A
+        let (a1, b1, b2, a2): (f64, f64, f64, f64) = (100.0, 104.0, 108.0, 112.0);
+        let ratio = ((a1 + a2) / 2.0) / ((b1 + b2) / 2.0);
+        assert!((ratio - 1.0).abs() < 1e-12);
+        assert!(judge("v", [a1, a2], [b1, b2]).is_ok());
     }
 }

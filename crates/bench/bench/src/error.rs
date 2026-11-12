@@ -107,6 +107,11 @@ pub enum BenchError {
         /// The construction error's text.
         message: String,
     },
+    /// A manual gate (`kernel_parity`) ran to the end and failed; carries its report line.
+    GateFailed {
+        /// The gate's report line, verdict included.
+        what: String,
+    },
     /// The subcommand is declared but wired in a later PR (9b).
     NotWired {
         /// The subcommand.
@@ -214,6 +219,7 @@ impl fmt::Display for BenchError {
             Self::ExpectedFailure { code, message } => {
                 write!(f, "expected failure {code}: {message}")
             }
+            Self::GateFailed { what } => write!(f, "{what}"),
             Self::NotWired { what } => write!(
                 f,
                 "`{what}` is not yet wired: it arrives with the report PR (9b)"
