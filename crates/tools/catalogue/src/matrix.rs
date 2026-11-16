@@ -6,7 +6,7 @@
 //! finds the zoo recipe `lanepir-f` and the cell of `simple` finds `lanepir-s` for one row.
 use crate::convert::parse_resolved;
 use keyword_pir_core::{ConstructionKind, Result};
-use keyword_pir_recipe::Flavor;
+use keyword_pir_recipe::{Construction, Flavor};
 use keyword_pir_registry::{AdapterExpr, Registry, Verdict, WhyNot};
 
 /// The rows of the matrix: every adapter expression of the zoo, the excerpt of `07` section 1.4, and the
@@ -50,13 +50,7 @@ pub const PIRS: [&str; 2] = ["frodo", "simple"];
 /// The id of a construction as recipes and the CLI spell it.
 #[must_use]
 pub fn construction_id(k: ConstructionKind) -> &'static str {
-    match k {
-        ConstructionKind::Generic => "generic",
-        ConstructionKind::Partite => "partite",
-        ConstructionKind::Homomorphic => "homomorphic",
-        ConstructionKind::Linear => "linear",
-        _ => "construction",
-    }
+    Construction::from_kind(k).map_or("construction", Construction::as_str)
 }
 
 /// The construction with this id.

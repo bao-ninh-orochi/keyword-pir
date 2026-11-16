@@ -34,6 +34,27 @@ fn the_fixed_row_policy_of_the_hash_lane_arms_is_one_value() {
     );
 }
 
+/// The zoo's pin keys are the recipe crate's (one list; the zoo re-exports it once it can be edited).
+#[test]
+fn the_pin_keys_are_one_list() {
+    assert_eq!(
+        keyword_pir_zoo::PIN_KEYS,
+        keyword_pir_recipe::pins::PIN_KEYS
+    );
+}
+
+/// The registry's entries and the recipe's construction ids spell the four constructions alike.
+#[test]
+fn construction_ids_agree_across_the_registry_and_the_recipe() {
+    use keyword_pir_catalogue::matrix::{construction_id, construction_of};
+    let reg = keyword_pir_catalogue::builtin();
+    assert_eq!(reg.constructions().len(), 4);
+    for c in reg.constructions() {
+        assert_eq!(construction_id(c.kind), c.meta.id);
+        assert_eq!(construction_of(c.meta.id), Some(c.kind));
+    }
+}
+
 #[test]
 fn both_paths_build_the_same_lwe_pir() {
     let mut checked = 0;

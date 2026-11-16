@@ -11,6 +11,10 @@ use crate::error::{RecipeError, Result};
 use std::collections::BTreeMap;
 use std::fmt;
 
+/// The pin keys that can be computed and written, in the order they are written: the one list (the zoo compares
+/// exactly these, the bench writes them, and a recipe's `[expect]` table may hold no other).
+pub const PIN_KEYS: [&str; 5] = ["n_cells", "rho", "lanes", "map_bytes", "expansion"];
+
 /// A pinned value (scalars only).
 #[derive(Clone, Debug, PartialEq)]
 pub enum PinValue {

@@ -55,21 +55,33 @@ pub fn md_table(header: &[&str], rows: &[Vec<String>]) -> String {
     out
 }
 
+const PIR_CAPS: [(Caps, &str); 6] = [
+    (Caps::ADDITIVE, "additive"),
+    (Caps::LINEAR_ANSWER, "linear-answer"),
+    (Caps::SAME_SLOT_MERGE, "same-slot-merge"),
+    (Caps::HINTLESS, "hintless"),
+    (Caps::STATEFUL_CLIENT, "stateful-client"),
+    (Caps::MULTI_SERVER, "multi-server"),
+];
+
 /// The names of the PIR capability flags.
 #[must_use]
 pub fn pir_caps(c: Caps) -> Vec<&'static str> {
-    [
-        (Caps::ADDITIVE, "additive"),
-        (Caps::LINEAR_ANSWER, "linear-answer"),
-        (Caps::SAME_SLOT_MERGE, "same-slot-merge"),
-        (Caps::HINTLESS, "hintless"),
-        (Caps::STATEFUL_CLIENT, "stateful-client"),
-        (Caps::MULTI_SERVER, "multi-server"),
-    ]
-    .into_iter()
-    .filter(|(f, _)| c.contains(*f))
-    .map(|(_, n)| n)
-    .collect()
+    PIR_CAPS
+        .into_iter()
+        .filter(|(f, _)| c.contains(*f))
+        .map(|(_, n)| n)
+        .collect()
+}
+
+/// Every capability name that `list --caps` accepts: the PIR flags, then the adapter flags.
+#[must_use]
+pub fn all_cap_names() -> Vec<&'static str> {
+    PIR_CAPS
+        .into_iter()
+        .map(|(_, n)| n)
+        .chain(AdapterCaps::all_names())
+        .collect()
 }
 
 /// The names of the adapter capability flags.

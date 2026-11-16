@@ -15,6 +15,7 @@
 //! combination is lost; the declared capabilities of such a result are a subset of the functor rule.
 use crate::construction_kind;
 use crate::convert::{rho_policy, to_registry_expr, uint};
+use crate::matrix::construction_id;
 use keyword_pir_compose::{
     GenericReduction, HomomorphicReduction, Interleave, LanePlacement, LanePublic, LinearReduction,
     OneLane, OneLanePublic, PartiteReduction, RowShape, Stack, StackPublic, WholeRows,
@@ -401,16 +402,6 @@ fn reduction_error(e: Error) -> AssembleError {
     }
 }
 
-fn kind_name(k: ConstructionKind) -> &'static str {
-    match k {
-        ConstructionKind::Generic => "generic",
-        ConstructionKind::Partite => "partite",
-        ConstructionKind::Homomorphic => "homomorphic",
-        ConstructionKind::Linear => "linear",
-        _ => "construction",
-    }
-}
-
 /// Assemble the keyword PIR of `(kind, pir, expr)`.
 ///
 /// # Errors
@@ -423,7 +414,7 @@ pub fn assemble(
     expr: &AdapterExpr,
 ) -> Res<Box<dyn ErasedKeywordPir>> {
     let v = eval(reg, expr, None)?;
-    let who = kind_name(kind);
+    let who = construction_id(kind);
     Ok(match kind {
         ConstructionKind::Generic => {
             let a = probe(v, who)?;

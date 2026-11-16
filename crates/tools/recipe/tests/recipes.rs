@@ -1,6 +1,7 @@
 //! Every `recipes/*.toml` parses, expands and resolves; ids, overrides, hashing, seeds.
 mod common;
 use common::*;
+use keyword_pir_recipe::pins::PIN_KEYS;
 use keyword_pir_recipe::recipe::{Sweep, parse_master_seed};
 use keyword_pir_recipe::{Construction, DeltaTarget, PirKind, Recipe, VariantId};
 use std::collections::BTreeSet;
@@ -190,9 +191,6 @@ fn the_aws_recipes_carry_their_per_variant_kappa() {
         Some("hashbins{mean_load=33,f=64}")
     );
 }
-
-/// The pin keys the bench writes (`PIN_KEYS` of `keyword-pir-bench`).
-const PIN_KEYS: [&str; 5] = ["n_cells", "rho", "lanes", "map_bytes", "expansion"];
 
 /// The recipes whose paper-scale pins were written for the AWS run (D115).
 const PINNED_RECIPES: [&str; 13] = [

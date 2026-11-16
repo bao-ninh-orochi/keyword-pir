@@ -95,6 +95,11 @@ impl AdapterCaps {
             .map(|(_, n)| *n)
     }
 
+    /// The names of every flag, in the order of [`AdapterCaps::names`].
+    pub fn all_names() -> Vec<&'static str> {
+        Self::NAMES.iter().map(|(_, n)| *n).collect()
+    }
+
     /// The names of the set flags, in a fixed order.
     pub fn names(self) -> Vec<&'static str> {
         Self::NAMES

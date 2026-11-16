@@ -87,22 +87,7 @@ fn wants(a: Option<MaturityArg>, m: Maturity) -> bool {
 /// # Errors
 /// A [`Failure`] with its exit code: usage (4) for a bad argument, incompatible (2) for a refused combination, internal (1) otherwise.
 pub fn list(ctx: &Ctx, a: &ListArgs) -> CmdResult {
-    let known: Vec<&str> = [
-        "additive",
-        "linear-answer",
-        "same-slot-merge",
-        "hintless",
-        "stateful-client",
-        "multi-server",
-        "partite",
-        "windowed",
-        "unit-windowed",
-        "pick-decode",
-        "sum-decode",
-        "mergeable",
-        "needs-map",
-    ]
-    .to_vec();
+    let known = fmtx::all_cap_names();
     for c in &a.caps {
         if !known.contains(&c.as_str()) {
             return Err(Failure::usage(format!(
@@ -454,4 +439,29 @@ pub fn zoo(ctx: &Ctx, a: &ZooArgs) -> CmdResult {
         ],
         &body,
     )))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `list --caps` accepts exactly the names the catalogue's entries can carry: no entry has a capability the
+    /// flag refuses, and every accepted name is a PIR or adapter flag.
+    #[test]
+    fn the_accepted_capability_names_cover_every_entry() {
+        let known = fmtx::all_cap_names();
+        let reg = keyword_pir_catalogue::builtin();
+        let mut seen = std::collections::BTreeSet::new();
+        for r in rows(&reg) {
+            for c in r.caps {
+                assert!(
+                    known.contains(&c),
+                    "`{c}` of `{}` is not accepted",
+                    r.meta.id
+                );
+                seen.insert(c);
+            }
+        }
+        assert!(seen.len() >= 8, "only {seen:?} appear in the catalogue");
+    }
 }
