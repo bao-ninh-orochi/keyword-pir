@@ -1,12 +1,9 @@
-//! The testkit conformance suites on both LWE flavors at toy n (n = 64, kappa = 8) and the shapes
-//! OnePerRow, Square and Lanes(4). Toy n keeps the Bernstein bound far below 2^-30, so the
-//! "zero failures" statistics apply. The LWE index bound is rho * L (D82 (3)).
-//!
-//! Design 08 asks for LWE parameters that vary by tier (Tiny n = 64..128, Small n = 256, Heavy the
-//! paper n). The `small_*` suites below run every law at kappa = 9 and n = 256 in every tier. The
-//! testkit has no per-tier constructor hook for a PIR yet (issue #209), so selecting the size by
-//! `KWPIR_TESTKIT_PROFILE`, and a Heavy suite at the paper n, are not done here. At this size the bound
-//! is still far below 2^-30 and the zero-failure statistics apply.
+//! The testkit conformance suites on both LWE flavors and the shapes OnePerRow, Square and Lanes(4). The LWE
+//! parameters follow the tier (`KWPIR_TESTKIT_PROFILE`, design 08 section 1): Tiny runs the toy `n = 64`,
+//! `kappa = 8` (the default and the CI tier), Small `n = 256`, `kappa = 9`, Heavy the paper's default `n` of the
+//! flavor (1566 for Frodo, 1275 for Simple) at `kappa = 9`. At every size the Bernstein bound is far below 2^-30,
+//! so the "zero failures" statistics apply. The LWE index bound is rho * L (D82 (3)). The `small_*` suites at the
+//! end run every law at `n = 256`, `kappa = 9` in every tier. A Heavy run is manual (`docs/testing.md`).
 use keyword_pir_core::PlainSpace;
 use keyword_pir_lwe::{FrodoPir, ShapePolicy, SimplePir};
 use keyword_pir_testkit::*;
@@ -23,77 +20,96 @@ fn small_simple() -> SimplePir {
         .with_lwe_dim(256)
 }
 
+/// The Frodo configuration of the tier: toy, `n = 256`, paper `n` (the suite expression runs inside each test, so
+/// `KWPIR_TESTKIT_PROFILE` is already set; the three configurations are cheap to build).
+fn frodo_by_tier() -> FrodoPir {
+    Tier::from_env().pick(
+        FrodoPir::tiny(),
+        small_frodo(),
+        FrodoPir::new(PlainSpace::pow2(9).unwrap()).unwrap(),
+    )
+}
+
+/// The Simple configuration of the tier, as [`frodo_by_tier`].
+fn simple_by_tier() -> SimplePir {
+    Tier::from_env().pick(
+        SimplePir::tiny(),
+        small_simple(),
+        SimplePir::new(PlainSpace::pow2(9).unwrap()).unwrap(),
+    )
+}
+
 index_pir_conformance!(
     frodo_one_idx,
-    FrodoPir::tiny().with_shape(ShapePolicy::OnePerRow)
+    frodo_by_tier().with_shape(ShapePolicy::OnePerRow)
 );
 index_pir_conformance!(
     frodo_square_idx,
-    FrodoPir::tiny().with_shape(ShapePolicy::Square)
+    frodo_by_tier().with_shape(ShapePolicy::Square)
 );
 index_pir_conformance!(
     frodo_lanes4_idx,
-    FrodoPir::tiny().with_shape(ShapePolicy::Lanes(4))
+    frodo_by_tier().with_shape(ShapePolicy::Lanes(4))
 );
 index_pir_conformance!(
     simple_one_idx,
-    SimplePir::tiny().with_shape(ShapePolicy::OnePerRow)
+    simple_by_tier().with_shape(ShapePolicy::OnePerRow)
 );
 index_pir_conformance!(
     simple_square_idx,
-    SimplePir::tiny().with_shape(ShapePolicy::Square)
+    simple_by_tier().with_shape(ShapePolicy::Square)
 );
 index_pir_conformance!(
     simple_lanes4_idx,
-    SimplePir::tiny().with_shape(ShapePolicy::Lanes(4))
+    simple_by_tier().with_shape(ShapePolicy::Lanes(4))
 );
 additive_conformance!(
     frodo_one_add,
-    FrodoPir::tiny().with_shape(ShapePolicy::OnePerRow)
+    frodo_by_tier().with_shape(ShapePolicy::OnePerRow)
 );
 additive_conformance!(
     frodo_square_add,
-    FrodoPir::tiny().with_shape(ShapePolicy::Square)
+    frodo_by_tier().with_shape(ShapePolicy::Square)
 );
 additive_conformance!(
     frodo_lanes4_add,
-    FrodoPir::tiny().with_shape(ShapePolicy::Lanes(4))
+    frodo_by_tier().with_shape(ShapePolicy::Lanes(4))
 );
 additive_conformance!(
     simple_one_add,
-    SimplePir::tiny().with_shape(ShapePolicy::OnePerRow)
+    simple_by_tier().with_shape(ShapePolicy::OnePerRow)
 );
 additive_conformance!(
     simple_square_add,
-    SimplePir::tiny().with_shape(ShapePolicy::Square)
+    simple_by_tier().with_shape(ShapePolicy::Square)
 );
 additive_conformance!(
     simple_lanes4_add,
-    SimplePir::tiny().with_shape(ShapePolicy::Lanes(4))
+    simple_by_tier().with_shape(ShapePolicy::Lanes(4))
 );
 linear_answer_conformance!(
     frodo_one_lin,
-    FrodoPir::tiny().with_shape(ShapePolicy::OnePerRow)
+    frodo_by_tier().with_shape(ShapePolicy::OnePerRow)
 );
 linear_answer_conformance!(
     frodo_square_lin,
-    FrodoPir::tiny().with_shape(ShapePolicy::Square)
+    frodo_by_tier().with_shape(ShapePolicy::Square)
 );
 linear_answer_conformance!(
     frodo_lanes4_lin,
-    FrodoPir::tiny().with_shape(ShapePolicy::Lanes(4))
+    frodo_by_tier().with_shape(ShapePolicy::Lanes(4))
 );
 linear_answer_conformance!(
     simple_one_lin,
-    SimplePir::tiny().with_shape(ShapePolicy::OnePerRow)
+    simple_by_tier().with_shape(ShapePolicy::OnePerRow)
 );
 linear_answer_conformance!(
     simple_square_lin,
-    SimplePir::tiny().with_shape(ShapePolicy::Square)
+    simple_by_tier().with_shape(ShapePolicy::Square)
 );
 linear_answer_conformance!(
     simple_lanes4_lin,
-    SimplePir::tiny().with_shape(ShapePolicy::Lanes(4))
+    simple_by_tier().with_shape(ShapePolicy::Lanes(4))
 );
 
 index_pir_conformance!(

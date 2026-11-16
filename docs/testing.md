@@ -19,6 +19,9 @@ every macro and knob.
 `KWPIR_TESTKIT_PROFILE=tiny|small|heavy` selects the sizes (default `tiny`, the CI tier).
 The conformance macros emit plain `#[test]`s whose sizes follow the profile, so the Small and Heavy
 conformance tiers run only when the profile is set.
+The LWE conformance suites (`crates/pir/lwe/tests/conformance.rs`) also take their parameters from the tier: Tiny
+`n = 64`, `kappa = 8`; Small `n = 256`, `kappa = 9`; Heavy the flavor's default `n` (1566 Frodo, 1275 Simple) at
+`kappa = 9`. A fixed `small_*` set of suites runs at `n = 256`, `kappa = 9` in every tier.
 
 Both larger tiers run under the workspace profile `heavy` (`cargo test --profile heavy`, defined in the
 root `Cargo.toml`): the `test` profile's overflow checks and debug assertions stay on (an accidental `+` on
