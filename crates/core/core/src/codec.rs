@@ -9,6 +9,7 @@
 //! `w = 235` and `(64, 1024 B, 9)` gives `w = 918`.
 use crate::cells::PlainSpace;
 use crate::error::{Error, Result};
+use crate::num::u64_of;
 use crate::wire::{Wire, take};
 use keyword_pir_hash::FingerprintBits;
 
@@ -166,7 +167,7 @@ impl PayloadCodec {
 }
 
 fn len64(n: usize) -> u64 {
-    u64::try_from(n).unwrap_or(u64::MAX)
+    u64_of(n)
 }
 
 /// 16 bytes: `f`, `value_bytes`, `kappa`, `w` as `u32` LE. Decoding revalidates `w`.

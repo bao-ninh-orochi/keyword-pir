@@ -19,6 +19,7 @@
 //! are rejected.
 #![warn(missing_debug_implementations)]
 use keyword_pir_core::ct::ct_eq_u64_mask;
+use keyword_pir_core::num::u64_of;
 use keyword_pir_core::{
     Adapter, AdapterBounds, AdapterPlan, Basis, BuildCtx, CellArray, EncodeReport, Encoded, Error,
     Geometry, KvSource, Limits, Log2Prob, PayloadCodec, PickDecode, PlanBasis, Probe, RelaxedDb,
@@ -232,11 +233,11 @@ impl Adapter for Pla {
                 "codec fingerprint bits differ from the adapter's",
             ));
         }
-        if u64::from(codec.value_bytes()) != u64::try_from(kv.value_len()).unwrap_or(u64::MAX) {
+        if u64::from(codec.value_bytes()) != u64_of(kv.value_len()) {
             return Err(Error::ShapeMismatch {
                 what: "value length",
                 expected: u64::from(codec.value_bytes()),
-                got: u64::try_from(kv.value_len()).unwrap_or(u64::MAX),
+                got: u64_of(kv.value_len()),
             });
         }
         let m = kv.len();
@@ -245,7 +246,7 @@ impl Adapter for Pla {
         }
         // Sizes are validated before anything is allocated: the sorted rows and cells, the
         // duplicate set (D106), then the duplicate pass.
-        let m64 = u64::try_from(m).unwrap_or(u64::MAX);
+        let m64 = u64_of(m);
         check_alloc(ctx.limits(), m64, codec.width())?;
         check_dup_set(ctx.limits(), m64)?;
         // Distinct keys (A7), checked on the key bytes: a true duplicate has the same digest under every seed and

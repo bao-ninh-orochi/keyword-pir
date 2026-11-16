@@ -23,6 +23,7 @@
 //! public salt, `ctx.seed().derive("template-pir/salt")`, only so that the public parameters depend on the seed
 //! (law I3 checks that another seed gives another `Public`).
 #![warn(missing_debug_implementations)]
+use keyword_pir_core::num::u64_of;
 use keyword_pir_core::rand_core::CryptoRng;
 use keyword_pir_core::{
     BoundForm, Caps, CellArray, DbShape, Error, IndexPir, Limits, Log2Prob, MatrixShape, PirBounds,
@@ -256,7 +257,7 @@ impl IndexPir for TemplatePir {
         answer: &TemplateAnswer,
     ) -> Result<Vec<u16>> {
         let width = u64::from(pp.width);
-        let got = u64::try_from(answer.cell.len()).unwrap_or(u64::MAX);
+        let got = u64_of(answer.cell.len());
         if got != width {
             return Err(Error::ShapeMismatch {
                 what: "template answer",

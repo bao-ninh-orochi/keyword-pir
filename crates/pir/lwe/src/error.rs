@@ -25,6 +25,7 @@
 //!
 //! Every other module in this crate; this is the leaf dependency.
 
+use keyword_pir_core::num::u64_of;
 use std::borrow::Cow;
 use std::fmt;
 
@@ -193,8 +194,8 @@ impl From<LweError> for Error {
                 got,
             } => Error::ShapeMismatch {
                 what,
-                expected: u64::try_from(expected).unwrap_or(u64::MAX),
-                got: u64::try_from(got).unwrap_or(u64::MAX),
+                expected: u64_of(expected),
+                got: u64_of(got),
             },
             LweError::IndexOutOfRange { what, index, bound } => Error::IndexOutOfRange {
                 what,

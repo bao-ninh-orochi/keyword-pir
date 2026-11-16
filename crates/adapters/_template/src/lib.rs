@@ -28,6 +28,7 @@
 //! `delta_R`: an overflow is retried or reported as [`Error::Build`], never decoded wrongly.
 #![warn(missing_debug_implementations)]
 use keyword_pir_core::ct::ct_eq_u64_mask;
+use keyword_pir_core::num::{u64_of, usize_of};
 use keyword_pir_core::{
     Adapter, AdapterBounds, AdapterPlan, Basis, BuildCtx, CellArray, EncodeReport, Encoded, Error,
     Geometry, KvSource, Log2Prob, PayloadCodec, PickDecode, PlanBasis, Probe, RelaxedDb, Result,
@@ -146,14 +147,6 @@ fn bounds_for(capacity: u32, f: u32) -> AdapterBounds {
     }
 }
 
-fn to_usize(x: u64, what: &'static str) -> Result<usize> {
-    usize::try_from(x).map_err(|_| Error::TooLarge {
-        what,
-        words: x,
-        max: u64::try_from(usize::MAX).unwrap_or(u64::MAX),
-    })
-}
-
 impl Adapter for TemplateAdapter {
     type Public = TemplatePublic;
     type Private = ();
@@ -186,7 +179,7 @@ impl Adapter for TemplateAdapter {
                 "codec fingerprint bits differ from the adapter's",
             ));
         }
-        let value_len = u64::try_from(kv.value_len()).unwrap_or(u64::MAX);
+        let value_len = u64_of(kv.value_len());
         if u64::from(codec.value_bytes()) != value_len {
             return Err(Error::ShapeMismatch {
                 what: "value length",
@@ -195,7 +188,7 @@ impl Adapter for TemplateAdapter {
             });
         }
         let m = kv.len();
-        let m64 = u64::try_from(m).unwrap_or(u64::MAX);
+        let m64 = u64_of(m);
         let n_bins = self.n_bins(m64);
         // `n_bins >= 1` by its definition; validated once here so the per-key hash has no error case.
         let bin_range = NonZeroU64::new(n_bins).ok_or(Error::invariant("bin count"))?;
@@ -210,7 +203,7 @@ impl Adapter for TemplateAdapter {
             u64::try_from(words).unwrap_or(u64::MAX),
         )?;
         let w = codec.width() as usize;
-        let cell_len = to_usize(u64::from(cell_w), "bin width")?;
+        let cell_len = usize_of(u64::from(cell_w), "bin width")?;
 
         // Keys must be distinct; a duplicate is invalid input, not a reason to retry. The pass runs outside any
         // phase, as in Scf and Pla, so that `place_s` of the setup report keeps meaning the placement itself.
@@ -221,15 +214,15 @@ impl Adapter for TemplateAdapter {
             let seed = ctx.seed().derive_indexed(ATTEMPT, u64::from(attempt));
             let fp_seed = seed.derive(FINGERPRINT);
             let placed = ctx.phase("place", || -> Result<Option<Vec<u16>>> {
-                let mut data = vec![0u16; to_usize(total, "bin array")?];
-                let mut fill = vec![0u32; to_usize(n_bins, "bin count")?];
+                let mut data = vec![0u16; usize_of(total, "bin array")?];
+                let mut fill = vec![0u32; usize_of(n_bins, "bin count")?];
                 let mut key = Vec::new();
                 let mut value = vec![0u8; kv.value_len()];
                 for i in 0..m {
                     kv.key_into(i, &mut key)?;
                     kv.value_into(i, &mut value)?;
                     let bin = hash_below_nonzero(POSITION, seed.as_bytes(), 0, &key, bin_range);
-                    let b = to_usize(bin, "bin")?;
+                    let b = usize_of(bin, "bin")?;
                     let slot = fill
                         .get_mut(b)
                         .ok_or(Error::invariant("bin out of range"))?;

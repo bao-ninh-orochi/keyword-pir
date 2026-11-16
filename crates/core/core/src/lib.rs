@@ -40,6 +40,7 @@ pub mod error;
 pub mod keyword;
 pub mod kv;
 pub mod lane;
+pub mod num;
 pub mod pir;
 pub mod plan;
 pub mod prob;

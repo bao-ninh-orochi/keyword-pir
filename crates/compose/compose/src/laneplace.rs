@@ -11,6 +11,7 @@ use keyword_pir_core::lane::{
     LaneRecords, LaneStructure, Offer, Placement, PlacementPolicy, Placer, RhoPolicy, fit_square,
     square_target_lanes, target_load_no_bump,
 };
+use keyword_pir_core::num::u64_of;
 use keyword_pir_core::*;
 use keyword_pir_hash::{FingerprintBits, fingerprint_with};
 
@@ -444,7 +445,7 @@ impl<S: LaneStructure> LinearAdapter for LanePlacement<S> {
             return Err(Error::ShapeMismatch {
                 what: "value length",
                 expected: u64::from(codec.value_bytes()),
-                got: u64::try_from(kv.value_len()).unwrap_or(u64::MAX),
+                got: u64_of(kv.value_len()),
             });
         }
         let m32 = u32::try_from(kv.len()).map_err(|_| Error::invalid("too many keys"))?;

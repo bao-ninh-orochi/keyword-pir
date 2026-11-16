@@ -12,6 +12,7 @@
 //! | [`ClaimSlotAligned`] | pass-through that claims `slot_aligned()` |
 //! | [`FakeUnit`] | pass-through that lies about `UnitWindowed` |
 use keyword_pir_core::lane::LaneRecords;
+use keyword_pir_core::num::u64_of;
 use keyword_pir_core::*;
 use keyword_pir_hash::{FingerprintBits, fingerprint_with, hash_below_nonzero, hash_u64};
 use std::num::NonZeroU64;
@@ -92,7 +93,7 @@ pub(crate) fn read_store_lenient(
         return Err(Error::ShapeMismatch {
             what: "value length",
             expected: u64::from(codec.value_bytes()),
-            got: u64::try_from(kv.value_len()).unwrap_or(u64::MAX),
+            got: u64_of(kv.value_len()),
         });
     }
     let mut seen = keyword_pir_core::KeySet::with_capacity(kv.len());

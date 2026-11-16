@@ -20,6 +20,7 @@
 //!   boundary.
 //! - **No silent truncation.** Every `u64` to `u32` narrowing saturates.
 use crate::error::Error;
+use crate::num::sat_u32;
 use std::fmt;
 
 /// One evaluated rho and the lanes it needed.
@@ -100,11 +101,6 @@ impl<E: Into<Error>> From<FitError<E>> for Error {
 
 type FitOutcome<E> = core::result::Result<FitResult, FitError<E>>;
 
-/// Narrows `x` to `u32` by saturation, never by truncation.
-fn u64_to_u32_saturating(x: u64) -> u32 {
-    u32::try_from(x).unwrap_or(u32::MAX)
-}
-
 /// `u64` to `f64` for sizes far below 2^53; the fit is a heuristic search.
 #[allow(clippy::cast_precision_loss)]
 fn to_f64(x: u64) -> f64 {
@@ -122,7 +118,7 @@ fn f64_to_u64_saturating(x: f64) -> u64 {
 /// progress even when `factor` rounds down to a no-op at a small `x`.
 fn grow_by_factor(x: u32, factor: f64) -> u32 {
     let grown = (f64::from(x) * factor).ceil();
-    u64_to_u32_saturating(f64_to_u64_saturating(grown)).max(x.saturating_add(1))
+    sat_u32(f64_to_u64_saturating(grown)).max(x.saturating_add(1))
 }
 
 /// `hi` of [`fit_square`] starts at `ceil(m / (FIT_HI_INFLATION * L*))`: LanePIR's deliberate inflation of the lane
@@ -189,7 +185,7 @@ pub fn fit_square<E>(
 
     // L* = max(1, round(sqrt(m / (fill * w)))): the target lane count for a near-square matrix.
     let l_star_u64 = square_target_lanes(m, record_cells, fill);
-    let target_lanes = u64_to_u32_saturating(l_star_u64);
+    let target_lanes = sat_u32(l_star_u64);
 
     let mut candidates: Vec<FitCandidate> = Vec::new();
     let mut probe =
@@ -207,12 +203,12 @@ pub fn fit_square<E>(
         .div_ceil(l_star_u64)
         .saturating_sub(1)
         .max(u64::from(min_rows - 1));
-    let mut lo = u64_to_u32_saturating(lo_u64);
+    let mut lo = sat_u32(lo_u64);
 
     // hi = max(ceil(m / (FIT_HI_INFLATION * L*)), min_rows): deliberately inflated so it is very likely
     // feasible on the first try. Derived from `target_lanes`, so there is exactly one L* in play.
     let hi_f = (to_f64(m) / (FIT_HI_INFLATION * f64::from(target_lanes))).ceil();
-    let mut hi = u64_to_u32_saturating(f64_to_u64_saturating(hi_f)).max(min_rows);
+    let mut hi = sat_u32(f64_to_u64_saturating(hi_f)).max(min_rows);
 
     // Keep the search well formed: never let `hi - lo` underflow.
     if hi <= lo {
@@ -315,7 +311,7 @@ pub fn target_load_no_bump<E>(
         };
 
     let rho0_f = (to_f64(m) / (f64::from(l0) * load)).ceil();
-    let mut rho = u64_to_u32_saturating(f64_to_u64_saturating(rho0_f)).max(min_rows);
+    let mut rho = sat_u32(f64_to_u64_saturating(rho0_f)).max(min_rows);
 
     let mut lanes = probe(rho, &mut candidates)?;
     let mut retries = 0u32;
@@ -353,7 +349,7 @@ mod tests {
     fn monotone_oracle(
         m: u64,
     ) -> impl FnMut(u32) -> core::result::Result<u32, std::convert::Infallible> {
-        move |rho: u32| Ok(u64_to_u32_saturating(m.div_ceil(u64::from(rho))))
+        move |rho: u32| Ok(sat_u32(m.div_ceil(u64::from(rho))))
     }
 
     #[test]

@@ -50,6 +50,7 @@
 //! a built instance still takes the plan's modelled size (D96).
 #![warn(missing_debug_implementations)]
 use keyword_pir_core::ct::ct_eq_u64_mask;
+use keyword_pir_core::num::{u64_of, usize_of};
 use keyword_pir_core::wire::take;
 use keyword_pir_core::{
     Adapter, AdapterBounds, AdapterPlan, Basis, BuildCtx, CellArray, EncodeReport, Encoded, Error,
@@ -268,9 +269,7 @@ impl Wire for MphfPublic {
         self.m.encode_into(out);
         self.seed.encode_into(out);
         self.codec.encode_into(out);
-        u64::try_from(self.bytes.len())
-            .unwrap_or(u64::MAX)
-            .encode_into(out);
+        u64_of(self.bytes.len()).encode_into(out);
         out.extend_from_slice(&self.bytes);
     }
 
@@ -366,14 +365,6 @@ impl Mphf {
     }
 }
 
-fn to_usize(x: u64, what: &'static str) -> Result<usize> {
-    usize::try_from(x).map_err(|_| Error::TooLarge {
-        what,
-        words: x,
-        max: u64::try_from(usize::MAX).unwrap_or(u64::MAX),
-    })
-}
-
 fn mphf_bounds(f: u32) -> AdapterBounds {
     AdapterBounds {
         log2_delta: Log2Prob::ZERO,
@@ -413,7 +404,7 @@ impl Adapter for Mphf {
                 "codec fingerprint bits differ from the adapter's",
             ));
         }
-        let value_len = u64::try_from(kv.value_len()).unwrap_or(u64::MAX);
+        let value_len = u64_of(kv.value_len());
         if u64::from(codec.value_bytes()) != value_len {
             return Err(Error::ShapeMismatch {
                 what: "value length",
@@ -425,7 +416,7 @@ impl Adapter for Mphf {
         if m == 0 {
             return Err(Error::invalid("mphf needs at least one key"));
         }
-        let m64 = u64::try_from(m).unwrap_or(u64::MAX);
+        let m64 = u64_of(m);
         let w = codec.width() as usize;
         let total = m64
             .checked_mul(u64::from(codec.width()))
@@ -490,7 +481,7 @@ impl Adapter for Mphf {
                 continue;
             };
             let data = ctx.phase("solve", || -> Result<Vec<u16>> {
-                let mut data = vec![0u16; to_usize(total, "mphf cells")?];
+                let mut data = vec![0u16; usize_of(total, "mphf cells")?];
                 let mut key = Vec::new();
                 let mut value = vec![0u8; kv.value_len()];
                 for (i, &p) in positions.iter().enumerate() {

@@ -18,6 +18,7 @@
 
 use core::any::TypeId;
 use core::marker::PhantomData;
+use keyword_pir_core::num::u64_of;
 
 use keyword_pir_core::rand_core::CryptoRng;
 use keyword_pir_core::{
@@ -653,7 +654,7 @@ fn pad_rows(matrix: CellMatrix, rows: u32) -> Result<CellMatrix> {
     let total = usize::try_from(total).map_err(|_| Error::TooLarge {
         what: "matrix elements",
         words: total,
-        max: u64::try_from(usize::MAX).unwrap_or(u64::MAX),
+        max: u64_of(usize::MAX),
     })?;
     let mut data = matrix.into_data();
     data.resize(total, 0);
@@ -1021,7 +1022,7 @@ impl<S: LweScheme> AdditivePir for LwePir<S> {
     fn finalize(&self, pp: &LwePublic, partial: LweAnswer) -> Result<LweAnswer> {
         self.engine_params(pp)?;
         let omega = u64::from(pp.omega()?);
-        let got = u64::try_from(partial.0.as_slice().len()).unwrap_or(u64::MAX);
+        let got = u64_of(partial.0.as_slice().len());
         if got != omega {
             return Err(Error::ShapeMismatch {
                 what: "partial answer",
@@ -1037,14 +1038,14 @@ impl<S: LweScheme> AdditivePir for LwePir<S> {
         if partials.len() != pps.len() {
             return Err(Error::ShapeMismatch {
                 what: "partials",
-                expected: u64::try_from(pps.len()).unwrap_or(u64::MAX),
-                got: u64::try_from(partials.len()).unwrap_or(u64::MAX),
+                expected: u64_of(pps.len()),
+                got: u64_of(partials.len()),
             });
         }
         let omega = u64::from(first.omega()?);
         let mut it = partials.into_iter();
         let mut sum = it.next().ok_or(Error::invariant("non-empty partials"))?;
-        let got = u64::try_from(sum.0.as_slice().len()).unwrap_or(u64::MAX);
+        let got = u64_of(sum.0.as_slice().len());
         if got != omega {
             return Err(Error::ShapeMismatch {
                 what: "partial answer",

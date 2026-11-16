@@ -17,6 +17,7 @@
 //! fingerprint hashing, the record encoding and the position hashing of that attempt, so it is not
 //! comparable with the `fit` and `solve` phases of the Ribbon adapters.
 use keyword_pir_core::ct::ct_eq_u64_mask;
+use keyword_pir_core::num::u64_of;
 use keyword_pir_core::{
     Adapter, AdapterBounds, AdapterPlan, Basis, BuildCtx, CellArray, EncodeReport, Encoded, Error,
     Geometry, KvSource, Log2Prob, Mergeable, PayloadCodec, PlanBasis, Probe, RelaxedDb, Result,
@@ -170,7 +171,7 @@ impl Adapter for Bff {
             return Err(Error::ShapeMismatch {
                 what: "value length",
                 expected: u64::from(codec.value_bytes()),
-                got: u64::try_from(kv.value_len()).unwrap_or(u64::MAX),
+                got: u64_of(kv.value_len()),
             });
         }
         if codec.fingerprint_bits() != self.fingerprint_bits {
