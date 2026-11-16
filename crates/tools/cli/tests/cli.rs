@@ -747,3 +747,50 @@ fn a_non_utf8_argument_is_a_usage_error_not_a_panic() {
     assert!(err.starts_with("error:") && err.contains("UTF-8"), "{err}");
     assert!(!err.contains("panicked"), "{err}");
 }
+
+// ---- the AWS run's variant list (#187) ----
+
+/// The variant ids that `run-set.sh` runs are derived from the recipes (`zoo --tag aws-run --variants --arity 3`),
+/// and they are exactly the 26 answer variants, and the 13 per size of the setup sets, that the archived run
+/// finished (`run-set.done` of `results/aws-20261011`).
+#[test]
+fn the_aws_variant_list_is_the_recipes_and_equals_the_archived_run() {
+    let derived: Vec<String> = ok(&["zoo", "--tag", "aws-run", "--variants", "--arity", "3"])
+        .lines()
+        .map(str::to_string)
+        .collect();
+    assert_eq!(derived.len(), 26, "{derived:?}");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../results/aws-20261011");
+    let done = |dir: &str| -> Vec<String> {
+        let text = std::fs::read_to_string(root.join(dir).join("run-set.done"))
+            .unwrap_or_else(|e| panic!("{dir}/run-set.done: {e}"));
+        text.lines()
+            .map(|l| l.split_once(' ').expect("`<set> <variant>`").1.to_string())
+            .collect()
+    };
+    let sorted = |mut v: Vec<String>| {
+        v.sort();
+        v
+    };
+    let answer = done("kwpir-a/aws-answer");
+    assert_eq!(sorted(derived.clone()), sorted(answer));
+    // the setup sets are the answer list at one size each (run-set.sh derives them that way)
+    for (dir, size) in [
+        ("kwpir-a/aws-setup-256", "256"),
+        ("kwpir-b/aws-setup-1024", "1024"),
+    ] {
+        let at_size: Vec<String> = derived
+            .iter()
+            .filter(|v| v.split_once('@').map(|(_, s)| s.split(',').next()) == Some(Some(size)))
+            .cloned()
+            .collect();
+        assert_eq!(at_size.len(), 13, "{size}");
+        assert_eq!(sorted(at_size), sorted(done(dir)), "{dir}");
+    }
+    // without the arity filter the d = 4 variants of the BFF recipes come along
+    let all = ok(&["zoo", "--tag", "aws-run", "--variants"]);
+    assert!(all.lines().count() > 26 && all.contains(",d4"));
+    // flags that make no sense together are refused
+    assert_eq!(run(&["zoo", "--arity", "3"]).0, 4);
+    assert_eq!(run(&["zoo", "--json", "--variants"]).0, 4);
+}

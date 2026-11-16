@@ -102,6 +102,12 @@ Options:
       --json
           Print JSON
 
+      --variants
+          Print the variant ids of the selected recipes, one per line, and nothing else (for scripts)
+
+      --arity <D>
+          With `--variants`: drop the variants whose BFF/SCF arity is another number (a variant without an arity axis stays)
+
   -h, --help
           Print help
 ```

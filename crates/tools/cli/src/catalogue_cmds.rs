@@ -388,6 +388,25 @@ pub fn zoo_rows(ctx: &Ctx, generated: bool) -> Result<Vec<ZooRow>, Failure> {
     Ok(out)
 }
 
+/// The variant ids of `rows`, in row order; with `arity`, the variants of another BFF/SCF arity are dropped (a
+/// variant without an arity axis stays). `run-set.sh` takes the AWS run's list from here (`zoo --tag aws-run
+/// --variants --arity 3`).
+#[must_use]
+pub fn zoo_variants(rows: &[ZooRow], arity: Option<u32>) -> Vec<String> {
+    rows.iter()
+        .flat_map(|r| r.variants.iter())
+        .filter(|v| {
+            arity.is_none_or(|want| {
+                v.parse::<keyword_pir_recipe::VariantId>()
+                    .ok()
+                    .and_then(|id| id.arity)
+                    .is_none_or(|have| have == want)
+            })
+        })
+        .cloned()
+        .collect()
+}
+
 /// `zoo`.
 ///
 /// # Errors
@@ -397,6 +416,14 @@ pub fn zoo(ctx: &Ctx, a: &ZooArgs) -> CmdResult {
         .into_iter()
         .filter(|r| a.tag.as_ref().is_none_or(|t| r.tags.contains(t)))
         .collect();
+    if a.variants {
+        let mut text = String::new();
+        for v in zoo_variants(&rows, a.arity) {
+            text.push_str(&v);
+            text.push('\n');
+        }
+        return Ok(Output::ok(text));
+    }
     if a.json {
         let v: Vec<Value> = rows
             .iter()

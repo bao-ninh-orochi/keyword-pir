@@ -9,7 +9,7 @@ title = "Interleaved BFF on SimplePIR"
 construction = "partite"
 tables = ["II"]
 paper = "Table II (tab:steps), Sigma_part; Tables III-V (App. E)"
-tags = ["paper", "table2", "square"]
+tags = ["paper", "table2", "square", "aws-run"]
 [pir]
 id = "simple"
 kappa = 9
