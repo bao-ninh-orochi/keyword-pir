@@ -89,5 +89,5 @@ The Public round-trip half of the linear-adapter `deterministic` has its control
 (the D96 `map_bytes` hook is not built, D137, so it has nothing to control).
 `adapter::access_count_constant` is not implemented: `Adapter::decode` takes `cells: &[&[u16]]`, a plain slice
 cannot count reads, and a counting view needs a different `decode` signature on every adapter (sketch in
-`checks/adapter.rs`, review #208). The compose controls (compiler mutants, reduction mutants, `KwMutant`) are in
+`checks/adapter/`, review #208). The compose controls (compiler mutants, reduction mutants, `KwMutant`) are in
 `crates/compose/compose/tests/negative_controls.rs`.
