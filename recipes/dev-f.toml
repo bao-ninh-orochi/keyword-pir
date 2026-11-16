@@ -1,4 +1,4 @@
-# Smoke scale (09 sec 4: dev-s/dev-f, m = 8192, 32 B). The composition is lanepir.
+# Smoke scale (dev-s/dev-f, m = 8192, 32 B; `docs/testing.md`). The composition is lanepir.
 # Pins do not apply (m != 10^6): the [expect] table below stays empty. Rows carry table = dev.
 schema = "keyword-pir/recipe/v1"
 [recipe]

@@ -9,7 +9,7 @@ use keyword_pir_core::{ConstructionKind, Result};
 use keyword_pir_recipe::{Construction, Flavor};
 use keyword_pir_registry::{AdapterExpr, Registry, Verdict, WhyNot};
 
-/// The rows of the matrix: every adapter expression of the zoo, the excerpt of `07` section 1.4, and the
+/// The rows of the matrix: every adapter expression of the zoo, the excerpt that `docs/compat-matrix.md` prints, and the
 /// expressions that show a refusal (`E-TAU`, `E-UNSERVABLE`).
 pub const ROWS: &[&str] = &[
     "bff{arity=3}",

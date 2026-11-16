@@ -1,4 +1,4 @@
-//! The command line of `07` section 5, as clap derive types.
+//! The command line (`docs/cli.md`), as clap derive types.
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
 /// `keyword-pir`: compose, check and plan keyword PIRs.

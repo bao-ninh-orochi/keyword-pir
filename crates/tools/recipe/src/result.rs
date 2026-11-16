@@ -1,4 +1,4 @@
-//! Result schema: the JSON sidecar of `07` section 4.3 and the CSV columns of `09` section 5.
+//! Result schema: the JSON sidecar and the CSV columns (`docs/bench.md`, `schema/`).
 //!
 //! - [`ResultSidecar`] is the serde struct of the `keyword-pir/result/v1` JSON
 //!   document (this crate does not depend on `serde_json`; callers pick the format).

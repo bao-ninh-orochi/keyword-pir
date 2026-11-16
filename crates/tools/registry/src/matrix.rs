@@ -96,7 +96,7 @@ pub struct AdapterDesc {
     pub hint: Option<ShapeHint>,
 }
 
-/// The stable codes of `07` section 1.4. `ProbeNeeded` is this implementation's name for the cell the table
+/// The stable codes of the compatibility matrix (`docs/compat-matrix.md`). `ProbeNeeded` is this implementation's name for the cell the table
 /// prints as a bare `no` when a linear adapter meets a probe construction.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Code {

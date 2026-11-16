@@ -1,5 +1,5 @@
-//! Why-not: for a `no` cell, the nearest valid triples. Suggestions are single-slot edits (`07` section 1.4
-//! step 4): another compiler chain around the same root, another root under the same chain, another
+//! Why-not: for a `no` cell, the nearest valid triples. Suggestions are single-slot edits (`docs/registry.md`,
+//! "Matrix and why-not"): another compiler chain around the same root, another root under the same chain, another
 //! construction, or another PIR; ranked by edit
 //! distance, then typical cost, then `ok` before `ok*`, then spelling (so the order is deterministic).
 use crate::matrix::{AdapterExpr, Cell, Verdict};

@@ -1,4 +1,4 @@
-//! The compatibility matrix on the real catalogue: the codes of `07` section 1.4, the zoo, and layer 4 of D33
+//! The compatibility matrix on the real catalogue: the codes of `docs/compat-matrix.md`, the zoo, and layer 4 of D33
 //! (`matrix_agrees_with_erased_build`).
 mod common;
 use common::*;
@@ -21,7 +21,7 @@ fn text(row: &str, kind: ConstructionKind, pir: &str) -> String {
     }
 }
 
-/// The cells `07` section 1.4 prints, with its codes. `interleave(ribbon{beta=32})` is `beta=64` here (the plain
+/// The cells `docs/compat-matrix.md` prints, with its codes. `interleave(ribbon{beta=32})` is `beta=64` here (the plain
 /// Ribbon sizes a band of 32 only without its default load, D80 (3)); the codes do not depend on the width.
 #[test]
 fn matrix_reproduces_the_codes_of_07() {

@@ -1,7 +1,7 @@
-# Sweep (kind = "sweep", 07 sec 4.2): expansion figure of the paper (Fig. expansion, Sec. VIII-D, sec:eval-exp).
+# Sweep (kind = "sweep", `docs/recipes.md`): expansion figure of the paper (Fig. expansion, Sec. VIII-D, sec:eval-exp).
 # Placement only, untimed, no PIR. Mirrors `keyword-pir-bench expand` / LanePIR `placement --study lanes`.
 # The [sweep] fields are documented in docs/recipes.md, which marks the ones that no code reads.
-# Lanes follow 09 sec 7 and the existing e2_expansion.csv (1,2,4,8,16,33,66,128); 07 sec 4.2 says {1,2,4,..,128} (no 33, 66).
+# Lanes follow the existing e2_expansion.csv (1,2,4,8,16,33,66,128), which the design phase wrote as {1,2,4,..,128} (no 33, 66).
 schema = "keyword-pir/recipe/v1"
 [recipe]
 id = "expansion-figure"
