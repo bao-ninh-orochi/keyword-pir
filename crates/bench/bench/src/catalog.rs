@@ -107,7 +107,12 @@ impl Catalog {
             Some(dir) => {
                 let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
                     .map_err(|e| BenchError::io(format!("read {}", dir.display()), &e))?
-                    .filter_map(|e| e.ok().map(|e| e.path()))
+                    .map(|e| {
+                        e.map(|e| e.path())
+                            .map_err(|e| BenchError::io(format!("list {}", dir.display()), &e))
+                    })
+                    .collect::<Result<Vec<PathBuf>, BenchError>>()?
+                    .into_iter()
                     .filter(|p| p.extension().is_some_and(|x| x == "toml"))
                     .collect();
                 files.sort();
@@ -198,6 +203,13 @@ impl Catalog {
     pub fn select(&self, sel: &Selection) -> Result<Vec<Variant>, BenchError> {
         let mut out = Vec::new();
         if !sel.recipes.is_empty() {
+            if !sel.tags.is_empty() || !sel.tables.is_empty() {
+                return Err(BenchError::InvalidArgs {
+                    what:
+                        "--recipe names its variants; it cannot be combined with --tag or --tables"
+                            .into(),
+                });
+            }
             for name in &sel.recipes {
                 let text = keyword_pir_recipe::result::csv_unfield(name);
                 if text.contains('@') {
@@ -282,26 +294,42 @@ impl Entry {
     }
 }
 
-/// Which table tag (`t2`, `t3`, `setup`, `exp`, `dev`) a run of this recipe belongs to: `KWPIR_TABLE` if the
-/// reproduce step set it, `dev` for a rescaled run, else the first table the recipe feeds.
-#[must_use]
-pub fn table_tag(env_table: &str, r: &ResolvedRecipe, scaled: bool) -> String {
+/// Which table tag (`t2`, `t3`, `setup`, `dev`) a run of this recipe belongs to: `dev` for a rescaled run,
+/// else `KWPIR_TABLE` if the reproduce step set it, else the first table the recipe feeds. A `KWPIR_TABLE` that
+/// is not one of those tags (a typo, or `exp`, which only the sweeps use), or that names a table for a recipe
+/// that feeds none (a `t2` left exported in the shell next to `dev-s`), is an error, not a tag (F-BENA-30).
+///
+/// # Errors
+/// [`BenchError::InvalidArgs`] for such a `KWPIR_TABLE`.
+pub fn table_tag(env_table: &str, r: &ResolvedRecipe, scaled: bool) -> Result<String, BenchError> {
     if scaled {
-        return "dev".to_string();
+        return Ok("dev".to_string());
     }
     if !env_table.is_empty() {
-        return env_table.to_string();
+        return match env_table {
+            "dev" => Ok("dev".to_string()),
+            "t2" | "t3" | "setup" if !r.tables.is_empty() => Ok(env_table.to_string()),
+            "t2" | "t3" | "setup" => Err(BenchError::InvalidArgs {
+                what: format!(
+                    "KWPIR_TABLE={env_table}, but {} feeds no table of the paper",
+                    r.variant
+                ),
+            }),
+            other => Err(BenchError::InvalidArgs {
+                what: format!("KWPIR_TABLE={other} is not t2, t3, setup or dev"),
+            }),
+        };
     }
     for t in &r.tables {
         match t.as_str() {
-            "II" => return "t2".into(),
-            "III" => return "t3".into(),
-            "setup" => return "setup".into(),
-            "fig-expansion" => return "exp".into(),
+            "II" => return Ok("t2".into()),
+            "III" => return Ok("t3".into()),
+            "setup" => return Ok("setup".into()),
+            "fig-expansion" => return Ok("exp".into()),
             _ => {}
         }
     }
-    "dev".to_string()
+    Ok("dev".to_string())
 }
 
 #[cfg(test)]
@@ -318,6 +346,20 @@ mod tests {
         assert_eq!(c.find("lanepir-f").unwrap().id.to_string(), "lanepir-f@256");
         assert!(c.find("nope@1").is_err());
         assert!(c.find("lanepir-s@7").is_err());
+    }
+
+    /// F-BENA-30 (3): `--recipe` names variants, so a `--tag` or `--tables` beside it is refused, not ignored.
+    #[test]
+    fn a_recipe_with_a_tag_or_a_table_filter_is_refused() {
+        let c = Catalog::load(None).unwrap();
+        let named = |tags: &[&str], tables: &[&str]| Selection {
+            recipes: vec!["dev-s".into()],
+            tags: tags.iter().map(|t| (*t).to_string()).collect(),
+            tables: tables.iter().map(|t| (*t).to_string()).collect(),
+        };
+        assert!(c.select(&named(&[], &[])).is_ok());
+        assert!(c.select(&named(&["paper"], &[])).is_err());
+        assert!(c.select(&named(&[], &["2"])).is_err());
     }
 
     #[test]
@@ -388,8 +430,60 @@ mod tests {
     fn table_tag_follows_scale_env_and_recipe() {
         let c = Catalog::load(None).unwrap();
         let v = c.find("lanepir-s@256").unwrap().resolved;
-        assert_eq!(table_tag("", &v, true), "dev");
-        assert_eq!(table_tag("t3", &v, false), "t3");
-        assert_eq!(table_tag("", &v, false), "t2");
+        assert_eq!(table_tag("", &v, true).unwrap(), "dev");
+        assert_eq!(table_tag("t3", &v, false).unwrap(), "t3");
+        assert_eq!(table_tag("", &v, false).unwrap(), "t2");
+    }
+
+    /// F-BENA-30 (4): a typo, a table of a recipe that feeds none, and `exp` on a keyword run are errors; a
+    /// rescaled run is `dev` whatever the shell exports, as before.
+    #[test]
+    fn a_stale_or_mistyped_table_variable_is_an_error() {
+        let c = Catalog::load(None).unwrap();
+        let paper = c.find("lanepir-s@256").unwrap().resolved;
+        let dev_recipe = c.find("dev-s@32").unwrap().resolved;
+        assert!(dev_recipe.tables.is_empty());
+        for bad in ["t4", "exp", "T2"] {
+            assert!(table_tag(bad, &paper, false).is_err(), "{bad}");
+        }
+        let e = table_tag("t2", &dev_recipe, false).unwrap_err().to_string();
+        assert!(
+            e.contains("KWPIR_TABLE=t2") && e.contains("dev-s@32"),
+            "{e}"
+        );
+        assert_eq!(table_tag("dev", &dev_recipe, false).unwrap(), "dev");
+        assert_eq!(table_tag("t2", &dev_recipe, true).unwrap(), "dev");
+    }
+
+    /// The archived paper run's rows keep their tags: every row of `results/aws-20261011` is a `t2` or `setup`
+    /// row of a recipe that feeds a table, so its `KWPIR_TABLE` would still be accepted.
+    #[test]
+    fn the_archived_tags_are_still_accepted() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../results/aws-20261011");
+        let c = Catalog::load(None).unwrap();
+        let mut seen = 0;
+        for f in [
+            "kwpir-a/aws-answer/answer.csv",
+            "kwpir-a/aws-setup-256/setup.csv",
+            "kwpir-b/aws-setup-1024/setup.csv",
+        ] {
+            let text = std::fs::read_to_string(root.join(f)).unwrap();
+            let mut lines = text.lines();
+            let header: Vec<&str> = lines.next().unwrap().split(',').collect();
+            let at = |name: &str| header.iter().position(|h| *h == name).unwrap();
+            for line in lines {
+                let cells: Vec<&str> = line.split(',').collect();
+                let v = c.find(cells[at("variant")]).unwrap().resolved;
+                let tag = cells[at("table")];
+                assert_eq!(
+                    table_tag(tag, &v, false).unwrap(),
+                    tag,
+                    "{f}: {}",
+                    v.variant
+                );
+                seen += 1;
+            }
+        }
+        assert_eq!(seen, 26 + 39 + 39);
     }
 }

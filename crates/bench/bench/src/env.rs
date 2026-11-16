@@ -14,6 +14,82 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use serde::{Deserialize, Serialize};
+
+/// How this binary was compiled, captured by `build.rs` at compile time (F-BENA-27), as opposed to what a script
+/// exported when it ran: `RUSTFLAGS` and the `CARGO_PROFILE_*` variables that were set for this build, the
+/// optimisation level and the full feature set of the target. It goes into every run record of `run.json`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BuildInfo {
+    /// `rustc -vV` of the compiler that built the crate, on one line.
+    pub rustc_vv: String,
+    /// The encoded `RUSTFLAGS` of the build (`-D warnings` and the like included), space separated.
+    pub rustflags: String,
+    /// `OPT_LEVEL` of the profile.
+    pub opt_level: String,
+    /// `DEBUG` of the profile.
+    pub debug: String,
+    /// `PROFILE`: `release` or `debug`.
+    pub profile: String,
+    /// The target triple.
+    pub target: String,
+    /// Every feature of the target that was enabled, comma separated (`CARGO_CFG_TARGET_FEATURE`).
+    pub target_features: String,
+    /// The `CARGO_PROFILE_*` variables that were set, as `NAME=value`, space separated.
+    pub profile_env: String,
+}
+
+impl BuildInfo {
+    /// The build of this binary.
+    #[must_use]
+    pub fn current() -> Self {
+        Self {
+            rustc_vv: env!("KWPIR_BUILD_RUSTC_VV").to_string(),
+            rustflags: env!("KWPIR_BUILD_RUSTFLAGS").to_string(),
+            opt_level: env!("KWPIR_BUILD_OPT_LEVEL").to_string(),
+            debug: env!("KWPIR_BUILD_DEBUG").to_string(),
+            profile: env!("KWPIR_BUILD_PROFILE").to_string(),
+            target: env!("KWPIR_BUILD_TARGET").to_string(),
+            target_features: env!("KWPIR_BUILD_TARGET_FEATURES").to_string(),
+            profile_env: env!("KWPIR_BUILD_PROFILE_ENV").to_string(),
+        }
+    }
+
+    /// What differs from the reference build of the contract: `RUSTFLAGS` that can change code generation, a
+    /// `CARGO_PROFILE_*` variable. Empty for the paper's build. Lint flags (`-D warnings`, `-W`, `-A`, `-F`,
+    /// `--cap-lints`) do not change code and are not listed. The optimisation level and the other settings of
+    /// `Cargo.toml` are in the record, not judged (the `test` profile builds at 2).
+    #[must_use]
+    pub fn deviations(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        let flags = codegen_flags(&self.rustflags);
+        if !flags.is_empty() {
+            out.push(format!("RUSTFLAGS {}", flags.join(" ")));
+        }
+        if !self.profile_env.is_empty() {
+            out.push(self.profile_env.clone());
+        }
+        out
+    }
+}
+
+/// The flags of `flags` that are not lint levels.
+fn codegen_flags(flags: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut tokens = flags.split_whitespace();
+    while let Some(t) = tokens.next() {
+        let lint_letter = |t: &str| ["-D", "-W", "-A", "-F"].contains(&t);
+        if lint_letter(t) || t == "--cap-lints" {
+            tokens.next(); // its value
+        } else if t.len() > 2 && lint_letter(&t[..2]) || t.starts_with("--cap-lints=") {
+            // a lint flag with its value attached
+        } else {
+            out.push(t);
+        }
+    }
+    out
+}
+
 /// The run-level provenance of one process.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunMeta {
@@ -37,7 +113,7 @@ pub struct RunMeta {
     /// The operating system: `std::env::consts::OS`, with the release (`PRETTY_NAME` of `/etc/os-release`) in
     /// parentheses when the process reads it (`linux (Ubuntu 24.04.5 LTS)`).
     pub os: String,
-    /// UTC time of the process start, `YYYY-MM-DDTHH:MM:SSZ`.
+    /// UTC time at which the run metadata was read (`from_env`), early in the process, `YYYY-MM-DDTHH:MM:SSZ`.
     pub utc: String,
     /// The version of this crate (the framework version).
     pub framework_version: String,
@@ -255,6 +331,57 @@ fn utc_string(secs: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn build(rustflags: &str, profile_env: &str, opt_level: &str) -> BuildInfo {
+        BuildInfo {
+            rustc_vv: "rustc 1.85.0".into(),
+            rustflags: rustflags.into(),
+            opt_level: opt_level.into(),
+            debug: "false".into(),
+            profile: "release".into(),
+            target: "x86_64-unknown-linux-gnu".into(),
+            target_features: "fxsr,sse,sse2".into(),
+            profile_env: profile_env.into(),
+        }
+    }
+
+    /// F-BENA-27: what changes the build is a deviation; lint levels are not.
+    #[test]
+    fn a_build_with_other_codegen_than_the_papers_has_deviations() {
+        assert!(build("", "", "3").deviations().is_empty());
+        for lint in [
+            "-D warnings",
+            "-Dwarnings",
+            "-W clippy::all -A dead_code",
+            "--cap-lints warn",
+        ] {
+            assert!(build(lint, "", "3").deviations().is_empty(), "{lint}");
+        }
+        for flags in [
+            "-C target-feature=+sse4.1",
+            "-Ctarget-cpu=native",
+            "-D warnings -C target-feature=+popcnt",
+        ] {
+            assert_eq!(build(flags, "", "3").deviations().len(), 1, "{flags}");
+        }
+        assert_eq!(
+            build("", "CARGO_PROFILE_BENCH_LTO=false", "3").deviations(),
+            ["CARGO_PROFILE_BENCH_LTO=false"]
+        );
+        // The optimisation level is recorded, not judged (the test profile builds at 2).
+        assert!(build("", "", "2").deviations().is_empty());
+    }
+
+    #[test]
+    fn the_build_of_this_binary_is_captured() {
+        let b = BuildInfo::current();
+        assert!(b.rustc_vv.contains("rustc"), "{b:?}");
+        assert!(
+            b.target_features.contains("sse2") || b.target_features.contains("neon"),
+            "{b:?}"
+        );
+        assert!(!b.target.is_empty());
+    }
 
     #[test]
     fn run_id_prefers_the_environment_then_falls_back_to_manual() {

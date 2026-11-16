@@ -508,8 +508,8 @@ pub fn generate(input: &ReportInput, opts: &ReportOptions) -> Report {
     let sel = input
         .answer
         .as_ref()
-        .map(|rows| select::select(rows, answer_tags, "answer", "answer.csv"));
-    let sel_setup = select::select(&input.setup, setup_tags, "setup", "setup.csv");
+        .map(|rows| select::select_with(rows, answer_tags, "answer", "answer.csv", opts.dev));
+    let sel_setup = select::select_with(&input.setup, setup_tags, "setup", "setup.csv", opts.dev);
     let sel_params = select::select(&input.params, &[], "params", "params.csv");
     if let Some(s) = &sel {
         issues.extend(s.issues.iter().cloned());
@@ -846,7 +846,7 @@ pub fn drift_only(opts: &ReportOptions) -> (DriftTable, Vec<(String, String)>) {
     }
     let rows = read_answers(&dirs, &mut errors);
     let tags: &[&str] = if opts.dev { &["dev"] } else { &["t2", "t3"] };
-    let sel = select::select(&rows, tags, "answer", "answer.csv");
+    let sel = select::select_with(&rows, tags, "answer", "answer.csv", opts.dev);
     let external = external_of(&opts.baselines_dir(), &mut errors);
     let mut table = drift::compute(&sel, &external, opts.session);
     for (f, e) in &errors {

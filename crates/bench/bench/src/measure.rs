@@ -5,7 +5,7 @@
 //! [`crate::measure::ContractStats`]) shared with the RisePIR (IKPIR), KPIR-index and
 //! ChalametPIR baselines, and the calibrated harness ([`crate::measure::measure`],
 //! [`crate::measure::measure_pooled`], [`crate::measure::Stats`]) for operations
-//! under 10 µs, such as the aggregation of Sigma_hom (`docs/paper-numbers.md` §2).
+//! under 10 µs, such as the aggregation of Sigma_hom (`docs/paper-numbers.md`, `HOM-AGG`).
 //!
 //! # The Criterion contract
 //!
@@ -47,7 +47,7 @@
 //! # The calibrated harness
 //!
 //! [`crate::measure::measure`]/[`crate::measure::measure_pooled`] serve operations
-//! Criterion cannot: a bind or a kernel-probe call is fast enough that
+//! Criterion cannot: a call of a few microseconds, such as the aggregation, is fast enough that
 //! Apple Silicon's `Instant` (a 24 MHz counter, ticking every 41.67 ns)
 //! would quantize a single sample, or Criterion's own Auto sampling would
 //! pick an iteration count large enough to make a bounded input pool
@@ -74,7 +74,7 @@ use std::time::{Duration, Instant};
 use criterion::{Criterion, Throughput};
 
 use crate::error::BenchError;
-use crate::guard::CpuWatch;
+use crate::guard::{CpuWatch, ThreadVerdict};
 
 // ---------------------------------------------------------------------
 // The Criterion contract
@@ -99,7 +99,7 @@ fn all_finite(samples: &[f64]) -> bool {
 
 /// The Criterion contract's tunables. The `Default` impl is the contract
 /// itself; a caller that overrides any field produces a "non-contract" run
-/// (`docs/paper-numbers.md` §1.1) — still measured correctly, just excluded
+/// (`docs/bench.md`, "The measurement contract") — still measured correctly, just excluded
 /// from the paper's `\est` map by the report generator.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ContractKnobs {
@@ -301,7 +301,7 @@ pub fn reduce_contract_samples(
 /// [`reduce_contract_samples`].
 ///
 /// `body` is called once per Criterion iteration and is responsible for
-/// `black_box`ing its own input and output (`docs/paper-numbers.md` §2.3);
+/// `black_box`ing its own input and output (`docs/bench.md`, "The measurement contract");
 /// this function only times `body`'s calls and pushes one ns/iter sample
 /// per `iter_custom` invocation — including Criterion's warm-up calls, by
 /// construction (module docs). `extra_reasons` are the overrides the caller
@@ -323,7 +323,7 @@ pub fn reduce_contract_samples(
 /// (never across a `body()` call), a panic inside `body` unwinds past this
 /// function without ever reaching that lock. A panic inside `body` itself
 /// propagates as usual.
-#[allow(clippy::significant_drop_tightening)] // group borrows `c`; binding both first is the documented IKPIR/KPIR-index workaround for this lint's false positive on an inline `Criterion::default()...benchmark_group(...)` chain.
+#[allow(clippy::significant_drop_tightening)] // group borrows `c`; naming both first is the documented IKPIR/KPIR-index workaround for this lint's false positive on an inline `Criterion::default()...benchmark_group(...)` chain.
 pub fn criterion_contract<F>(
     label: &str,
     knobs: &ContractKnobs,
@@ -412,6 +412,7 @@ where
         knobs: *knobs,
         contract: non_contract.is_empty(),
         non_contract,
+        thread_check: watch.verdict(),
         token: ContractToken(()),
     })
 }
@@ -446,16 +447,32 @@ pub struct ContractToken(());
 
 /// What [`criterion_contract`] returns: the statistics, whether the run meets the contract, and the reasons when
 /// it does not (`non_contract` column, `;`-joined).
+///
+/// The fields are private and only [`criterion_contract_watched`] fills them, so the verdict cannot be edited
+/// after the run: a holder of a non-contract `Measured` has no way to turn it into a contract one. The paper
+/// sink also compares the knob and timing columns of the row with [`Measured::columns`], so the row must be the
+/// run that the proof vouches for.
+///
+/// ```compile_fail
+/// // The verdict is private: it cannot be assigned.
+/// fn forge(m: &mut keyword_pir_bench::measure::Measured) {
+///     m.contract = true;
+/// }
+/// ```
+///
+/// ```
+/// // Control of the case above: the same value is readable through its getter.
+/// fn verdict(m: &keyword_pir_bench::measure::Measured) -> bool {
+///     m.contract()
+/// }
+/// ```
 #[derive(Debug)]
 pub struct Measured {
-    /// The contract and measurement-only statistics.
-    pub stats: ContractStats,
-    /// The knobs the run used.
-    pub knobs: ContractKnobs,
-    /// True when the knobs are the contract's and no override was given.
-    pub contract: bool,
-    /// Why not, when `contract` is false.
-    pub non_contract: Vec<&'static str>,
+    stats: ContractStats,
+    knobs: ContractKnobs,
+    contract: bool,
+    non_contract: Vec<&'static str>,
+    thread_check: ThreadVerdict,
     token: ContractToken,
 }
 
@@ -474,6 +491,7 @@ impl Measured {
             } else {
                 vec!["samples"]
             },
+            thread_check: ThreadVerdict::Unchecked,
             token: ContractToken(()),
         }
     }
@@ -482,6 +500,57 @@ impl Measured {
     #[must_use]
     pub fn token(&self) -> &ContractToken {
         &self.token
+    }
+
+    /// The contract and measurement-only statistics.
+    #[must_use]
+    pub fn stats(&self) -> &ContractStats {
+        &self.stats
+    }
+
+    /// The knobs the run used.
+    #[must_use]
+    pub fn knobs(&self) -> &ContractKnobs {
+        &self.knobs
+    }
+
+    /// True when the knobs are the contract's and no override was given.
+    #[must_use]
+    pub fn contract(&self) -> bool {
+        self.contract
+    }
+
+    /// Why not, when [`contract`](Self::contract) is false.
+    #[must_use]
+    pub fn non_contract(&self) -> &[&'static str] {
+        &self.non_contract
+    }
+
+    /// What the CPU-time watch of the timed regions found (`run.json` `threads_check`).
+    #[must_use]
+    pub fn thread_check(&self) -> ThreadVerdict {
+        self.thread_check
+    }
+
+    /// The knob and timing columns of an `answer` row that this run produced, as the exact text the row carries
+    /// (`Display` of the number). The answer visitor writes the row from this list and the paper sink compares
+    /// the row with it, so a row cannot carry numbers other than the proof's.
+    #[must_use]
+    pub fn columns(&self) -> [(&'static str, String); 11] {
+        let (k, s) = (&self.knobs, &self.stats);
+        [
+            ("sample_size", k.sample_size.to_string()),
+            ("warmup_s", k.warmup_secs.to_string()),
+            ("measurement_s", k.measurement_secs.to_string()),
+            ("samples_total", s.total_samples.to_string()),
+            ("answer_mean_ns", s.all.mean_ns.to_string()),
+            ("answer_min_ns", s.all.min_ns.to_string()),
+            ("answer_max_ns", s.all.max_ns.to_string()),
+            ("answer_stddev_ns", s.all.stddev_ns.to_string()),
+            ("answer_median_ns", s.all.median_ns.to_string()),
+            ("answer_meas_mean_ns", s.measurement.mean_ns.to_string()),
+            ("answer_meas_stddev_ns", s.measurement.stddev_ns.to_string()),
+        ]
     }
 }
 
@@ -502,9 +571,9 @@ pub const MIN_SAMPLE_NS: u64 = 10_000;
 /// Upper bound on how many fresh inputs [`measure_pooled`] ever builds
 /// ahead of one timed batch. Large enough that a genuinely sub-microsecond
 /// operation still calibrates into a real sample; small enough that even a
-/// sizeable input (a prepared client bind state) pools only to a bounded,
-/// known memory cost. Matches the query/bind pool size used throughout this
-/// crate (`docs/paper-numbers.md` §2.3).
+/// sizeable input (a prepared aggregation input) pools only to a bounded,
+/// known memory cost. Matches the query pool size used throughout this
+/// crate ([`crate::instance::POOL_SIZE`]).
 pub const MAX_POOL: u32 = 64;
 
 /// Upper bound on the batch size [`measure`]'s calibration will grow to

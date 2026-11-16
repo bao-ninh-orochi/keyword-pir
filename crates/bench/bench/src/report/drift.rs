@@ -175,9 +175,13 @@ impl External {
             .map(|r| r.s("run_id").to_string())
     }
 
-    /// The external row of a pair at a value size (bytes), converted to paper units.
-    pub fn vals(&self, kind: ExtKind, value_bytes: u32) -> Option<Vals> {
+    /// The external row of a pair at a value size (bytes) and a key count, converted to paper units. Only a row
+    /// of `keys` keys counts (`num_keys`, `m` for KPIR-index): the authors' CSVs accumulate rows of earlier and
+    /// smaller runs, and the last row of a size must not be one of them (F-OPS-19).
+    pub fn vals(&self, kind: ExtKind, value_bytes: u32, keys: u64) -> Option<Vals> {
         let bits = f64::from(value_bytes) * 8.0;
+        #[allow(clippy::cast_precision_loss)] // key counts are far below 2^53
+        let keys = keys as f64;
         match kind {
             ExtKind::Ikpir(backend, arity, bucket) => {
                 let row = self.ikpir.as_ref()?.rows.iter().rev().find(|r| {
@@ -185,27 +189,21 @@ impl External {
                         && r.f("arity") == Some(f64::from(arity))
                         && r.f("bucket_size") == Some(f64::from(bucket))
                         && r.f("value_bits") == Some(bits)
+                        && r.f("num_keys") == Some(keys)
                 })?;
                 Some(qps_vals(row))
             }
             ExtKind::Chalamet => {
-                let row = self
-                    .chalamet
-                    .as_ref()?
-                    .rows
-                    .iter()
-                    .rev()
-                    .find(|r| r.f("value_bits") == Some(bits))?;
+                let row =
+                    self.chalamet.as_ref()?.rows.iter().rev().find(|r| {
+                        r.f("value_bits") == Some(bits) && r.f("num_keys") == Some(keys)
+                    })?;
                 Some(qps_vals(row))
             }
             ExtKind::KpirIndex => {
-                let row = self
-                    .kpir_index
-                    .as_ref()?
-                    .rows
-                    .iter()
-                    .rev()
-                    .find(|r| r.f("value_bytes") == Some(f64::from(value_bytes)))?;
+                let row = self.kpir_index.as_ref()?.rows.iter().rev().find(|r| {
+                    r.f("value_bytes") == Some(f64::from(value_bytes)) && r.f("m") == Some(keys)
+                })?;
                 Some(Vals {
                     time_ms: row.f("mean_ans_ms"),
                     qry_kb: row.f("query_bytes").map(|b| b / 1e3),
@@ -388,7 +386,11 @@ pub fn compute(native: &Selection, ext: &External, session: bool) -> DriftTable 
     for pair in PAIRS {
         for (size, vb) in [("256", 256_u32), ("1K", 1024_u32)] {
             let nat = native_vals(native, pair.recipe, vb);
-            let extv = ext.vals(pair.ext, vb);
+            // The native key count: an external row is the pair of the native row only at the same `m`.
+            let keys = native
+                .get(&format!("{}@{vb}", pair.recipe))
+                .and_then(|c| c.u("m"));
+            let extv = keys.and_then(|k| ext.vals(pair.ext, vb, k));
             let mut skip: Option<String> = match (&nat, &extv) {
                 (None, _) => Some(format!("no native row for {}@{vb}", pair.recipe)),
                 (_, None) => Some(format!("no {} row at {vb} B", pair.ext.baseline())),

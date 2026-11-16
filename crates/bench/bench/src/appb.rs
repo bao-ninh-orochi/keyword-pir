@@ -167,23 +167,19 @@ pub fn run(
     for &seed in seeds {
         let t0 = std::time::Instant::now();
         let cells = probe_cells(&geometry, seed, m);
+        let cells_s = t0.elapsed().as_secs_f64();
         for &l in lanes {
+            // The wall time of a row is the probe cells of its seed plus its own tally, not the tallies of the
+            // lane counts before it (F-BENA-30 (6)).
+            let t_tally = std::time::Instant::now();
             let t = tally(&cells, arity as usize, l);
+            let wall_s = cells_s + t_tally.elapsed().as_secs_f64();
             eprintln!(
                 "appb: L={l} seed={seed}: {} of {m} keys share a lane (expected {:.1})",
                 t.one_lane,
                 expected_one_lane(&geometry, l) * m as f64
             );
-            rows.push(row_of(
-                &t,
-                &geometry,
-                l,
-                seed,
-                t0.elapsed().as_secs_f64(),
-                meta,
-                r,
-                table,
-            )?);
+            rows.push(row_of(&t, &geometry, l, seed, wall_s, meta, r, table)?);
         }
     }
     Ok(rows)

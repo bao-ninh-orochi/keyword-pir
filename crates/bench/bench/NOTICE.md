@@ -15,7 +15,7 @@ code is copied, so it carries no header).
 | `src/measure.rs` | `src/measure.rs` | `criterion_contract` returns `Measured` with a `ContractToken` that only this module can mint (D37) and the non-contract reasons; warning threshold 2 percent; `measure_sequential` and the qps statistics dropped |
 | `src/csv.rs` | `src/csv.rs` | header from the recipe crate's schema (16 provenance columns), `RowBuilder` by column name, comma mapping of D81 (1), `PaperSink` gated by the proof |
 | `src/env.rs` | `src/env.rs` | `KWPIR_*`, sidecar provenance fields, constructible from a fixed lookup |
-| `src/guard.rs` | `src/guard.rs` | 90 percent of RAM as the memory ceiling (09 section 3) |
+| `src/guard.rs` | `src/guard.rs` | 90 percent of RAM as the memory ceiling (09 section 3); the bounded grace period of `assert_single_threaded` (`settle_thread_count`, D109); `CpuWatch` (CPU time against wall time of the timed regions) and `MachineState` (affinity, governor) |
 | `src/fmt.rs` | `src/fmt.rs` | the D40 corrections (one-decimal times, integer map) and the thin space; placement formatters dropped |
 | `src/error.rs` | `src/error.rs` | recipe, pin, size and contract variants; exit code 3 for pin drift |
 | `src/cli.rs` | `src/cli.rs` | `--recipe <variant>`, scale flags, subcommands of the one binary |

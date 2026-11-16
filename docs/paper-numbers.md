@@ -484,7 +484,16 @@ array is laid out row-major (lane of cell `i` is `i mod L`) at L = 69,
 
 Step `setup`: three single-threaded reference trials (`setup_mode = reference`),
 averaged. `SETUP-DET` checks that `db_digest` and `hint_digest` are equal across
-the trials. A setup run with other than trials 1, 2, 3 of three reference runs
+the trials: `db_digest` is the digest of the relaxed database of one untimed
+encode and is the same on every row of a run by construction, `hint_digest` is
+computed per trial from that trial's own public parameters, so it is the
+determinism check of the timed trials. A failed check writes no setup row. The
+timed Setup of the bench runs on a materialised store (the synthetic values are
+built once, untimed, before the trials; the bytes are those of the generating
+store), and `LanePlacement::encode` reuses the placement of the fit (D122), so
+the setup times of a run made on the current code (after PRs #326 and #333) are
+lower than the archived ones, by the generation time of the store and by the
+replayed placement; the archived numbers stay the paper's. A setup run with other than trials 1, 2, 3 of three reference runs
 fails `--verify`. `CLIENT-RATIO` is the one claim that does not hold on the
 archived run (see the top).
 
@@ -501,7 +510,7 @@ archived run (see the top).
 | `SETUP-PLACE-F` | 37 | App. E | `lanepir-f@256`, `@1024` | `place_s`, equal at both sizes | derived |
 | `SETUP-HINT-LANE-S` | 98.0, 117.3 | App. E | `lanepir-s@256`, `kpir-index-s@256` | mean `hint_s` | measured |
 | `SETUP-HINT-LANE-F` | 49.4, 72.3 | App. E | `lanepir-f@256`, `chalamet-layout-f@256` | mean `hint_s` | measured |
-| `SETUP-DET` | none (new) | none (new) | same | `db_digest` and `hint_digest` equal across the trials | measured |
+| `SETUP-DET` | none (new) | none (new) | same | `db_digest` and `hint_digest` equal across the trials; a failed check writes no setup row | measured |
 | `CLIENT-RATIO` | 4.4 | Sec. VIII-D (Limits) | `chalamet-layout-f@256`, `lanepir-f@256` | `(rho + omega)` ratio: the client multiplies `n (rho + omega)` per query | derived |
 <!-- END ids:SETUP -->
 

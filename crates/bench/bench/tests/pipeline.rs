@@ -92,6 +92,58 @@ fn answer_writes_one_well_formed_row_the_pin_cache_and_the_sidecar() {
             .unwrap()
             .starts_with("sha256:")
     );
+    // The run record carries what the CSV has no column for. The two runs above have one run id (a manual id is
+    // the second and the pid) and so one record, or two when a second boundary fell between them.
+    let runs = doc["runs"].as_array().unwrap();
+    assert!((1..=2).contains(&runs.len()), "{runs:?}");
+    let run = &runs[0];
+    assert_eq!(run["bench"], "answer");
+    assert_eq!(
+        (run["variant"].as_str(), run["m"].as_u64()),
+        (Some("dev-s@32"), Some(1_500))
+    );
+    assert_eq!(
+        (run["dev"].as_bool(), run["contract"].as_bool()),
+        (Some(true), Some(false))
+    );
+    assert!(
+        run["non_contract"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|x| x == "dev"),
+        "{run}"
+    );
+    // F-LWEB-08: the Answer kernel's arm, from the answer width of the built cost report.
+    let omega = run["kernel_omega"].as_u64().unwrap();
+    assert_eq!(
+        run["kernel_rows_per_pass"].as_u64().unwrap(),
+        keyword_pir_lwe::answer_rows_per_pass(omega as usize) as u64
+    );
+    // F-BENA-12: the tests run with the CPU watch off, and the record says nothing was compared.
+    assert_eq!(run["threads_check"], "unchecked");
+    assert!(run["cpu_affinity"].is_string() && run["governor"].is_string());
+    // F-BENA-27: the build of the binary.
+    assert!(run["build"]["rustc_vv"].as_str().unwrap().contains("rustc"));
+    assert!(run["build"]["target_features"].is_string());
+}
+
+/// F-BENA-25: a dev run and a run of another size of one variant, in one results directory, both keep a record.
+#[test]
+fn two_runs_of_one_variant_in_one_directory_keep_two_records() {
+    let dir = tempfile::tempdir().unwrap();
+    answer_tiny(dir.path(), "dev-s", 1_500).unwrap();
+    answer_tiny(dir.path(), "dev-s", 1_600).unwrap();
+    let doc: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.path().join("run.json")).unwrap())
+            .unwrap();
+    let ms: Vec<u64> = doc["runs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["m"].as_u64().unwrap())
+        .collect();
+    assert_eq!(ms, [1_500, 1_600]);
 }
 
 /// F-BENA-02: a seeded run neither fails on nor poisons the pins of the default seed, in either order.
@@ -159,6 +211,8 @@ fn the_archived_paper_rows_are_still_classified_as_contract_rows() {
                 dev: false,
                 pins_in_recipe: PinStore::in_recipe(&v, &resolved),
                 pinned: true,
+                build_ok: true,
+                security_claim: true,
             };
             assert!(facts.pins_in_recipe, "{f}: {}", v.id);
             assert!(
@@ -240,6 +294,28 @@ fn bad_criterion_knobs_are_refused_before_any_setup() {
         0,
         "nothing was set up or written"
     );
+}
+
+/// F-BENA-21: `--selfcheck-keys 0` decodes and sizes nothing; it is a usage error before any setup.
+#[test]
+fn a_self_check_without_a_present_key_is_refused_before_any_setup() {
+    let dir = tempfile::tempdir().unwrap();
+    let err = run::answer_with(
+        &common(dir.path(), 1_500),
+        "dev-s",
+        tiny_knobs(),
+        None,
+        (0, 0),
+        vec!["selfcheck-keys"],
+        false,
+        false,
+    )
+    .unwrap_err();
+    assert!(
+        matches!(&err, BenchError::InvalidArgs { what } if what.contains("--selfcheck-keys")),
+        "{err}"
+    );
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
 }
 
 /// F-BENA-09: a header of another schema, and a provenance value the CSV cannot hold, fail before the setup and
@@ -435,6 +511,18 @@ fn setup_writes_one_row_per_trial_with_equal_digests() {
         col(&h, &rows[1], "hint_digest")
     );
     assert!(col(&h, &rows[0], "db_digest").starts_with("sha256:"));
+    // F-BENA-19: the seconds of the phases outside the five columns (none for this adapter) are in the sidecar,
+    // one per trial, so `total_s` can be accounted for.
+    let doc: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.path().join("run.json")).unwrap())
+            .unwrap();
+    let run = &doc["runs"][0];
+    assert_eq!(run["bench"], "setup");
+    let other = run["other_s"].as_array().unwrap();
+    assert_eq!(other.len(), 3);
+    assert!(other.iter().all(|x| x.as_f64().unwrap() >= 0.0));
+    assert!(run.get("kernel_rows_per_pass").is_none());
+    assert_eq!(run["threads_check"], "unchecked");
 }
 
 #[test]
@@ -498,20 +586,25 @@ fn a_genuine_contract_measurement_goes_through_the_paper_sink() {
         std::hint::black_box(1u64 + std::hint::black_box(1));
     })
     .unwrap();
-    assert!(m.contract && m.non_contract.is_empty());
+    assert!(m.contract() && m.non_contract().is_empty());
     let kind = Kind::Bench(Bench::Answer);
+    let proof_columns = m.columns();
     let mut row = RowBuilder::new(kind);
     for c in kind.columns() {
         let v = match c.name {
-            "contract" => "1",
-            "non_contract" => "",
-            "path" => "typed",
-            "insecure" => "0",
-            _ => match c.ty {
-                ColType::Str => "x",
-                ColType::Int => "1",
-                ColType::Float => "1.5",
-                ColType::Flag => "0",
+            "contract" => "1".to_string(),
+            "non_contract" => String::new(),
+            "path" => "typed".to_string(),
+            "insecure" => "0".to_string(),
+            name => match proof_columns.iter().find(|(n, _)| *n == name) {
+                Some((_, text)) => text.clone(),
+                None => match c.ty {
+                    ColType::Str => "x",
+                    ColType::Int => "1",
+                    ColType::Float => "1.5",
+                    ColType::Flag => "0",
+                }
+                .to_string(),
             },
         };
         row.set(c.name, v).unwrap();
