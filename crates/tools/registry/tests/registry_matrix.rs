@@ -796,10 +796,8 @@ fn params_validate_and_default() {
         maps.iter().map(|m| m.int("n")).collect::<Vec<_>>(),
         [Some(4), Some(66)]
     );
-    assert_eq!(
-        ParamMap::suggestions(ARITY),
-        [ParamMap::defaults(ARITY).unwrap()]
-    );
+    // nothing required: one empty map (the evaluation fills the defaults, the spelling stays short)
+    assert_eq!(ParamMap::suggestions(ARITY), [ParamMap::new()]);
     assert_eq!(
         ParamMap::new().with("b", 2).with("a", 1).to_string(),
         "a=1,b=2"

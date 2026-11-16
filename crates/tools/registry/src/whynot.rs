@@ -99,6 +99,24 @@ impl Registry {
         ref_m: u64,
         limit: usize,
     ) -> Result<WhyNot> {
+        self.why_not_with(kind, pir, expr, ref_m, limit, &AdapterExpr::clone)
+    }
+
+    /// [`Registry::why_not`] with `canon` applied to every adapter candidate before it is evaluated and listed.
+    /// A caller that knows what an omitted parameter means for this PIR (`auto` of a recipe) passes the function
+    /// that writes it out, so a suggestion has the spelling of the zoo triple it equals.
+    ///
+    /// # Errors
+    /// As [`Registry::why_not`].
+    pub fn why_not_with(
+        &self,
+        kind: ConstructionKind,
+        pir: &str,
+        expr: &AdapterExpr,
+        ref_m: u64,
+        limit: usize,
+        canon: &dyn Fn(&AdapterExpr) -> AdapterExpr,
+    ) -> Result<WhyNot> {
         let verdict = self.evaluate(kind, pir, expr, ref_m)?;
         if verdict.is_valid() {
             return Ok(WhyNot {
@@ -112,6 +130,7 @@ impl Registry {
         let mut out = Vec::new();
         let here = expr.chain();
         for cand in self.candidate_exprs(expr) {
+            let cand = canon(&cand);
             if &cand == expr {
                 continue;
             }
@@ -134,7 +153,7 @@ impl Registry {
             let Some(p) = ParamMap::defaults(a.params) else {
                 continue;
             };
-            let cand = Self::swap_root(expr, AdapterExpr::leaf(a.meta.id, p));
+            let cand = canon(&Self::swap_root(expr, AdapterExpr::leaf(a.meta.id, p)));
             if let Ok(v) = self.evaluate(kind, pir, &cand, ref_m) {
                 if v.is_valid() {
                     out.push(Suggestion {
