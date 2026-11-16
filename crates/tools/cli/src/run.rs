@@ -683,7 +683,6 @@ pub fn failed_checks(
 
 fn secs(ns: u64) -> String {
     // Nanosecond counts of a run are far below 2^53.
-    #[allow(clippy::cast_precision_loss)]
     let s = ns as f64 / 1e9;
     format!("{s:.3} s")
 }
@@ -693,7 +692,6 @@ fn mean_ms(v: &[u64]) -> f64 {
         return 0.0;
     }
     // See `secs`.
-    #[allow(clippy::cast_precision_loss)]
     let m = v.iter().sum::<u64>() as f64 / v.len() as f64 / 1e6;
     m
 }
@@ -702,9 +700,7 @@ fn stats(v: &[u64]) -> (f64, f64, f64, f64) {
     if v.is_empty() {
         return (0.0, 0.0, 0.0, 0.0);
     }
-    #[allow(clippy::cast_precision_loss)]
     let xs: Vec<f64> = v.iter().map(|x| *x as f64).collect();
-    #[allow(clippy::cast_precision_loss)]
     let n = xs.len() as f64;
     let mean = xs.iter().sum::<f64>() / n;
     let var = xs.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / n;
@@ -799,7 +795,6 @@ fn sidecar(
         .collect();
     let (mean, min, max, sd) = stats(&rep.answer_ns);
     // Nanosecond counts of a run are far below 2^53.
-    #[allow(clippy::cast_precision_loss)]
     let measurement_s = rep.answer_ns.iter().sum::<u64>() as f64 / 1e9;
     ResultSidecar {
         schema: RESULT_SCHEMA.to_string(),

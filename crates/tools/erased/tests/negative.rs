@@ -1,7 +1,6 @@
 //! Failure paths of the erased layer: a value of another type where a typed one is expected is `Mismatch`, never
 //! a panic (D33a). Covers foreign states, partials, messages, items and bound publics at the PIR, adapter,
 //! linear-adapter, lane and keyword level, a lying `additive_available`, and the checks of `bind`.
-#![allow(clippy::unit_arg)]
 mod common;
 use common::*;
 use keyword_pir_core::lane::LaneStructure;

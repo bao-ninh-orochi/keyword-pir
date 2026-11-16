@@ -201,6 +201,7 @@ fn dispatch(cli: Cli) -> Result<i32, BenchError> {
     }
 }
 
+#[allow(clippy::needless_pass_by_value)] // call sites pass a `&str` or a `String`, never a reference to one
 fn invalid(what: impl ToString) -> BenchError {
     BenchError::InvalidArgs {
         what: what.to_string(),

@@ -412,7 +412,6 @@ struct Ranked {
 impl Pla {
     /// Digests, sort, learn the map, verify. `None` asks for a reseed: equal digests, or a key
     /// whose estimate is more than `eps + 1` off (an f64 key collision), or a degenerate map.
-    #[allow(clippy::type_complexity)]
     fn fit(
         &self,
         kv: &dyn KvSource,

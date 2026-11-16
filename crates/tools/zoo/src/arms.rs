@@ -119,7 +119,6 @@ fn probe_adapter<A: Adapter>(
     let slots = u64::from(geo.cell_width / built.width().max(1)).max(1);
     let n_cells = geo.total_cells();
     // m and N are far below 2^53: the ratio is exact to f64 precision (as in compose).
-    #[allow(clippy::cast_precision_loss)]
     let expansion = n_cells.saturating_mul(slots) as f64 / store.m.max(1) as f64;
     Ok(ShapeProbe {
         n_cells,
@@ -151,7 +150,6 @@ fn probe_linear<L: LinearAdapter>(
     let (g, built) = (l.geometry(&enc.public), l.codec(&enc.public));
     let plan = l.plan(store, &codec);
     let n_cells = u64::from(g.rows) * u64::from(g.lanes);
-    #[allow(clippy::cast_precision_loss)]
     let expansion = n_cells as f64 / store.m.max(1) as f64;
     Ok(ShapeProbe {
         n_cells,

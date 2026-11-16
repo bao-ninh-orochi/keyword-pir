@@ -252,7 +252,6 @@ fn max_fit_rho(m: u64, load: f64, step: f64, max_retries: u32, beta: u32) -> u32
 }
 
 /// A count as `f64`; sizes far below 2^53.
-#[allow(clippy::cast_precision_loss)]
 fn to_f64(x: u64) -> f64 {
     x as f64
 }
@@ -503,7 +502,6 @@ impl<W: BandWord> Adapter for Ribbon<W> {
 }
 
 /// A non-negative `f64` as `u64`, saturating.
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn f64_to_u64(x: f64) -> u64 {
     x as u64
 }

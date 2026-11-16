@@ -43,6 +43,7 @@ impl<A> Lossy<A> {
     /// The same adapter reporting `claim` as its `delta_R` while still losing keys at the injected rate: an
     /// adapter whose bound is too optimistic (negative control of `present_decode`).
     #[doc(hidden)]
+    #[must_use]
     pub fn claiming(mut self, claim: f64) -> Self {
         self.claim = claim;
         self
@@ -133,7 +134,7 @@ impl<A: PickDecode> PickDecode for Lossy<A> {
 
 impl<A: SumDecode> SumDecode for Lossy<A> {
     fn coefficients(&self, pp: &Self::Public, key: &[u8], out: &mut [u16]) {
-        self.inner.coefficients(pp, key, out)
+        self.inner.coefficients(pp, key, out);
     }
 
     fn check(&self, pp: &Self::Public, key: &[u8], merged: &[u16]) -> Option<Vec<u8>> {
@@ -193,7 +194,7 @@ impl<A: Partite> Partite for ClaimSlotAligned<A> {}
 
 impl<A: SumDecode> SumDecode for ClaimSlotAligned<A> {
     fn coefficients(&self, pp: &Self::Public, key: &[u8], out: &mut [u16]) {
-        self.inner.coefficients(pp, key, out)
+        self.inner.coefficients(pp, key, out);
     }
 
     fn check(&self, pp: &Self::Public, key: &[u8], merged: &[u16]) -> Option<Vec<u8>> {
@@ -203,7 +204,7 @@ impl<A: SumDecode> SumDecode for ClaimSlotAligned<A> {
 
 impl<A: Mergeable> Mergeable for ClaimSlotAligned<A> {
     fn merge(&self, pp: &Self::Public, cells: &[&[u16]], out: &mut [u16]) {
-        self.inner.merge(pp, cells, out)
+        self.inner.merge(pp, cells, out);
     }
 
     fn slot_aligned(&self) -> bool {
@@ -259,7 +260,7 @@ impl<A: Windowed> UnitWindowed for FakeUnit<A> {}
 
 impl<A: SumDecode> SumDecode for FakeUnit<A> {
     fn coefficients(&self, pp: &Self::Public, key: &[u8], out: &mut [u16]) {
-        self.inner.coefficients(pp, key, out)
+        self.inner.coefficients(pp, key, out);
     }
 
     fn check(&self, pp: &Self::Public, key: &[u8], merged: &[u16]) -> Option<Vec<u8>> {

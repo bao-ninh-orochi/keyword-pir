@@ -579,7 +579,7 @@ impl<S: LweScheme> LwePir<S> {
     pub fn recover_prepared(
         &self,
         pp: &LwePublic,
-        state: LwePreparedState,
+        state: &LwePreparedState,
         answer: &LweAnswer,
     ) -> Result<Vec<u16>> {
         let params = self.engine_params(pp)?;

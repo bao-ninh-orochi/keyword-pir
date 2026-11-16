@@ -121,7 +121,6 @@ pub fn summarize(rows: &[Rec]) -> ExpSummary {
         .into_iter()
         .map(|((_, lanes), (variant, es))| {
             let n = es.len();
-            #[allow(clippy::cast_precision_loss)]
             let mean = es.iter().sum::<f64>() / n as f64;
             ExpRow {
                 vid: vid(&variant).unwrap_or(0),
@@ -134,7 +133,6 @@ pub fn summarize(rows: &[Rec]) -> ExpSummary {
             }
         })
         .collect();
-    #[allow(clippy::cast_precision_loss)]
     let fill = (!fills.is_empty()).then(|| fills.iter().sum::<f64>() / fills.len() as f64);
     ExpSummary {
         rows,

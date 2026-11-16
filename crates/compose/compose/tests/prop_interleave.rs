@@ -95,7 +95,7 @@ proptest! {
     }
 }
 
-fn cells_equal_inner<A: Windowed + Clone>(a: A) {
+fn cells_equal_inner<A: Windowed + Clone>(a: &A) {
     let k = Knobs::new("prop_interleave/encode", Tier::Tiny);
     let kv = SyntheticKv::new(150, 16, "encode");
     let codec = PayloadCodec::new(a.fingerprint_bits(), 16, k.space()).unwrap();
@@ -134,10 +134,10 @@ fn cells_equal_inner<A: Windowed + Clone>(a: A) {
 
 #[test]
 fn encode_holds_the_inner_cells_at_pi() {
-    cells_equal_inner(ToyBff::new(3, 32));
-    cells_equal_inner(ToyBff::new(4, 32));
-    cells_equal_inner(ToyRibbon::new(32));
-    cells_equal_inner(ToyUnitPick::new(4, 32));
+    cells_equal_inner(&ToyBff::new(3, 32));
+    cells_equal_inner(&ToyBff::new(4, 32));
+    cells_equal_inner(&ToyRibbon::new(32));
+    cells_equal_inner(&ToyUnitPick::new(4, 32));
 }
 
 #[test]

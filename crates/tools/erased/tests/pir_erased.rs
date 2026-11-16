@@ -60,7 +60,7 @@ fn index_pir_path_has_identical_bytes() {
         );
         assert_eq!(want, src.cell(i).unwrap());
         // transport form: raw bytes in, same answer
-        let (qraw, _) = (qe.to_raw(), ());
+        let qraw = qe.to_raw();
         let ar = e.answer(&se.public, &se.server, &qraw).unwrap();
         assert_eq!(ar.inner_bytes(), at.to_bytes());
     }
@@ -539,16 +539,16 @@ impl IndexPir for Other {
     fn query<R: CryptoRng + ?Sized>(
         &self,
         _: &Vec<u8>,
-        _: &mut (),
+        (): &mut (),
         _: u64,
         _: &mut R,
     ) -> Result<(Vec<u8>, ())> {
         Ok((vec![], ()))
     }
-    fn answer(&self, _: &Vec<u8>, _: &(), _: &Vec<u8>) -> Result<Vec<u8>> {
+    fn answer(&self, _: &Vec<u8>, (): &(), _: &Vec<u8>) -> Result<Vec<u8>> {
         Ok(vec![])
     }
-    fn recover(&self, _: &Vec<u8>, _: &mut (), _: (), _: &Vec<u8>) -> Result<Vec<u16>> {
+    fn recover(&self, _: &Vec<u8>, (): &mut (), (): (), _: &Vec<u8>) -> Result<Vec<u16>> {
         Ok(vec![])
     }
 }

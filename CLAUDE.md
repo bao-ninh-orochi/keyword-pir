@@ -203,8 +203,11 @@ and the verbatim hash, not the `Changed:` paragraph or the `NOTICE.md` entry.
 
 This is the list `.github/workflows/ci.yml` (jobs `check` and `attribution`) and `deny.yml` run, in the
 same commands. `smoke.sh` and the dry runs refuse a non-empty `RUSTFLAGS`, hence the explicit empty
-value. The scheduled Small tier and the manual Heavy tier are separate (`docs/testing.md`). Not run in CI:
-bash 3.2 (macOS) compatibility of the scripts.
+value. The scheduled Small tier and the manual Heavy tier are separate (`docs/testing.md`). Not run per pull request:
+the default-feature tests (`cargo test --locked -p keyword-pir-zoo -p keyword-pir-bench -p keyword-pir-cli -p keyword-pir-lwe`,
+the paper build without `mock` and `fast-kernel`), which job `small` runs weekly and which you run by hand after a change
+to feature-gated code; the default-feature clippy line below is per pull request. Not run in CI at all: bash 3.2 (macOS)
+compatibility of the scripts.
 
 ```
 export CARGO_BUILD_JOBS=3 RUSTFLAGS=-Dwarnings
@@ -219,7 +222,6 @@ cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 cargo clippy --locked -p keyword-pir-zoo -p keyword-pir-bench -p keyword-pir-cli -p keyword-pir-lwe \
   --all-targets -- -D warnings         # default features (the paper build)
 cargo test --locked --workspace --all-features
-cargo test --locked -p keyword-pir-zoo -p keyword-pir-bench -p keyword-pir-cli -p keyword-pir-lwe
 CARGO_PROFILE_BENCH_LTO=false CARGO_PROFILE_BENCH_CODEGEN_UNITS=16 CARGO_PROFILE_BENCH_DEBUG=0 \
   cargo bench --locked --workspace --no-run --all-features
 RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --no-deps --all-features

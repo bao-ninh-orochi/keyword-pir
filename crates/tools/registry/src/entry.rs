@@ -73,6 +73,7 @@ impl ShapeSupport {
     pub const ALL: ShapeSupport = ShapeSupport(7);
 
     /// Union.
+    #[must_use]
     pub const fn union(self, o: ShapeSupport) -> ShapeSupport {
         ShapeSupport(self.0 | o.0)
     }

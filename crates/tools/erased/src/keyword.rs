@@ -61,6 +61,7 @@ impl TraceTree {
 
     /// Add a fact.
     #[must_use]
+    #[allow(clippy::needless_pass_by_value)] // `.field("k", n)` takes the value itself, never `&n`
     pub fn field(mut self, name: impl Into<String>, value: impl ToString) -> Self {
         self.fields.push((name.into(), value.to_string()));
         self

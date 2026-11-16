@@ -86,7 +86,7 @@ impl KeywordVisitor for ParityVisitor {
                     }
                 }
             })
-            .and_then(mean_ns)
+            .and_then(|m| mean_ns(&m))
         };
         let t1 = typed_run("kernel_parity/typed-1")?;
         let mut pir_run = |label: &str| {
@@ -98,7 +98,7 @@ impl KeywordVisitor for ParityVisitor {
                     err2.get_or_insert(e);
                 }
             })
-            .and_then(mean_ns)
+            .and_then(|m| mean_ns(&m))
         };
         let p1 = pir_run("kernel_parity/pir-1")?;
         let p2 = pir_run("kernel_parity/pir-2")?;
@@ -112,7 +112,7 @@ impl KeywordVisitor for ParityVisitor {
 
 /// The mean of a measurement, unless a thread ran inside the timed body: then the timing is not that of the
 /// single-threaded kernel and the gate has nothing to say.
-fn mean_ns(m: measure::Measured) -> Result<f64, BenchError> {
+fn mean_ns(m: &measure::Measured) -> Result<f64, BenchError> {
     if m.non_contract().contains(&"threads") {
         return Err(BenchError::Invariant {
             what: "kernel_parity: a thread ran inside the timed body".into(),

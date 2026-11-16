@@ -482,7 +482,7 @@ fn linear_answer_returns_all_omega_columns() {
 
 // ---- 'static + Send of every associated type, and Box<dyn Any> (E0310 control) ----
 
-#[allow(clippy::type_complexity)]
+#[allow(clippy::type_complexity)] // the return type mirrors the two boxed-state lists the test compares
 fn box_everything<P: AdditivePir>(
     public: P::Public,
     client: P::ClientPriv,

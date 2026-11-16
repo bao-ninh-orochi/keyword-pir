@@ -355,13 +355,11 @@ fn peak_words(m: u64, array_len: u64, w: u64) -> u64 {
 }
 
 /// `m` as `f64` for expansion ratios; sizes far below 2^53.
-#[allow(clippy::cast_precision_loss)]
 fn m_as_f64(m: u64) -> f64 {
     m as f64
 }
 
 /// A cell count as `f64`.
-#[allow(clippy::cast_precision_loss)]
 fn cells_as_f64(c: u64) -> f64 {
     c as f64
 }

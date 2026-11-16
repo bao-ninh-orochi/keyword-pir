@@ -27,7 +27,6 @@ pub fn group(n: u64) -> String {
 
 fn kb(b: u64) -> String {
     // Payload sizes are far below 2^53 bytes: the conversion is exact for printing.
-    #[allow(clippy::cast_precision_loss)]
     let x = b as f64;
     if b >= 1_000_000 {
         format!("{:.1} MB", x / 1e6)

@@ -6,7 +6,6 @@
 //!
 //! The phases are part of the digest. The `place_reused` metric reports whether `encode` reused the fit's placement; it is a statement about timing,
 //! not an output, and is left out of the digest.
-#![allow(clippy::err_expect)]
 mod support;
 use keyword_pir_compose::*;
 use keyword_pir_core::lane::{LaneStructure, RhoPolicy};

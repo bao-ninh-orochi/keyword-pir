@@ -57,7 +57,6 @@ impl Cell {
         for r in &self.recs {
             sum += r.f(col)?;
         }
-        #[allow(clippy::cast_precision_loss)]
         let n = self.recs.len() as f64;
         if self.recs.is_empty() {
             None

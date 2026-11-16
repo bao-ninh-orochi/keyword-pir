@@ -128,6 +128,7 @@ impl Msg {
     }
 
     /// The same message in transport form: [`Msg::Raw`].
+    #[must_use]
     pub fn to_raw(&self) -> Msg {
         Msg::Raw {
             payload: u64_of(Wire::payload_len(self)),

@@ -65,6 +65,7 @@ impl ToyRlwe {
 
     /// `BrokenAggregate`: `aggregate` finalizes every partial and then adds, the negative control of `agg_sum`.
     #[doc(hidden)]
+    #[must_use]
     pub fn broken_aggregate(mut self) -> Self {
         self.broken = true;
         self

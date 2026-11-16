@@ -156,7 +156,6 @@ pub struct Search {
 
 fn grow(p: u32) -> u32 {
     // +1 percent; f64 is exact for every rho of this study (below 2^31).
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let g = (f64::from(p) * 1.01).ceil() as u32;
     g.max(p.saturating_add(1))
 }
@@ -338,11 +337,6 @@ impl<W: BandWord> Run<W> {
         };
         let lo = sat_u32(per_lane.max(u64::from(beta)) - 1);
         // 1 / 0.97 of the per-lane load as the first guess (f64 is exact for these magnitudes).
-        #[allow(
-            clippy::cast_precision_loss,
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss
-        )]
         let hi0 = ((per_lane as f64 / 0.97).ceil() as u32).max(beta);
         let search = robust_min(lo, hi0, |rho| Ok(self.place(rho)?.is_some()))?;
         let placement = self
@@ -353,7 +347,6 @@ impl<W: BandWord> Run<W> {
         let wall_s = t0.elapsed().as_secs_f64();
         let rho = search.rho;
         let lanes_used = sat_u32(u64_of(placement.lanes.len()));
-        #[allow(clippy::cast_precision_loss)]
         let loads: Vec<f64> = placement
             .lanes
             .iter()
@@ -361,7 +354,6 @@ impl<W: BandWord> Run<W> {
             .collect();
         let max = loads.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         let min = loads.iter().copied().fold(f64::INFINITY, f64::min);
-        #[allow(clippy::cast_precision_loss)]
         let (expansion, steps) = (
             f64::from(lanes_used) * f64::from(rho) / self.m as f64,
             placement.stats.accepted_steps as f64 / self.m as f64,

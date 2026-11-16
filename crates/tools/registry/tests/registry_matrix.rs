@@ -1,7 +1,6 @@
 //! The registry on MockPir and the testkit toys: the `declare_*!` layers, the matrix excerpt of `docs/compat-matrix.md`
 //! and the why-not suggestions. The toys stand in for the v1 plugins under their catalogue ids (`bff`, `ribbon`,
 //! `scf`, `pla`); a plain `mock` plays frodo and `mock-lanes` plays simple.
-#![allow(clippy::redundant_closure)]
 use keyword_pir_compose::{Interleave, LanePlacement, OneLane, Stack, WholeRows};
 use keyword_pir_core::*;
 use keyword_pir_erased::{DynAdapterAny, DynLaneStructure, DynPir, erase, erase_adapter};

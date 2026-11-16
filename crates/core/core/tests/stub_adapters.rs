@@ -1,6 +1,6 @@
 //! Stub adapters, lane structure and keyword PIR: every adapter-family trait is implementable from outside the
 //! crate, and the placer and fit utilities run against a toy structure.
-#![allow(clippy::unit_arg)] // Private = ()
+#![allow(clippy::unit_arg)] // `Private = ()`: the stubs pass the unit value on purpose
 use keyword_pir_core::lane::*;
 use keyword_pir_core::rand_core::{CryptoRng, SeedableRng};
 use keyword_pir_core::*;

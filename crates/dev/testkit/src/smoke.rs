@@ -69,7 +69,7 @@ pub fn gamma_q(a: f64, x: f64) -> f64 {
         let mut d = 1.0 / b;
         let mut h = d;
         for i in 1..10_000 {
-            let an = -(i as f64) * (i as f64 - a);
+            let an = -f64::from(i) * (f64::from(i) - a);
             b += 2.0;
             d = an * d + b;
             if d.abs() < tiny {

@@ -215,7 +215,6 @@ pub fn process_cpu_secs() -> Option<f64> {
     {
         let text = std::fs::read_to_string("/proc/self/stat").ok()?;
         // ticks are far below 2^53
-        #[allow(clippy::cast_precision_loss)]
         parse_cpu_ticks(&text).map(|t| t as f64 / CLOCK_TICKS_PER_SEC)
     }
     #[cfg(not(target_os = "linux"))]

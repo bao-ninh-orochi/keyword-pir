@@ -1,6 +1,5 @@
 //! Theorem 4 (`thm:lane`, Sigma_lane) and the any-lane proposition (Prop. 5 of the final paper, the `Basis::Proven` label) on MockPir: one query, one answer, one run of `Answer` on
 //! `rho * L` cells; `Locate(k)` is forwarded; the bounds are `delta_R + delta_lin` over all `omega` columns.
-#![allow(clippy::err_expect)]
 mod support;
 use keyword_pir_compose::*;
 use keyword_pir_core::lane::RhoPolicy;
@@ -346,8 +345,7 @@ fn hash_lane_failure_is_a_build_error_after_the_retries() {
             &codec,
             &mut BuildCtx::new(Seed::from_u64(1)),
         )
-        .err()
-        .expect("must fail");
+        .expect_err("must fail");
     assert!(
         matches!(
             e,

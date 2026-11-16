@@ -16,6 +16,8 @@ pub mod error;
 pub mod lane;
 pub mod lanes;
 pub mod solve;
+// Verbatim port (`ported.lock`): `word.rs` is not edited, so the two lints it trips are allowed here.
+#[allow(clippy::return_self_not_must_use, clippy::explicit_iter_loop)]
 pub mod word;
 
 pub use adapter::{

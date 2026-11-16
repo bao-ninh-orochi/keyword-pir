@@ -628,11 +628,9 @@ mod wire_types {
                     out.extend_from_slice(&self.0.to_le_bytes());
                 }
                 fn decode(input: &mut &[u8]) -> Result<Self> {
-                    #[allow(clippy::redundant_closure_call)]
                     ($dec)(input)
                 }
                 $(fn from_bytes(bytes: &[u8]) -> Result<Self> {
-                    #[allow(clippy::redundant_closure_call)]
                     ($fb)(bytes)
                 })?
             }

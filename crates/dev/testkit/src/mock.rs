@@ -185,24 +185,28 @@ impl MockPir {
     }
 
     /// Pack `lanes` cells per row: the arrangement is `ceil(N / lanes) x lanes` and the PIR is `SameSlot`.
+    #[must_use]
     pub fn with_lanes(mut self, lanes: u32) -> Self {
         self.lanes = lanes.max(1);
         self
     }
 
     /// Require equal part sizes in Sigma_part / Sigma_hom (RLWE-like PIRs).
+    #[must_use]
     pub fn with_equal_parts(mut self, on: bool) -> Self {
         self.equal_parts = on;
         self
     }
 
     /// Inject recovery failures.
+    #[must_use]
     pub fn with_failure(mut self, f: FailureModel) -> Self {
         self.failure = f;
         self
     }
 
     /// Give the client a budget of `queries` queries (a client-preprocessing PIR).
+    #[must_use]
     pub fn stateful(mut self, queries: u64) -> Self {
         self.stateful = Some(queries);
         self
@@ -211,12 +215,14 @@ impl MockPir {
     /// Strict mode (default on): answers are masked by a pad of the instance and the query, so a state only
     /// recovers the answer of its own query on its own instance (see the module docs). Off, the answer is the
     /// plain product and any state recovers any answer of the same shape.
+    #[must_use]
     pub fn with_strict(mut self, on: bool) -> Self {
         self.strict = on;
         self
     }
 
     /// Choose the size model.
+    #[must_use]
     pub fn sizes(mut self, m: SizeModel) -> Self {
         self.size = m;
         self
@@ -224,6 +230,7 @@ impl MockPir {
 
     /// A mock with one deliberate bug (negative controls).
     #[doc(hidden)]
+    #[must_use]
     pub fn with_flaw(mut self, flaw: Flaw) -> Self {
         self.flaw = Some(flaw);
         self
@@ -412,7 +419,7 @@ impl MockPir {
         cp: &mut MockClient,
         x: Vec<u32>,
         pad: usize,
-        state: MockState,
+        state: &MockState,
         rng: &mut R,
     ) -> Result<(MockQuery, MockState)> {
         self.consume(cp)?;
@@ -441,7 +448,7 @@ impl MockPir {
             MockState {
                 nonce,
                 broken,
-                ..state
+                ..state.clone()
             },
         ))
     }
@@ -763,7 +770,7 @@ impl IndexPir for MockPir {
             vector: false,
             broken: false,
         };
-        self.make_query(pp, cpriv, x, pad, state, rng)
+        self.make_query(pp, cpriv, x, pad, &state, rng)
     }
 
     fn answer(&self, pp: &MockPublic, db: &MockDb, query: &MockQuery) -> Result<MockAnswer> {
@@ -1120,7 +1127,7 @@ impl LinearAnswerPir for MockPir {
             vector: true,
             broken: false,
         };
-        self.make_query(pp, cpriv, dense, pad, state, rng)
+        self.make_query(pp, cpriv, dense, pad, &state, rng)
     }
 
     fn recover_vector(

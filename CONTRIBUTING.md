@@ -34,7 +34,6 @@ cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 cargo clippy --locked -p keyword-pir-zoo -p keyword-pir-bench -p keyword-pir-cli -p keyword-pir-lwe \
   --all-targets -- -D warnings         # default features (the paper build)
 cargo test --locked --workspace --all-features
-cargo test --locked -p keyword-pir-zoo -p keyword-pir-bench -p keyword-pir-cli -p keyword-pir-lwe
 CARGO_PROFILE_BENCH_LTO=false CARGO_PROFILE_BENCH_CODEGEN_UNITS=16 CARGO_PROFILE_BENCH_DEBUG=0 \
   cargo bench --locked --workspace --no-run --all-features
 RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --no-deps --all-features
@@ -47,7 +46,53 @@ cargo deny check                       # cargo install cargo-deny --locked
 
 Tests marked `#[ignore]` take more than about 10 s or 2 GB and are never run in parallel
 (`KWPIR_TESTKIT_PROFILE=heavy`, `docs/testing.md`, which also covers the scheduled Small tier and the
-manual Heavy tier). CI does not test bash 3.2 (macOS) compatibility of the scripts.
+manual Heavy tier). The default-feature tests (the paper build without `mock` and `fast-kernel`) are not in the
+list: CI runs them weekly in job `small`; run `cargo test --locked -p keyword-pir-zoo -p keyword-pir-bench
+-p keyword-pir-cli -p keyword-pir-lwe` by hand after a change to feature-gated code. CI does not test bash 3.2 (macOS)
+compatibility of the scripts.
+
+## Lints
+
+`[workspace.lints]` in the root `Cargo.toml` is the one lint table (every crate has `[lints] workspace = true`).
+It holds `unsafe_code = "forbid"`, `missing_docs`, `missing_debug_implementations` (a public type that holds a
+secret gets a `Debug` that prints no key, state, position or database), `todo`, `dbg_macro` and a **curated part of
+`clippy::pedantic`**; the group as a whole is not enabled. CI runs clippy with `-D warnings`, so every lint below is an error there.
+
+| Lint | Why it is on |
+|---|---|
+| `cast_lossless` | an `as` between integer or float types that `From` expresses cannot change meaning later, a `u64 as u32` can |
+| `cloned_instead_of_copied` | a `.cloned()` over `Copy` items hides that nothing is cloned |
+| `explicit_iter_loop` | `for x in v.iter_mut()` against `&mut v`: one spelling |
+| `manual_let_else` | `let ... else` over a `match` that returns or panics |
+| `needless_pass_by_value` | an argument taken by value and only read makes callers clone or lose the value |
+| `redundant_closure_for_method_calls` | `\|x\| x.f()` against `T::f` |
+| `return_self_not_must_use` | a builder method (`with_*`) whose result is dropped does nothing: a real mistake |
+| `semicolon_if_nothing_returned` | the last statement of a unit function ends in `;`, so a later edit cannot change the return type by accident |
+| `uninlined_format_args` | `{x}` against `"{}", x` |
+| `unnested_or_patterns` | `A \| B` patterns written once |
+| `ignored_unit_patterns` | `Ok(())` against `Ok(_)`: a changed `Ok` type fails to compile |
+
+Left out, and why:
+
+- `cast_possible_truncation`, `cast_sign_loss`, `cast_possible_wrap`, `cast_precision_loss`: about 480 casts of counts,
+  lengths and positions whose range the sizes (`Limits`, `FingerprintBits`, checked constructors) already bound; a lint
+  that cannot see those bounds would need an `allow` on each. The narrowing that matters goes through `try_from` and
+  `keyword_pir_core::num`.
+- `must_use_candidate` (238 sites, mostly getters) and `missing_errors_doc` / `missing_panics_doc` (the `# Errors`
+  sections of the dynamic layer are kept by hand): churn on the public API with no mistake class that
+  `return_self_not_must_use` and the default `must_use` on `Result` do not cover.
+- `module_name_repetitions`, `too_many_lines`, `similar_names`, `many_single_char_names`, `doc_markdown`,
+  `unreadable_literal`, `wildcard_imports`, `items_after_statements`: style, and the cryptographic code names things after
+  the paper (`rho`, `omega`, `q`, `Q`).
+- `float_cmp`: about forty exact comparisons of values that are exactly representable (pins, `0.0`, powers of two) in
+  tests and in the cost model; an epsilon there would weaken them.
+- `trivially_copy_pass_by_ref`, `unnecessary_wraps`, `unused_self`: they fire on trait-shaped signatures.
+
+An `#[allow(clippy::..)]` stays only for a lint of this set or of clippy's default groups, with a one-line reason next to it (a
+`stub` that passes `()` on purpose, a function that must take its argument by value because it frees it inside a timed
+phase). A verbatim port (`ported.lock` row with `verbatim = true`: the LWE kernel files and `ribbon/src/word.rs`) is not
+edited; its lints are allowed on the `mod` item in the parent file with the reason "verbatim port".
+The lint names are those of clippy 1.85, the pinned toolchain.
 
 ## Workspace conventions
 

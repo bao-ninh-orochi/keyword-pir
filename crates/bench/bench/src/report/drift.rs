@@ -180,7 +180,6 @@ impl External {
     /// smaller runs, and the last row of a size must not be one of them (F-OPS-19).
     pub fn vals(&self, kind: ExtKind, value_bytes: u32, keys: u64) -> Option<Vals> {
         let bits = f64::from(value_bytes) * 8.0;
-        #[allow(clippy::cast_precision_loss)] // key counts are far below 2^53
         let keys = keys as f64;
         match kind {
             ExtKind::Ikpir(backend, arity, bucket) => {

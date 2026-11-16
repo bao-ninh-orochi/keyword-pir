@@ -43,7 +43,6 @@ impl PhaseSeconds {
     }
 }
 
-#[allow(clippy::cast_precision_loss)] // nanoseconds of a phase are far below 2^53
 fn secs(nanos: u64) -> f64 {
     nanos as f64 * 1e-9
 }

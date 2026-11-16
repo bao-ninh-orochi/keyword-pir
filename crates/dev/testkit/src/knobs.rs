@@ -202,6 +202,7 @@ impl Failure {
     }
 
     /// The same failure under another kind.
+    #[must_use]
     pub fn with_kind(mut self, kind: FailureKind) -> Failure {
         self.kind = kind;
         self
@@ -299,12 +300,14 @@ impl Knobs {
     }
 
     /// The same knobs with every case seeded by `seed` (what `KWPIR_TESTKIT_SEED` does), for tests of the replay.
+    #[must_use]
     pub fn with_seed_override(mut self, seed: [u8; 32]) -> Knobs {
         self.over = Some(seed);
         self
     }
 
     /// The same knobs running only `case` (what `KWPIR_TESTKIT_CASE` does).
+    #[must_use]
     pub fn with_only_case(mut self, case: u32) -> Knobs {
         self.only_case = Some(case);
         self

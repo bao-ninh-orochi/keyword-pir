@@ -63,16 +63,19 @@ impl AdapterCaps {
     }
 
     /// Flag union, usable in `const` context.
+    #[must_use]
     pub const fn union(self, o: AdapterCaps) -> AdapterCaps {
         AdapterCaps(self.0 | o.0)
     }
 
     /// Flags of `self` that `o` does not have.
+    #[must_use]
     pub const fn difference(self, o: AdapterCaps) -> AdapterCaps {
         AdapterCaps(self.0 & !o.0)
     }
 
     /// Flags that both have.
+    #[must_use]
     pub const fn intersection(self, o: AdapterCaps) -> AdapterCaps {
         AdapterCaps(self.0 & o.0)
     }
@@ -300,7 +303,7 @@ impl<A: Adapter> AdapterBuilder<A> {
         A: Windowed,
     {
         self.caps = self.caps | AdapterCaps::WINDOWED;
-        self.window = Some(|a, pp| a.window(pp));
+        self.window = Some(keyword_pir_core::Windowed::window);
         self
     }
 
@@ -321,7 +324,7 @@ impl<A: Adapter> AdapterBuilder<A> {
         A: PickDecode,
     {
         self.caps = self.caps | AdapterCaps::PICK_DECODE;
-        self.pick = Some(|a, pp| a.candidate_slots(pp));
+        self.pick = Some(keyword_pir_core::PickDecode::candidate_slots);
         self
     }
 

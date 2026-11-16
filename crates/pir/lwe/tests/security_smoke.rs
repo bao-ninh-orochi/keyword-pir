@@ -99,8 +99,8 @@ fn lwe_words(q: &LweQuery) -> Vec<u32> {
     q.as_slice().to_vec()
 }
 
-fn secure<S: LweScheme>(pir: LwePir<S>) {
-    let adv = game(&pir, lwe_words);
+fn secure<S: LweScheme>(pir: &LwePir<S>) {
+    let adv = game(pir, lwe_words);
     assert_eq!(
         (adv.alt_rejects, adv.null_rejects),
         (0, 0),
@@ -108,7 +108,7 @@ fn secure<S: LweScheme>(pir: LwePir<S>) {
         S::NAME
     );
     // The queries are uniform bytes (`A s + e` with a uniform `A`).
-    let mut s = build(&pir, 2);
+    let mut s = build(pir, 2);
     let words: Vec<u32> = (0..QUERIES as u64)
         .flat_map(|t| {
             let (q, _) = pir
@@ -127,8 +127,8 @@ fn secure<S: LweScheme>(pir: LwePir<S>) {
 
 #[test]
 fn smoke_query_indistinguishable() {
-    secure(FrodoPir::tiny());
-    secure(SimplePir::tiny());
+    secure(&FrodoPir::tiny());
+    secure(&SimplePir::tiny());
     // Negative control 1: MockPir sends the selector in the clear.
     let mock = MockPir::new(8);
     let adv = game(&mock, |q| words_of(&q.to_bytes()));
@@ -143,8 +143,8 @@ fn smoke_query_indistinguishable() {
 
 #[test]
 fn smoke_shape_independent() {
-    fn run<S: LweScheme>(pir: LwePir<S>) {
-        let mut s = build(&pir, 3);
+    fn run<S: LweScheme>(pir: &LwePir<S>) {
+        let mut s = build(pir, 3);
         let mut shapes = std::collections::BTreeSet::new();
         for idx in 0..N {
             let (q, st) = pir
@@ -174,8 +174,8 @@ fn smoke_shape_independent() {
         assert_eq!(a_pay as u64, plan.sizes.answer);
         assert_eq!(a_enc, a_pay + 4);
     }
-    run(FrodoPir::tiny());
-    run(SimplePir::tiny());
+    run(&FrodoPir::tiny());
+    run(&SimplePir::tiny());
 }
 
 /// Replay the first draw of the client rng: the engine samples the secret first (`engine::query`).
@@ -202,8 +202,8 @@ fn smoke_no_secret_in_public() {
     );
 
     const WINDOW: usize = 8;
-    fn run<S: LweScheme>(pir: LwePir<S>) {
-        let mut s = build(&pir, 4);
+    fn run<S: LweScheme>(pir: &LwePir<S>) {
+        let mut s = build(pir, 4);
         let pp_bytes = s.public.to_bytes();
         let n = usize::try_from(s.public.lwe_dim()).expect("n");
         let (mut qa, mut qb) = (None, None);
@@ -249,8 +249,8 @@ fn smoke_no_secret_in_public() {
         );
         assert_ne!(replay_secret::<S>(11, n), replay_secret::<S>(12, n));
     }
-    run(FrodoPir::tiny());
-    run(SimplePir::tiny().with_shape(ShapePolicy::OnePerRow));
+    run(&FrodoPir::tiny());
+    run(&SimplePir::tiny().with_shape(ShapePolicy::OnePerRow));
     // Silence "unused" for the marker types the generic helper names.
     let _ = (Frodo, Simple);
 }

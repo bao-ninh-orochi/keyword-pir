@@ -149,7 +149,7 @@ impl<A: PickDecode> PickDecode for Stack<A> {
 
 impl<A: SumDecode> SumDecode for Stack<A> {
     fn coefficients(&self, pp: &Self::Public, key: &[u8], out: &mut [u16]) {
-        self.inner.coefficients(&pp.inner, key, out)
+        self.inner.coefficients(&pp.inner, key, out);
     }
 
     fn check(&self, pp: &Self::Public, key: &[u8], merged: &[u16]) -> Option<Vec<u8>> {

@@ -300,7 +300,7 @@ impl Database {
         let mut cells = cells;
         if lwe.centering() == Centering::Centered {
             let bits = lwe.plaintext_bits();
-            for c in cells.iter_mut() {
+            for c in &mut cells {
                 *c = arith::center_lift(*c, bits);
             }
         }

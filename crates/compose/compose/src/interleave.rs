@@ -81,6 +81,7 @@ impl InterleaveMap {
     }
 
     /// Scatter an array into its parts (segment `b` to part `b mod d`).
+    #[allow(clippy::needless_pass_by_value)] // by value on purpose: `src` is freed inside the timed `interleave` phase of Setup
     pub fn scatter(&self, src: CellArray) -> Result<Vec<CellArray>> {
         if src.len() != self.cells() {
             return Err(Error::ShapeMismatch {
@@ -315,7 +316,7 @@ impl<A: Windowed + SumDecode> SumDecode for Interleave<A> {
 impl<A: Windowed + Mergeable> Mergeable for Interleave<A> {
     fn merge(&self, pp: &Self::Public, cells: &[&[u16]], out: &mut [u16]) {
         // Merge is a plain sum, so the order does not matter; hand the cells to the inner merge unchanged.
-        self.inner.merge(pp, cells, out)
+        self.inner.merge(pp, cells, out);
     }
 
     fn slot_aligned(&self) -> bool {

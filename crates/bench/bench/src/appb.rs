@@ -74,7 +74,6 @@ pub fn expected_one_lane(geometry: &BffGeometry, lanes: u32) -> f64 {
     let segs = u64::from(geometry.num_blocks());
     let (q, r) = (sl / k64, sl % k64);
     // p[t][l]: probability that a cell uniform in segment t has lane l (counts are far below 2^53).
-    #[allow(clippy::cast_precision_loss)]
     let p: Vec<Vec<f64>> = (0..segs)
         .map(|t| {
             let base = (t * sl) % k64;
@@ -148,7 +147,6 @@ pub fn row_of(
     row.blank("w")?;
     row.set("lanes", lanes)?;
     row.set("same_lane", t.one_lane)?;
-    #[allow(clippy::cast_precision_loss)]
     row.set(
         "expected_same_lane",
         expected_one_lane(geometry, lanes) * t.keys as f64,

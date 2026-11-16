@@ -74,7 +74,6 @@ const fn int(name: &'static str, default: i64, lo: i64, hi: i64, doc: &'static s
 const F: ParamSpec = int("f", 64, 1, 64, "fingerprint bits");
 
 /// The window length `tau` of the BFF: about `4.8 m^0.58` (the cell counts here are far below 2^53).
-#[allow(clippy::cast_precision_loss)]
 fn bff_tau(m: u64) -> f64 {
     4.8 * (m as f64).powf(0.58)
 }

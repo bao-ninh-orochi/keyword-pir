@@ -327,7 +327,7 @@ fn byte_columns_follow_the_formulas_of_section_6_2() {
             }
         );
         assert_eq!(c.adapter_seed_bytes, 64 + 8);
-        assert_eq!(c.instances as u64, n);
+        assert_eq!(u64::from(c.instances), n);
         assert!(
             c.origin
                 == CostOrigin::Planned {
