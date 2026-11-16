@@ -8,7 +8,7 @@
 //!
 //! - [`Registry`]: `register_pir`, `register_adapter`, `register_compiler`, `register_construction`,
 //!   `register_zoo`, lookups.
-//! - [`AdapterExpr`], [`Registry::resolve`], [`Registry::evaluate`]: the matrix (`ok`, `ok*`, `cond(code)`,
+//! - [`ExprNode`], [`Registry::resolve`], [`Registry::evaluate`]: the matrix (`ok`, `ok*`, `cond(code)`,
 //!   `no(code)`, stable [`Code`]s).
 //! - [`Registry::why_not`]: single-slot edits ranked by distance, then cost.
 //! - [`declare_index_pir!`], [`declare_adapter!`], [`declare_compiler!`].
@@ -28,7 +28,9 @@ pub use entry::{
     PpRClass, Predicate, ProbeRule, ShapeHint, ShapeSupport, TauRule, standard_constructions,
 };
 pub use keyword_pir_erased::AdapterCaps;
-pub use matrix::{AdapterDesc, AdapterExpr, Cell, Code, Verdict, code_for_missing, shape_code};
+#[allow(deprecated)] // the alias is the deprecated name of `ExprNode`
+pub use matrix::AdapterExpr;
+pub use matrix::{AdapterDesc, Cell, Code, ExprNode, Verdict, code_for_missing, shape_code};
 pub use params::{ParamChoice, ParamDefault, ParamMap, ParamSpec, ParamTy, ParamValue};
 pub use registry::{Registry, ZooEntry};
 pub use whynot::{Edit, Suggestion, WhyNot};

@@ -27,7 +27,6 @@
 //! fn needs_partite<A: Partite>() {}
 //! fn not_partite<A: Adapter>() { needs_partite::<A>() }
 //! ```
-#![warn(missing_debug_implementations)]
 
 pub mod adapter;
 pub mod bounds;

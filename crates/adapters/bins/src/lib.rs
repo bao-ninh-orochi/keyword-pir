@@ -36,7 +36,6 @@
 //! `b_max` is a property of the built instance, so [`Adapter::cell_width`] (which sees only the codec) returns the
 //! width of one slot, `w`. The width of a cell is `geometry(pp).cell_width = b_max * w`; `plan` models `b_max`
 //! before the build (`PlanBasis::Model`) and `bounds`/`geometry` are exact after it.
-#![warn(missing_debug_implementations)]
 use keyword_pir_core::ct::ct_eq_u64_mask;
 use keyword_pir_core::num::{u64_of, usize_of};
 use keyword_pir_core::{

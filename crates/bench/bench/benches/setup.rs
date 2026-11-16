@@ -1,5 +1,5 @@
 //! `setup`: wall-clock trials of Setup with their phases (`fit`, `place`, `solve`, `peel`, `hint`), single-threaded,
-//! one row per trial in `setup.csv` (09 section 6).
+//! one row per trial in `setup.csv` (`docs/bench.md`).
 //!
 //! `cargo bench -p keyword-pir-bench --bench setup -- --recipe lanepir-s@256 --trials 3`
 

@@ -19,7 +19,7 @@ use crate::expand;
 use crate::guard;
 use crate::instance::{
     AnswerSpec, AnswerVisitor, ParamsVisitor, ProbeVisitor, SELFCHECK_ABSENT, SELFCHECK_PRESENT,
-    SetupSpec, SetupVisitor,
+    SelfCheckKeys, SelfCheckMode, SetupSpec, SetupVisitor,
 };
 use crate::measure::ContractKnobs;
 use crate::pins::{PinFacts, PinMode, PinStatus, PinStore};
@@ -132,12 +132,24 @@ pub fn answer(a: &AnswerArgs) -> Result<(), BenchError> {
             if n != SELFCHECK_PRESENT {
                 overrides.push("selfcheck-keys");
             }
-            (n, n)
+            SelfCheckKeys {
+                present: n,
+                absent: n,
+            }
         }
-        None => (SELFCHECK_PRESENT, SELFCHECK_ABSENT),
+        None => SelfCheckKeys::PAPER,
     };
     answer_with(
-        &a.common, &a.recipe, spec_knobs, a.seed, selfcheck, overrides, false, true,
+        &a.common,
+        &a.recipe,
+        AnswerOptions {
+            knobs: spec_knobs,
+            seed: a.seed,
+            selfcheck,
+            overrides,
+            dry_run: false,
+            require_single_thread: true,
+        },
     )
 }
 
@@ -178,24 +190,39 @@ pub fn check_gate_band(sweep: &keyword_pir_recipe::recipe::ExpandSweep) -> Resul
     Ok(())
 }
 
+/// What [`answer_with`] needs besides the common flags and the variant.
+#[derive(Clone, Debug)]
+pub struct AnswerOptions {
+    /// Criterion tunables.
+    pub knobs: ContractKnobs,
+    /// A seed replacing the recipe's.
+    pub seed: Option<u64>,
+    /// Present and absent keys of the self-check.
+    pub selfcheck: SelfCheckKeys,
+    /// The overrides the caller applied, for `non_contract`.
+    pub overrides: Vec<&'static str>,
+    /// Plan and check without measuring.
+    pub dry_run: bool,
+    /// Refuse a run whose timed region is not single-threaded (off in unit tests, whose siblings share the process).
+    pub require_single_thread: bool,
+}
+
 /// The body of [`answer`], with the dry-run and thread-check switches the unit tests need.
 ///
 /// # Errors
 /// As [`answer`].
-#[allow(clippy::too_many_arguments)]
-pub fn answer_with(
-    common: &Common,
-    recipe: &str,
-    knobs: ContractKnobs,
-    seed: Option<u64>,
-    selfcheck: (usize, usize),
-    overrides: Vec<&'static str>,
-    dry_run: bool,
-    require_single_thread: bool,
-) -> Result<(), BenchError> {
+pub fn answer_with(common: &Common, recipe: &str, opts: AnswerOptions) -> Result<(), BenchError> {
+    let AnswerOptions {
+        knobs,
+        seed,
+        selfcheck,
+        overrides,
+        dry_run,
+        require_single_thread,
+    } = opts;
     // Everything a row or a knob can be refused for is checked before the first allocation of the run.
     knobs.validate()?;
-    if selfcheck.0 == 0 {
+    if selfcheck.present == 0 {
         return Err(BenchError::InvalidArgs {
             what: "--selfcheck-keys must be at least 1".into(),
         });
@@ -204,7 +231,7 @@ pub fn answer_with(
     let variant = catalog.find(recipe)?;
     let scale = common.scale();
     let mut r = scale.apply(&variant.resolved)?;
-    if selfcheck == (SELFCHECK_PRESENT, SELFCHECK_ABSENT) {
+    if selfcheck == SelfCheckKeys::PAPER {
         check_recipe_selfcheck(&r)?;
     }
     if let Some(s) = seed {
@@ -311,11 +338,7 @@ pub fn setup_with(a: &SetupArgs, check_threads: bool) -> Result<(), BenchError> 
             variant: variant.id.to_string(),
         });
     }
-    let selfcheck: &'static str = match a.selfcheck.as_str() {
-        "every" => "every",
-        "none" => "none",
-        _ => "last",
-    };
+    let selfcheck = SelfCheckMode::from_arg(&a.selfcheck);
     let mut overrides = Vec::new();
     if a.common.allow_debug {
         overrides.push("allow-debug");
@@ -593,20 +616,36 @@ pub struct ExpandRun {
     pub jobs: u32,
 }
 
+/// The study knobs of the `expand` subcommand; `None` and empty slices take the recipe's own grid.
+#[derive(Clone, Copy, Debug)]
+pub struct ExpandKnobs<'a> {
+    /// Ribbon band width `beta`.
+    pub beta: u32,
+    /// Interleaving factor `eta`.
+    pub eta: Option<u32>,
+    /// Lane counts to study.
+    pub lanes: &'a [u32],
+    /// The seed list (`1,2` or `1..5`).
+    pub seeds: Option<&'a str>,
+    /// The layouts to study (`any-lane`, `hash-lane`).
+    pub variants: &'a [String],
+    /// Worker threads of the study.
+    pub jobs: Option<u32>,
+}
+
 /// The `expand` subcommand.
 ///
 /// # Errors
 /// Any [`BenchError`].
-#[allow(clippy::too_many_arguments)]
-pub fn expand_cmd(
-    common: &Common,
-    beta: u32,
-    eta: Option<u32>,
-    lanes: &[u32],
-    seeds: Option<&str>,
-    variants: &[String],
-    jobs: Option<u32>,
-) -> Result<Vec<RowBuilder>, BenchError> {
+pub fn expand_cmd(common: &Common, knobs: &ExpandKnobs<'_>) -> Result<Vec<RowBuilder>, BenchError> {
+    let ExpandKnobs {
+        beta,
+        eta,
+        lanes,
+        seeds,
+        variants,
+        jobs,
+    } = *knobs;
     let catalog = catalog_of(common)?;
     let (recipe, sweep) = sweep_recipe(&catalog, "expansion-figure")?;
     let Sweep::Expand(es) = sweep else {

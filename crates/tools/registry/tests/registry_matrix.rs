@@ -342,11 +342,11 @@ fn registry() -> Registry {
     r
 }
 
-fn leaf(id: &str, k: &str, v: i64) -> AdapterExpr {
-    AdapterExpr::leaf(id, ParamMap::new().with(k, v))
+fn leaf(id: &str, k: &str, v: i64) -> ExprNode {
+    ExprNode::leaf(id, ParamMap::new().with(k, v))
 }
 
-fn rows() -> Vec<(&'static str, AdapterExpr)> {
+fn rows() -> Vec<(&'static str, ExprNode)> {
     let bff = leaf("bff", "arity", 3);
     vec![
         ("bff{arity=3}", bff.clone()),
@@ -600,7 +600,7 @@ fn error_texts_and_the_golden_align_text() {
         r.evaluate(
             ConstructionKind::Generic,
             "mock",
-            &AdapterExpr::leaf("nope", ParamMap::new()),
+            &ExprNode::leaf("nope", ParamMap::new()),
             1
         )
         .is_err()
@@ -918,7 +918,7 @@ fn lane_twin_resolution_d99() {
     let r = registry();
     let m = 1_000_000;
     // `ribbon` under a lane-input compiler is the lane structure; the spelling stays `ribbon{..}`
-    let full = AdapterExpr::leaf("ribbon", ParamMap::new().with("beta", 128).with("f", 64)).wrap(
+    let full = ExprNode::leaf("ribbon", ParamMap::new().with("beta", 128).with("f", 64)).wrap(
         "anylane",
         ParamMap::new()
             .with("eta", 4)

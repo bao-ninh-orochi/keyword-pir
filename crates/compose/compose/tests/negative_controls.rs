@@ -397,9 +397,9 @@ fn keyword_mutants_trip_their_checks() {
         keyword::costs_match_wire(&m(KwFlaw::LyingCost), &k, None),
         FailureKind::KwCosts,
     );
-    keyword::bounds_formula(&part(), &k, None).unwrap();
+    keyword::bounds_formula(&part(), &k).unwrap();
     trips(
-        keyword::bounds_formula(&m(KwFlaw::LyingBounds), &k, None),
+        keyword::bounds_formula(&m(KwFlaw::LyingBounds), &k),
         FailureKind::KwBounds,
     );
     keyword::transcript_deterministic(&part(), &k).unwrap();

@@ -8,6 +8,11 @@ macro_rules! probe {
     ($probe:ident, $fallback:ident, $cap:path) => {
         #[doc = concat!("Probe for `", stringify!($cap), "`.")]
         pub struct $probe<T>(PhantomData<T>);
+        impl<T> std::fmt::Debug for $probe<T> {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str(stringify!($probe))
+            }
+        }
         #[doc = concat!("Fallback of [`", stringify!($probe), "`]: `IS` is `false`.")]
         pub trait $fallback {
             /// False unless the inherent constant shadows it.

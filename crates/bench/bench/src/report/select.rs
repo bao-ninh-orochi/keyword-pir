@@ -1,4 +1,4 @@
-//! Row selection (design 09 section 8): which rows may reach a paper table.
+//! Row selection (`docs/paper-numbers.md`): which rows may reach a paper table.
 //!
 //! A row of the `answer` or `setup` bench counts only if its `contract` flag is
 //! `1`, `path` is `typed` and `insecure` is `0`; a blank or unparseable flag
@@ -14,7 +14,7 @@ use super::csv::{Rec, RecExt};
 use super::{Issue, IssueKind, Severity};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The contract values of design 09 section 2 (D40).
+/// The contract values of `docs/bench.md` (D40).
 const CONTRACT_SAMPLES: u64 = 100;
 const CONTRACT_WARMUP_S: f64 = 3.0;
 const CONTRACT_MEASUREMENT_S: f64 = 5.0;

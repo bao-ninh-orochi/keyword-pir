@@ -1,5 +1,5 @@
 // PORTED-FROM: LanePIR crates/lanepir-bench/src/measure.rs @ 13b6a5a4cc3f17970893baf998638be9bd0509ad (Apache-2.0)
-// Changed: crate paths and error type; `criterion_contract` returns `Measured` (statistics, contract flag, reasons and a `ContractToken` that only this module can mint, D37); the contract-vs-measurement warning threshold is 2 percent (09 section 2); `measure_sequential` and the qps statistics are dropped; integer narrowing uses `try_from` and a new test module checks the D40 constants and the token.
+// Changed: crate paths and error type; `criterion_contract` returns `Measured` (statistics, contract flag, reasons and a `ContractToken` that only this module can mint, D37); the contract-vs-measurement warning threshold is 2 percent (`docs/bench.md`); `measure_sequential` and the qps statistics are dropped; integer narrowing uses `try_from` and a new test module checks the D40 constants and the token.
 
 //! The Criterion measurement contract ([`crate::measure::criterion_contract`],
 //! [`crate::measure::ContractStats`]) shared with the RisePIR (IKPIR), KPIR-index and
@@ -417,7 +417,7 @@ where
     })
 }
 
-/// The reasons (in 09 section 2 spelling) for which `knobs` differ from the contract.
+/// The reasons (in the spelling of `docs/bench.md`) for which `knobs` differ from the contract.
 #[must_use]
 pub fn knob_reasons(knobs: &ContractKnobs) -> Vec<&'static str> {
     let d = ContractKnobs::default();

@@ -129,6 +129,16 @@ pub struct ErasedEncoded {
     pub report: EncodeReport,
 }
 
+impl std::fmt::Debug for ErasedEncoded {
+    /// The public and the report; the database and the server-only data are not printed.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ErasedEncoded")
+            .field("public", &self.public)
+            .field("report", &self.report)
+            .finish_non_exhaustive()
+    }
+}
+
 /// Generic-free twin of [`Adapter`] and the marker methods.
 ///
 /// The marker methods (`window`, `candidate_slots`, `coefficients`, `check`, `merge`) return
@@ -246,6 +256,16 @@ pub struct AdapterBuilder<A: Adapter> {
     pick: Option<fn(&A, &A::Public) -> usize>,
     sum: Option<SumVt<A>>,
     merge: Option<MergeVt<A>>,
+}
+
+impl<A: Adapter> std::fmt::Debug for AdapterBuilder<A> {
+    /// The adapter's name and the capabilities declared so far.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AdapterBuilder")
+            .field("adapter", &self.a.name())
+            .field("caps", &self.caps)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Erase a typed adapter. Declare its marker capabilities on the returned builder, then `.finish()`.

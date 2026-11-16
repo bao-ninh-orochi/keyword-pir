@@ -8,7 +8,7 @@ use std::cell::Cell;
 use keyword_pir_bench::catalog::{Catalog, Scale};
 use keyword_pir_bench::csv::RowBuilder;
 use keyword_pir_bench::error::BenchError;
-use keyword_pir_bench::instance::{SetupOutcome, SetupSpec, SetupVisitor};
+use keyword_pir_bench::instance::{SelfCheckMode, SetupOutcome, SetupSpec, SetupVisitor};
 use keyword_pir_bench::run;
 use keyword_pir_core::rand_core::CryptoRng;
 use keyword_pir_core::{
@@ -141,7 +141,7 @@ fn spec(trials: u32) -> SetupSpec {
         pins: None,
         pins_in_recipe: false,
         max_mem_gb: 8.0,
-        selfcheck: "none",
+        selfcheck: SelfCheckMode::Never,
         check_threads: false,
     }
 }

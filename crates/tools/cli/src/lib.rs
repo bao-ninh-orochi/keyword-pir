@@ -139,6 +139,7 @@ impl Output {
 pub type CmdResult = Result<Output, Failure>;
 
 /// The registry with its recipes: what every command reads.
+#[derive(Debug)]
 pub struct Ctx {
     /// The catalogue, with the zoo triples registered.
     pub reg: Registry,

@@ -26,8 +26,9 @@ pub fn compose_bounds(i: &ComponentInputs) -> Result<Bounds> {
         AdapterInputs::Linear(p) => (p.bounds, 1),
     };
     need(d >= 1, "an adapter with no probes")?;
-    // The second form keeps the label its PIR reports; a name that no `BoundLabel` denotes is refused, never
-    // relabelled (#112).
+    // The second form keeps the label its PIR reports. A PIR's `PirBounds` carries it as a name, which is mapped
+    // to its `BoundLabel`; a name that denotes none is refused, never relabelled (#112). `AdditivePir` reports the
+    // typed label itself.
     let pir_term =
         |name: &'static str, value: Log2Prob, alt: Option<(&str, Log2Prob)>| -> Result<BoundTerm> {
             let alt = match alt {
@@ -98,7 +99,11 @@ pub fn compose_bounds(i: &ComponentInputs) -> Result<Bounds> {
                 "Sigma_hom runs d PIR instances",
             )?;
             let s = i.sum.ok_or(Error::invariant("Sigma_hom needs delta_hom"))?;
-            let t = pir_term("delta_hom", s.delta_hom, s.alt)?;
+            let t = pir_term(
+                "delta_hom",
+                s.delta_hom,
+                s.alt.map(|(label, v)| (label.name(), v)),
+            )?;
             (t, d, d, BudgetRule::Q, true, "Theorem 3 (Sigma_hom)")
         }
         ConstructionKind::Linear => {

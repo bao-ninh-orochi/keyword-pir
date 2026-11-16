@@ -1,5 +1,5 @@
 //! `answer`: the paper's Ans column and every wire size, measured under the shared Criterion contract over a pool of
-//! 64 keyword queries (09 sections 1 and 2). One row per run in `answer.csv`.
+//! 64 keyword queries (`docs/bench.md`). One row per run in `answer.csv`.
 //!
 //! `cargo bench -p keyword-pir-bench --bench answer -- --recipe lanepir-s@256`
 //!

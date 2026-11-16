@@ -9,7 +9,6 @@
 //!
 //! Hash labels (protocol constants, D77): [`BAND_LABEL`], [`PUBLIC_LANE_LABEL`],
 //! [`FREE_ROWS_LABEL`], [`FINGERPRINT_LABEL`], [`ATTEMPT_LABEL`], [`SOLVE_LABEL`].
-#![warn(missing_debug_implementations)]
 
 pub mod adapter;
 pub mod band;

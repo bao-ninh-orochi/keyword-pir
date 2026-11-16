@@ -35,6 +35,16 @@ pub struct ErasedLinearEncoded {
     pub report: EncodeReport,
 }
 
+impl std::fmt::Debug for ErasedLinearEncoded {
+    /// The public and the report; the database and the server-only data are not printed.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ErasedLinearEncoded")
+            .field("public", &self.public)
+            .field("report", &self.report)
+            .finish_non_exhaustive()
+    }
+}
+
 /// Generic-free twin of [`LinearAdapter`].
 pub trait ErasedLinearAdapter: Send + Sync {
     /// [`LinearAdapter::name`].

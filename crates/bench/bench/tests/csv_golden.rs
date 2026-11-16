@@ -5,7 +5,7 @@ mod support;
 
 use keyword_pir_bench::catalog::{Catalog, Scale};
 use keyword_pir_bench::csv::{Kind, PlainSink};
-use keyword_pir_bench::instance::{AnswerSpec, AnswerVisitor};
+use keyword_pir_bench::instance::{AnswerSpec, AnswerVisitor, SelfCheckKeys};
 use keyword_pir_bench::measure::ContractKnobs;
 use keyword_pir_recipe::result::Bench;
 use keyword_pir_zoo::dispatch;
@@ -29,7 +29,7 @@ fn dry_row(variant: &str, m: u64) -> String {
         dev: true,
         knobs: ContractKnobs::default(),
         overrides: Vec::new(),
-        selfcheck: (16, 16),
+        selfcheck: SelfCheckKeys::PAPER,
         pins: None,
         pins_in_recipe: false,
         max_mem_gb: 8.0,

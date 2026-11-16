@@ -18,7 +18,7 @@ pub struct SumInputs {
     /// The summed failure bound in the paper form.
     pub delta_hom: Log2Prob,
     /// The labelled second form, if the PIR has one.
-    pub alt: Option<(&'static str, Log2Prob)>,
+    pub alt: Option<(BoundLabel, Log2Prob)>,
 }
 
 /// Everything the two composition functions need.

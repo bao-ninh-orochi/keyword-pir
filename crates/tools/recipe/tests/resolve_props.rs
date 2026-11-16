@@ -102,7 +102,20 @@ fn tree() -> impl Strategy<Value = AdapterExpr> {
     })
 }
 
+/// The proptest config of this crate's tests: a fixed ChaCha seed and no persistence file, so every run (and every
+/// CI run) draws the same cases and a failure reproduces (`docs/testing.md`). Change the seed only on purpose.
+fn fixed(cases: u32) -> ProptestConfig {
+    ProptestConfig {
+        cases,
+        rng_algorithm: proptest::test_runner::RngAlgorithm::ChaCha,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0x6b77_7069_7231),
+        failure_persistence: None,
+        ..ProptestConfig::default()
+    }
+}
+
 proptest! {
+    #![proptest_config(fixed(256))]
     #[test]
     fn resolve_validates_and_is_idempotent(e in tree(), frodo in any::<bool>()) {
         let flavor = if frodo { Flavor::Frodo } else { Flavor::Simple };

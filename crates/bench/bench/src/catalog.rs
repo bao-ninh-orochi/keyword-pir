@@ -8,12 +8,12 @@ use keyword_pir_recipe::{Recipe, ResolvedRecipe, Sweep, VariantId};
 
 use crate::error::BenchError;
 
-/// The dev (smoke) scale of 09 section 4: `m = 8192`, 32-byte values.
+/// The dev (smoke) scale (`docs/bench.md`): `m = 8192`, 32-byte values.
 pub const DEV_M: u64 = 8_192;
 /// Value size of the dev scale.
 pub const DEV_VALUE_BYTES: u32 = 32;
 
-/// The single Table II variant that the recipe's `tables` superset includes but VM A does not run (09 section 11).
+/// The single Table II variant that the recipe's `tables` superset includes but VM A does not run (`REPRODUCIBILITY.md`, section 3).
 pub const T2_EXCLUDE: &str = "lanepir-f@1024";
 
 /// A recipe file with the text it was read from.

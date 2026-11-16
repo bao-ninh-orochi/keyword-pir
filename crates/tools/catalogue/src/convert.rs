@@ -10,7 +10,7 @@ use keyword_pir_recipe::expr::parse;
 use keyword_pir_recipe::{
     AdapterExpr as RecipeExpr, Flavor, RhoPolicy as ExprRho, SegmentRule as ExprSegment, Value,
 };
-use keyword_pir_registry::{AdapterExpr, ParamMap, ParamValue};
+use keyword_pir_registry::{ExprNode, ParamMap, ParamValue};
 
 /// One expression value as a registry parameter value.
 ///
@@ -36,13 +36,13 @@ pub fn param_value(v: &Value) -> Result<ParamValue> {
 ///
 /// # Errors
 /// [`Error::InvalidParams`] for a hole or an unresolved `auto`.
-pub fn to_registry_expr(e: &RecipeExpr) -> Result<AdapterExpr> {
+pub fn to_registry_expr(e: &RecipeExpr) -> Result<ExprNode> {
     let mut params = ParamMap::new();
     for p in e.params() {
         params = params.with(&p.name, param_value(&p.value)?);
     }
     let node = match e.inner() {
-        None => AdapterExpr::leaf(e.id(), params),
+        None => ExprNode::leaf(e.id(), params),
         Some(inner) => to_registry_expr(inner)?.wrap(e.id(), params),
     };
     Ok(node)
@@ -52,7 +52,7 @@ pub fn to_registry_expr(e: &RecipeExpr) -> Result<AdapterExpr> {
 ///
 /// # Errors
 /// [`Error::InvalidParams`] with the parser's message (and the byte span) for a bad expression.
-pub fn parse_resolved(src: &str, flavor: Flavor) -> Result<(RecipeExpr, AdapterExpr)> {
+pub fn parse_resolved(src: &str, flavor: Flavor) -> Result<(RecipeExpr, ExprNode)> {
     let e = parse(src).map_err(|e| Error::invalid(e.render(src)))?;
     let r = e
         .resolve(flavor)

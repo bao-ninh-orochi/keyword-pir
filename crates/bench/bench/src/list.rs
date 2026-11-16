@@ -18,7 +18,7 @@ pub enum Format {
     Sh,
 }
 
-/// The variant lists the reproduce script runs (09 section 11).
+/// The variant lists the reproduce script runs (`REPRODUCIBILITY.md`, section 3).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Lists {
     /// Table II: 23 variants on VM A (21 before D113).
@@ -166,7 +166,7 @@ pub fn render(c: &Catalog, format: Format) -> Result<String, BenchError> {
 mod tests {
     use super::*;
 
-    /// The counts of 09 section 11 (Table II grown by D113): 23 Table II, 12 Table III and 4 setup variants.
+    /// The counts of `REPRODUCIBILITY.md` section 3 (Table II grown by D113): 23 Table II, 12 Table III and 4 setup variants.
     #[test]
     fn the_lists_have_the_counts_of_the_paper_run() {
         let l = lists(&Catalog::load(None).unwrap()).unwrap();

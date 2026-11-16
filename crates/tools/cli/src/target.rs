@@ -7,7 +7,7 @@ use keyword_pir_recipe::recipe::{PIR_KAPPA_RANGE, PIR_N_MAX};
 use keyword_pir_recipe::{
     AdapterExpr as RecipeExpr, Flavor, PirKind, Recipe, ResolvedRecipe, ShapePolicy, VariantId,
 };
-use keyword_pir_registry::{AdapterExpr, ParamMap};
+use keyword_pir_registry::{ExprNode, ParamMap};
 use std::str::FromStr;
 
 /// The default scale of a triple that names no recipe (the paper's scale and value size).
@@ -16,6 +16,7 @@ pub const DEFAULT_M: u64 = 1_000_000;
 pub const DEFAULT_VALUE_BYTES: u32 = 256;
 
 /// A composition and the store it is planned for.
+#[derive(Debug)]
 pub struct Target {
     /// What to show: the variant id, or `construction x pir x expression`.
     pub label: String,
@@ -26,7 +27,7 @@ pub struct Target {
     /// The PIR's parameters (`kappa`, `n`, `shape`).
     pub pir_params: ParamMap,
     /// The expression in registry form.
-    pub expr: AdapterExpr,
+    pub expr: ExprNode,
     /// The expression in recipe form, resolved for the PIR flavor.
     pub recipe_expr: RecipeExpr,
     /// The store.
@@ -237,7 +238,7 @@ pub fn resolve_target(ctx: &Ctx, words: &[String], sets: &[String]) -> Result<Ta
                 to_registry_expr(&recipe_expr).map_err(|e| Failure::usage(e.to_string()))?
             } else {
                 // Holes are listed by the caller; the registry form needs a value everywhere.
-                AdapterExpr::leaf(recipe_expr.id(), ParamMap::new())
+                ExprNode::leaf(recipe_expr.id(), ParamMap::new())
             };
             Ok(Target {
                 label: format!("{c} x {pir} x {recipe_expr}"),

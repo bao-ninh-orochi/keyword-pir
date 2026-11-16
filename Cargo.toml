@@ -84,9 +84,10 @@ tempfile    = "3"
 assert_cmd  = "2"
 
 [workspace.lints.rust]
-unsafe_code            = "forbid"
-unsafe_op_in_unsafe_fn = "deny"
-missing_docs           = "warn"
+unsafe_code                   = "forbid"
+unsafe_op_in_unsafe_fn        = "deny"
+missing_docs                  = "warn"
+missing_debug_implementations = "warn"
 
 [workspace.lints.clippy]
 todo         = "warn"

@@ -1,4 +1,4 @@
-//! `kernel_parity` (manual gate, 09 section 3): the typed Sigma_lane `answer` against the PIR's own `answer` on the
+//! `kernel_parity` (manual gate, `docs/bench.md`): the typed Sigma_lane `answer` against the PIR's own `answer` on the
 //! same matrix and query. The construction must add no work, so the two means agree within 3 percent. Each
 //! measurement uses the Criterion contract and runs twice, in the order typed, PIR, PIR, typed; a FAIL verdict is
 //! an error (non-zero exit). It is a tool of the author's machine, not a paper measurement.
@@ -25,6 +25,7 @@ use crate::workload::{SyntheticKv, key_bytes};
 pub const GATE: f64 = 0.03;
 
 /// The visitor of `kernel_parity`; its output is the console report.
+#[derive(Debug)]
 pub struct ParityVisitor {
     /// Criterion tunables.
     pub knobs: ContractKnobs,
@@ -56,7 +57,7 @@ impl KeywordVisitor for ParityVisitor {
         let mut ctx = BuildCtx::new(r.seed.clone()).with_threads(self.setup_threads);
         // Derived from the public recipe seed, for reproducibility: a measurement harness, not a client RNG (a
         // client's query randomness must be fresh and secret, F-SEC-03).
-        let mut rng = ChaCha20Rng::from_seed(*r.seed.derive("bench/rng").as_bytes());
+        let mut rng = ChaCha20Rng::from_seed(*r.seed.derive(crate::instance::RNG_LABEL).as_bytes());
         let s = k.setup(&kv as &dyn KvSource, &mut ctx, &mut rng)?;
         let (pp, mut cpriv, db) = (s.public, s.client, s.server);
         let (q, _state) = k.query(&pp, &mut cpriv, &key_bytes(0), &mut rng)?;

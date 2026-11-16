@@ -1,4 +1,4 @@
-//! The JSON sidecar `<results-dir>/run.json` (09 section 5, S4 section 3.6): the schema version, the provenance of
+//! The JSON sidecar `<results-dir>/run.json` (`docs/bench.md`, "CSV files"): the schema version, the provenance of
 //! the run and the resolved form of every recipe variant that wrote a row. The CSVs stay the report's input; the
 //! sidecar says what was run and how.
 //!

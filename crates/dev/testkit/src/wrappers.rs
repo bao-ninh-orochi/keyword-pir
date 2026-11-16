@@ -241,7 +241,7 @@ impl<P: AdditivePir> AdditivePir for Counting<P> {
     fn plan_sum(&self, shapes: &[DbShape]) -> Result<Log2Prob> {
         self.inner.plan_sum(shapes)
     }
-    fn plan_sum_alt(&self, shapes: &[DbShape]) -> Result<Option<(&'static str, Log2Prob)>> {
+    fn plan_sum_alt(&self, shapes: &[DbShape]) -> Result<Option<(BoundLabel, Log2Prob)>> {
         self.inner.plan_sum_alt(shapes)
     }
     fn answer_partial(
@@ -288,7 +288,7 @@ impl<P: AdditivePir> AdditivePir for Counting<P> {
     fn log2_correctness_sum_alt(
         &self,
         pps: &[&Self::Public],
-    ) -> Result<Option<(&'static str, Log2Prob)>> {
+    ) -> Result<Option<(BoundLabel, Log2Prob)>> {
         self.inner.log2_correctness_sum_alt(pps)
     }
 }

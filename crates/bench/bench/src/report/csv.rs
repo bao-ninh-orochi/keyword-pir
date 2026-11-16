@@ -1,4 +1,4 @@
-//! CSV text to records, by column name (design 09 section 8).
+//! CSV text to records, by column name (`docs/paper-numbers.md`).
 //!
 //! The bench CSVs never quote: a field contains no `,`, no newline (D81 (1)). A
 //! row whose field count differs from the header is an error, not a guess.

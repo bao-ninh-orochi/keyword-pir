@@ -10,23 +10,18 @@ mod common;
 use common::{absent, key, store};
 use keyword_pir_compose::{LanePlacement, LinearReduction};
 use keyword_pir_core::lane::RhoPolicy;
-use keyword_pir_core::rand_core::SeedableRng;
 use keyword_pir_core::*;
 use keyword_pir_lwe::{Frodo, FrodoPir, LwePir, LweScheme};
 use keyword_pir_ribbon::RibbonLanes;
 use keyword_pir_testkit::MockPir;
+use keyword_pir_testkit::data::rng;
 use keyword_pir_testkit::smoke::*;
 use keyword_pir_testkit::stats::ALPHA;
-use rand_chacha::ChaCha20Rng;
 
 const M: usize = 300;
 const VALUE_BYTES: usize = 8;
 
 type Adapter = LanePlacement<RibbonLanes<u128>>;
-
-fn rng(seed: u64) -> ChaCha20Rng {
-    ChaCha20Rng::seed_from_u64(seed)
-}
 
 fn adapter() -> Adapter {
     LanePlacement::any_lane(

@@ -1,4 +1,4 @@
-//! The paper's print rules (design 09 section 8, decision D40).
+//! The paper's print rules (`docs/paper-numbers.md`, decision D40).
 //!
 //! Every function is a pure formatter over a value already converted to the unit
 //! it prints in (kB, MB, ms). The rules:

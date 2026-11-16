@@ -5,17 +5,13 @@
 #![allow(clippy::unit_arg)] // ToyPir has a unit ClientPriv
 mod common;
 use common::*;
-use keyword_pir_core::rand_core::{CryptoRng, SeedableRng};
+use keyword_pir_core::rand_core::CryptoRng;
 use keyword_pir_core::*;
 use keyword_pir_erased::{DynPir, DynPublic, FRAMING_BYTES, Msg, erase};
-use rand_chacha::ChaCha20Rng;
+use keyword_pir_testkit::data::rng;
 
 fn dynpir(lanes: u32) -> DynPir {
     erase(pir(lanes)).additive().linear().finish()
-}
-
-fn rng(s: u64) -> ChaCha20Rng {
-    ChaCha20Rng::seed_from_u64(s)
 }
 
 #[test]

@@ -1,4 +1,4 @@
-//! The value of every ID from the selected data (design 09 section 9).
+//! The value of every ID from the selected data (`docs/paper-numbers.md`).
 //!
 //! [`compute`] returns, for each ID it can compute, the printed text in plain
 //! digits (no LaTeX), formatted by [`super::print`] so that it is directly
@@ -18,6 +18,7 @@ use super::select::{Cell, Selection};
 use std::collections::BTreeMap;
 
 /// Everything the values are computed from.
+#[derive(Debug)]
 pub struct Ctx<'a> {
     /// The selected answer rows.
     pub sel: &'a Selection,

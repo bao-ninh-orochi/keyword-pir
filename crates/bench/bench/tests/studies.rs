@@ -12,12 +12,14 @@ fn expand_dev_writes_a_well_formed_expansion_csv() {
     let variants = ["any-lane".to_string(), "hash-lane".to_string()];
     let rows = run::expand_cmd(
         &common(dir.path(), 3_000),
-        64,
-        None,
-        &[1, 2, 4],
-        Some("1..2"),
-        &variants,
-        Some(2),
+        &run::ExpandKnobs {
+            beta: 64,
+            eta: None,
+            lanes: &[1, 2, 4],
+            seeds: Some("1..2"),
+            variants: &variants,
+            jobs: Some(2),
+        },
     )
     .unwrap();
     assert_eq!(rows.len(), 2 * (3 + 2 + 2));
@@ -138,7 +140,18 @@ fn an_expansion_study_is_exp_only_with_the_recipes_own_parameters() {
     let c = small_sweeps(dir.path());
     let layouts = ["any-lane".to_string(), "hash-lane".to_string()];
     let run = |beta: u32, eta: Option<u32>, lanes: &[u32], seeds: Option<&str>, v: &[String]| {
-        let rows = run::expand_cmd(&c, beta, eta, lanes, seeds, v, Some(2)).unwrap();
+        let rows = run::expand_cmd(
+            &c,
+            &run::ExpandKnobs {
+                beta,
+                eta,
+                lanes,
+                seeds,
+                variants: v,
+                jobs: Some(2),
+            },
+        )
+        .unwrap();
         tables(&rows)
     };
     // The default paper invocation (the recipe's grid, window and seeds; the step passes them explicitly).

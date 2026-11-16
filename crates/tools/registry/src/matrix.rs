@@ -8,22 +8,30 @@ use keyword_pir_core::{Caps, ConstructionKind, Error, MISALIGNED_TEXT, Result};
 use keyword_pir_erased::AdapterCaps;
 use std::fmt;
 
-/// An adapter expression `ident{params}(inner)`: a leaf adapter, or a compiler applied to `inner`. (The text
-/// grammar and its parser belong to the recipe crate; this is the parsed form.)
+/// An adapter expression `ident{params}(inner)` as the registry folds it: a leaf adapter, or a compiler applied to
+/// `inner`. (The text grammar and its parser belong to the recipe crate, whose `ExprNode` is the parsed text;
+/// this is the registry's form, with parameters as a [`ParamMap`].)
 #[derive(Clone, Debug, PartialEq)]
-pub struct AdapterExpr {
+pub struct ExprNode {
     /// Entry id.
     pub id: String,
     /// Parameters as written.
     pub params: ParamMap,
     /// The argument of a compiler.
-    pub inner: Option<Box<AdapterExpr>>,
+    pub inner: Option<Box<ExprNode>>,
 }
 
-impl AdapterExpr {
+/// The name of [`ExprNode`] before it was renamed to tell it from the recipe crate's `AdapterExpr`.
+#[deprecated(
+    since = "0.1.0",
+    note = "renamed `ExprNode`; `keyword_pir_recipe::AdapterExpr` is the parsed text"
+)]
+pub type AdapterExpr = ExprNode;
+
+impl ExprNode {
     /// A leaf adapter.
     pub fn leaf(id: &str, params: ParamMap) -> Self {
-        AdapterExpr {
+        ExprNode {
             id: id.to_string(),
             params,
             inner: None,
@@ -33,7 +41,7 @@ impl AdapterExpr {
     /// Apply the compiler `id` to `self`.
     #[must_use]
     pub fn wrap(self, id: &str, params: ParamMap) -> Self {
-        AdapterExpr {
+        ExprNode {
             id: id.to_string(),
             params,
             inner: Some(Box::new(self)),
@@ -41,8 +49,8 @@ impl AdapterExpr {
     }
 
     /// The innermost expression (the leaf).
-    pub fn root(&self) -> &AdapterExpr {
-        self.inner.as_deref().map_or(self, AdapterExpr::root)
+    pub fn root(&self) -> &ExprNode {
+        self.inner.as_deref().map_or(self, ExprNode::root)
     }
 
     /// The nodes from outermost to innermost, each spelled without its argument.
@@ -63,7 +71,7 @@ impl AdapterExpr {
     }
 }
 
-impl fmt::Display for AdapterExpr {
+impl fmt::Display for ExprNode {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.node())?;
         if let Some(i) = &self.inner {
@@ -281,7 +289,7 @@ impl Registry {
     /// [`Error::InvalidParams`] for an unknown id or an invalid parameter.
     pub fn resolve(
         &self,
-        expr: &AdapterExpr,
+        expr: &ExprNode,
         ref_m: u64,
     ) -> Result<std::result::Result<AdapterDesc, Failure>> {
         self.resolve_in(expr, ref_m, None)
@@ -291,7 +299,7 @@ impl Registry {
     /// names a `lane_twin` resolves to the twin (D99); the canonical spelling is unchanged.
     fn resolve_in(
         &self,
-        expr: &AdapterExpr,
+        expr: &ExprNode,
         ref_m: u64,
         above: Option<AdapterShape>,
     ) -> Result<std::result::Result<AdapterDesc, Failure>> {
@@ -373,7 +381,7 @@ impl Registry {
         &self,
         kind: ConstructionKind,
         pir: &str,
-        expr: &AdapterExpr,
+        expr: &ExprNode,
         ref_m: u64,
     ) -> Result<Verdict> {
         let cons = self

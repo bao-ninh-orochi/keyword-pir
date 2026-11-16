@@ -1,5 +1,5 @@
 // PORTED-FROM: LanePIR crates/lanepir-bench/src/guard.rs @ 13b6a5a4cc3f17970893baf998638be9bd0509ad (Apache-2.0)
-// Changed: the default memory ceiling is 90 percent of RAM (09 section 3; LanePIR used 85); `memory_estimate` (the four phases of ibff's analytic model) feeds `preflight_memory` from plan sizes; `lanepir` strings renamed; the default-refusal unit test exists in a debug and a release twin; `assert_single_threaded` re-reads the thread count for a bounded grace period (`settle_thread_count`) before failing, because a joined thread can stay visible in `/proc` briefly after `join` returns.
+// Changed: the default memory ceiling is 90 percent of RAM (`docs/bench.md`; LanePIR used 85); `memory_estimate` (the four phases of ibff's analytic model) feeds `preflight_memory` from plan sizes; `lanepir` strings renamed; the default-refusal unit test exists in a debug and a release twin; `assert_single_threaded` re-reads the thread count for a bounded grace period (`settle_thread_count`) before failing, because a joined thread can stay visible in `/proc` briefly after `join` returns.
 
 //! Pre-flight guards: [`crate::guard::refuse_debug_build`], [`crate::guard::assert_single_threaded`],
 //! [`crate::guard::preflight_memory`], [`crate::guard::physical_memory`] (`docs/bench.md`, "The measurement
@@ -386,7 +386,7 @@ impl MachineState {
 /// from `fmt.rs`'s decimal-SI kB/MB, which format sizes the paper prints.
 const GIB: f64 = 1_073_741_824.0;
 
-/// The default memory ceiling as a fraction of physical RAM (09 section 3: 28 GB on the 31 GiB bench machine).
+/// The default memory ceiling as a fraction of physical RAM (`docs/bench.md`: 28 GB on the 31 GiB bench machine).
 pub const DEFAULT_MEM_FRACTION: f64 = 0.90;
 
 /// Parse `/proc/meminfo`'s `MemTotal:` line, in KiB — despite the file's

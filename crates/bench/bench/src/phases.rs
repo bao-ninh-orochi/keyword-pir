@@ -1,4 +1,4 @@
-//! Setup phases (09 section 6, D13, D55): the records adapters and PIRs log through `BuildCtx::phase` mapped to the
+//! Setup phases (`docs/bench.md`, D13, D55): the records adapters and PIRs log through `BuildCtx::phase` mapped to the
 //! columns of `setup.csv`.
 //!
 //! `fit` is every rho candidate of the fit, `place` the placement at the chosen rho, `solve` what an adapter logs

@@ -6,7 +6,7 @@
 //! equal names, costs and bytes, is `assemble.rs`.
 use keyword_pir_catalogue::convert::{rho_policy, segment_rule};
 use keyword_pir_catalogue::pirs::lwe_pir;
-use keyword_pir_catalogue::{FIXED_LANE_RHO, pir_params, to_registry_expr};
+use keyword_pir_catalogue::{pir_params, to_registry_expr};
 use keyword_pir_lwe::{Frodo, Simple};
 use keyword_pir_recipe::{Recipe, ResolvedRecipe};
 use keyword_pir_zoo::params;
@@ -22,25 +22,6 @@ fn keyword_recipes() -> Vec<ResolvedRecipe> {
             (r.construction.is_some() && !r.tags.iter().any(|t| t == "mock")).then_some(r)
         })
         .collect()
-}
-
-#[test]
-fn the_fixed_row_policy_of_the_hash_lane_arms_is_one_value() {
-    assert_eq!(FIXED_LANE_RHO, keyword_pir_recipe::FIXED_LANE_RHO);
-    assert_eq!(FIXED_LANE_RHO, params::HASHLANE_RHO);
-    assert_eq!(
-        params::FAST_PROFILE,
-        keyword_pir_recipe::FAST_PROFILE_REFUSAL
-    );
-}
-
-/// The zoo's pin keys are the recipe crate's (one list; the zoo re-exports it once it can be edited).
-#[test]
-fn the_pin_keys_are_one_list() {
-    assert_eq!(
-        keyword_pir_zoo::PIN_KEYS,
-        keyword_pir_recipe::pins::PIN_KEYS
-    );
 }
 
 /// The registry's entries and the recipe's construction ids spell the four constructions alike.

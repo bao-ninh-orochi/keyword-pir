@@ -22,9 +22,9 @@ use keyword_pir_core::num::u64_of;
 
 use keyword_pir_core::rand_core::CryptoRng;
 use keyword_pir_core::{
-    AdditivePir, Alignment, AlignmentHint, BuildCtx, Caps, CellArray, CellMatrix, DbShape, Error,
-    IndexPir, Limits, LinearAnswerPir, Log2Prob, MatrixShape, PirInfo, PirSetup, PlainSpace, Plan,
-    Profile, QueryVector, Result, SecurityClaim, Seed, Sizes, Work,
+    AdditivePir, Alignment, AlignmentHint, BoundLabel, BuildCtx, Caps, CellArray, CellMatrix,
+    DbShape, Error, IndexPir, Limits, LinearAnswerPir, Log2Prob, MatrixShape, PirInfo, PirSetup,
+    PlainSpace, Plan, Profile, QueryVector, Result, SecurityClaim, Seed, Sizes, Work,
 };
 use zeroize::Zeroizing;
 
@@ -1012,7 +1012,7 @@ impl<S: LweScheme> AdditivePir for LwePir<S> {
         )
     }
 
-    fn plan_sum_alt(&self, shapes: &[DbShape]) -> Result<Option<(&'static str, Log2Prob)>> {
+    fn plan_sum_alt(&self, shapes: &[DbShape]) -> Result<Option<(BoundLabel, Log2Prob)>> {
         let (part_rows, width) = self.sum_geometry(shapes)?;
         Ok(bounds::log2_merged_failure_alt(
             S::ERROR,
@@ -1021,7 +1021,7 @@ impl<S: LweScheme> AdditivePir for LwePir<S> {
             width,
             self.cfg.space.kappa(),
         )?
-        .map(|v| (bounds::ALT_LABEL, v)))
+        .map(|v| (BoundLabel::SubGaussian, v)))
     }
 
     fn answer_partial(&self, pp: &LwePublic, db: &LweDb, q: &LweQuery) -> Result<LweAnswer> {
@@ -1138,7 +1138,7 @@ impl<S: LweScheme> AdditivePir for LwePir<S> {
     fn log2_correctness_sum_alt(
         &self,
         pps: &[&LwePublic],
-    ) -> Result<Option<(&'static str, Log2Prob)>> {
+    ) -> Result<Option<(BoundLabel, Log2Prob)>> {
         let first = self.check_group(pps)?;
         let part_rows: Vec<u32> = pps.iter().map(|pp| pp.rows).collect();
         Ok(bounds::log2_merged_failure_alt(
@@ -1148,7 +1148,7 @@ impl<S: LweScheme> AdditivePir for LwePir<S> {
             first.width,
             u32::from(first.kappa),
         )?
-        .map(|v| (bounds::ALT_LABEL, v)))
+        .map(|v| (BoundLabel::SubGaussian, v)))
     }
 }
 

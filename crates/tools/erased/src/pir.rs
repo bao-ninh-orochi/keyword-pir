@@ -8,9 +8,9 @@
 use crate::wire::{DynPublic, Msg, bind_as};
 use keyword_pir_core::rand_core::CryptoRng;
 use keyword_pir_core::{
-    AdditivePir, Alignment, AlignmentHint, BuildCtx, Caps, CellArray, CellMatrix, DbShape, Error,
-    IndexPir, LinearAnswerPir, Log2Prob, MatrixShape, PirInfo, PirSetup, PlainSpace, Plan,
-    QueryVector, Result, RngRef, Sizes,
+    AdditivePir, Alignment, AlignmentHint, BoundLabel, BuildCtx, Caps, CellArray, CellMatrix,
+    DbShape, Error, IndexPir, LinearAnswerPir, Log2Prob, MatrixShape, PirInfo, PirSetup,
+    PlainSpace, Plan, QueryVector, Result, RngRef, Sizes,
 };
 use std::any::Any;
 use std::sync::Arc;
@@ -57,6 +57,15 @@ pub struct ErasedSetup {
     pub client: ClientBox,
     /// `DB~`.
     pub server: ServerBox,
+}
+
+impl std::fmt::Debug for ErasedSetup {
+    /// The public; the client state and the server data are not printed.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ErasedSetup")
+            .field("public", &self.public)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Generic-free twin of [`IndexPir`].
@@ -149,7 +158,7 @@ pub trait ErasedAdditive: Send + Sync {
     ///
     /// # Errors
     /// As [`AdditivePir::plan_sum_alt`].
-    fn plan_sum_alt(&self, shapes: &[DbShape]) -> Result<Option<(&'static str, Log2Prob)>>;
+    fn plan_sum_alt(&self, shapes: &[DbShape]) -> Result<Option<(BoundLabel, Log2Prob)>>;
     /// [`AdditivePir::answer_partial`].
     ///
     /// # Errors
@@ -205,7 +214,7 @@ pub trait ErasedAdditive: Send + Sync {
     fn log2_correctness_sum_alt(
         &self,
         pps: &[&DynPublic],
-    ) -> Result<Option<(&'static str, Log2Prob)>>;
+    ) -> Result<Option<(BoundLabel, Log2Prob)>>;
 }
 
 /// Generic-free twin of the methods [`LinearAnswerPir`] adds.
@@ -370,7 +379,7 @@ impl<P: AdditivePir + Send + Sync + 'static> ErasedAdditive for AddImpl<P> {
     fn plan_sum(&self, shapes: &[DbShape]) -> Result<Log2Prob> {
         self.0.plan_sum(shapes)
     }
-    fn plan_sum_alt(&self, shapes: &[DbShape]) -> Result<Option<(&'static str, Log2Prob)>> {
+    fn plan_sum_alt(&self, shapes: &[DbShape]) -> Result<Option<(BoundLabel, Log2Prob)>> {
         self.0.plan_sum_alt(shapes)
     }
     fn answer_partial(
@@ -433,7 +442,7 @@ impl<P: AdditivePir + Send + Sync + 'static> ErasedAdditive for AddImpl<P> {
     fn log2_correctness_sum_alt(
         &self,
         pps: &[&DynPublic],
-    ) -> Result<Option<(&'static str, Log2Prob)>> {
+    ) -> Result<Option<(BoundLabel, Log2Prob)>> {
         self.0.log2_correctness_sum_alt(&publics::<P>(pps)?)
     }
 }
@@ -508,6 +517,16 @@ pub struct Builder<P> {
     core: Box<dyn ErasedCore>,
     add: Option<Box<dyn ErasedAdditive>>,
     lin: Option<Box<dyn ErasedLinear>>,
+}
+
+impl<P> std::fmt::Debug for Builder<P> {
+    /// Which optional capabilities are declared so far.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Builder")
+            .field("additive", &self.add.is_some())
+            .field("linear", &self.lin.is_some())
+            .finish_non_exhaustive()
+    }
 }
 
 /// Erase a typed PIR. Declare its extra capabilities with `.additive()` and `.linear()`, then `.finish()`.
@@ -707,7 +726,7 @@ impl AdditivePir for DynPir {
     fn plan_sum(&self, shapes: &[DbShape]) -> Result<Log2Prob> {
         self.add()?.plan_sum(shapes)
     }
-    fn plan_sum_alt(&self, shapes: &[DbShape]) -> Result<Option<(&'static str, Log2Prob)>> {
+    fn plan_sum_alt(&self, shapes: &[DbShape]) -> Result<Option<(BoundLabel, Log2Prob)>> {
         self.add()?.plan_sum_alt(shapes)
     }
     fn answer_partial(&self, pp: &DynPublic, db: &ServerBox, q: &Msg) -> Result<PartialBox> {
@@ -741,7 +760,7 @@ impl AdditivePir for DynPir {
     fn log2_correctness_sum_alt(
         &self,
         pps: &[&DynPublic],
-    ) -> Result<Option<(&'static str, Log2Prob)>> {
+    ) -> Result<Option<(BoundLabel, Log2Prob)>> {
         self.add()?.log2_correctness_sum_alt(pps)
     }
 }

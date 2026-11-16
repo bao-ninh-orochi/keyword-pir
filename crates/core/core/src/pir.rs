@@ -2,6 +2,7 @@
 //!
 //! Every associated type is `'static + Send` (`+ Sync` where it is shared): without `'static`, boxing into
 //! `dyn Any` in the erased layer fails with E0310.
+use crate::bounds::BoundLabel;
 use crate::cells::{CellArray, CellMatrix, DbShape, MatrixShape, PlainSpace, QueryVector};
 use crate::ctx::BuildCtx;
 use crate::error::{Error, Result};
@@ -186,7 +187,7 @@ pub trait AdditivePir: IndexPir {
 
     /// The labelled sub-Gaussian form next to [`AdditivePir::plan_sum`], before setup, from the same shapes; the
     /// planned twin of [`AdditivePir::log2_correctness_sum_alt`]. `None` when the PIR has no second form.
-    fn plan_sum_alt(&self, _shapes: &[DbShape]) -> Result<Option<(&'static str, Log2Prob)>> {
+    fn plan_sum_alt(&self, _shapes: &[DbShape]) -> Result<Option<(BoundLabel, Log2Prob)>> {
         Ok(None)
     }
 
@@ -242,7 +243,7 @@ pub trait AdditivePir: IndexPir {
     fn log2_correctness_sum_alt(
         &self,
         _pps: &[&Self::Public],
-    ) -> Result<Option<(&'static str, Log2Prob)>> {
+    ) -> Result<Option<(BoundLabel, Log2Prob)>> {
         Ok(None)
     }
 }

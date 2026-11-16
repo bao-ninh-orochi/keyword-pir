@@ -16,22 +16,17 @@ use common::{absent, key, store};
 use keyword_pir_bff::Bff;
 use keyword_pir_bins::HashBins;
 use keyword_pir_compose::{GenericReduction, HomomorphicReduction, Interleave, PartiteReduction};
-use keyword_pir_core::rand_core::SeedableRng;
 use keyword_pir_core::*;
 use keyword_pir_lwe::{Frodo, FrodoPir, LweScheme};
 use keyword_pir_testkit::MockPir;
+use keyword_pir_testkit::data::rng;
 use keyword_pir_testkit::smoke::*;
-use rand_chacha::ChaCha20Rng;
 use std::hint::black_box;
 
 const M: usize = 300;
 const VALUE_BYTES: usize = 8;
 /// Mutations of `Public` and of `Answer` per arm.
 const ROUNDS: u32 = 400;
-
-fn rng(seed: u64) -> ChaCha20Rng {
-    ChaCha20Rng::seed_from_u64(seed)
-}
 
 fn built<K: KeywordPir>(k: &K) -> KeywordSetup<K> {
     let mut ctx = BuildCtx::new(Seed::from_u64(1));

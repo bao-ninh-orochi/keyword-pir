@@ -16,7 +16,6 @@
 //! let slot = hash_below("demo/slot", &child, 0, b"key", 100).unwrap();
 //! assert!(slot < 100);
 //! ```
-#![warn(missing_debug_implementations)]
 
 /// Keyed derivations: child seeds, fingerprints, one-shot hashes.
 pub mod derive;

@@ -1,4 +1,4 @@
-//! The drift table: the native rows against the authors' code (design 09 section 10).
+//! The drift table: the native rows against the authors' code (`docs/paper-numbers.md`, "Baselines and the drift table").
 //!
 //! It is a validation step, not a table of the paper: the paper compares its own
 //! implementations only, and the report's tables always print native rows. The real

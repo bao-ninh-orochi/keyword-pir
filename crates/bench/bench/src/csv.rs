@@ -1,5 +1,5 @@
 // PORTED-FROM: LanePIR crates/lanepir-bench/src/csv.rs @ 13b6a5a4cc3f17970893baf998638be9bd0509ad (Apache-2.0)
-// Changed: the header comes from the schema of the recipe crate (09 section 5, 16 provenance columns) instead of a hand-kept list; rows are built by column name (`RowBuilder`) so a bench cannot misorder or omit a column; the comma mapping of D81 (1) is applied by `set_variant` and `set_expr`; `PaperSink` accepts only rows backed by a `Measured` contract proof (D37); the unquoted-field rule and the append-only header check are kept.
+// Changed: the header comes from the schema of the recipe crate (`docs/bench.md`, 16 provenance columns) instead of a hand-kept list; rows are built by column name (`RowBuilder`) so a bench cannot misorder or omit a column; the comma mapping of D81 (1) is applied by `set_variant` and `set_expr`; `PaperSink` accepts only rows backed by a `Measured` contract proof (D37); the unquoted-field rule and the append-only header check are kept.
 
 //! Header-checked, append-only CSV sinks, built on the schemas of `keyword_pir_recipe::result`.
 //!
@@ -20,7 +20,8 @@ use std::fmt::Display;
 use std::path::{Path, PathBuf};
 
 use keyword_pir_recipe::result::{self, Bench, ColType, Column};
-use keyword_pir_recipe::{RecipeHash, VariantId};
+use keyword_pir_recipe::{ResolvedRecipe, VariantId};
+use keyword_pir_zoo::ArmInfo;
 
 use crate::env::{RunMeta, SetupMode};
 use crate::error::BenchError;
@@ -81,6 +82,20 @@ pub struct RowBuilder {
     kind: Kind,
     cols: Vec<Column>,
     vals: Vec<Option<String>>,
+}
+
+/// Where the 16 provenance columns of a bench row come from: the resolved recipe, the arm that ran it, the `table`
+/// tag and the Setup mode (the run's own provenance is [`RunMeta`]).
+#[derive(Clone, Copy, Debug)]
+pub struct RowSource<'a> {
+    /// The recipe the row was measured for.
+    pub recipe: &'a ResolvedRecipe,
+    /// The typed arm that ran it (its `path` and `insecure` columns).
+    pub arm: &'a ArmInfo,
+    /// The `table` column.
+    pub table: &'a str,
+    /// The `setup_mode` column.
+    pub setup_mode: SetupMode,
 }
 
 impl RowBuilder {
@@ -175,19 +190,24 @@ impl RowBuilder {
     ///
     /// # Errors
     /// As [`set`](Self::set).
-    #[allow(clippy::too_many_arguments)]
     pub fn provenance(
         &mut self,
         meta: &RunMeta,
-        recipe: &str,
-        variant: &VariantId,
-        hash: &RecipeHash,
-        table: &str,
-        setup_mode: SetupMode,
-        profile: &str,
-        path: &str,
-        insecure: bool,
+        row: &RowSource<'_>,
     ) -> Result<&mut Self, BenchError> {
+        let RowSource {
+            recipe,
+            arm,
+            table,
+            setup_mode,
+        } = *row;
+        let (variant, hash) = (&recipe.variant, recipe.hash());
+        let (recipe, profile, path, insecure) = (
+            recipe.base_id(),
+            recipe.profile.as_str(),
+            arm.path(),
+            arm.insecure,
+        );
         let kind = self.kind;
         self.set("bench", kind.name())?;
         self.set("recipe", recipe)?;

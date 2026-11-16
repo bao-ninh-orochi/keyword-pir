@@ -96,21 +96,34 @@ pub fn expected_one_lane(geometry: &BffGeometry, lanes: u32) -> f64 {
     total / starts as f64
 }
 
+/// The point of the `(lanes, seed)` grid one `appb.csv` row is measured at, with its wall time.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GridPoint {
+    /// Lane count `L`.
+    pub lanes: u32,
+    /// The attempt-0 seed of the probe cells.
+    pub seed: u64,
+    /// Probe time of the seed plus the time of this tally, in seconds.
+    pub wall_s: f64,
+}
+
 /// One `appb.csv` row.
 ///
 /// # Errors
 /// [`BenchError::Schema`] / [`BenchError::CsvField`] from the row.
-#[allow(clippy::too_many_arguments)]
 pub fn row_of(
     t: &Tally,
     geometry: &BffGeometry,
-    lanes: u32,
-    seed: u64,
-    wall_s: f64,
+    at: GridPoint,
     meta: &RunMeta,
     r: &ResolvedRecipe,
     table: &str,
 ) -> Result<RowBuilder, BenchError> {
+    let GridPoint {
+        lanes,
+        seed,
+        wall_s,
+    } = at;
     let mut row = RowBuilder::new(Kind::Appb);
     row.set("bench", "appb")?;
     row.set("recipe", r.base_id())?;
@@ -179,7 +192,12 @@ pub fn run(
                 t.one_lane,
                 expected_one_lane(&geometry, l) * m as f64
             );
-            rows.push(row_of(&t, &geometry, l, seed, wall_s, meta, r, table)?);
+            let at = GridPoint {
+                lanes: l,
+                seed,
+                wall_s,
+            };
+            rows.push(row_of(&t, &geometry, at, meta, r, table)?);
         }
     }
     Ok(rows)

@@ -9,6 +9,7 @@
 //!
 //! so a `Vec<Msg>` round-trips. `payload_len` is the paper's measured size of the typed value and is identical to
 //! the typed path; the erased form adds exactly [`FRAMING_BYTES`] bytes of framing to `encoded_len`.
+use keyword_pir_core::num::u64_of;
 use keyword_pir_core::wire::take;
 use keyword_pir_core::{Error, Result, Wire};
 use std::any::Any;
@@ -63,10 +64,6 @@ impl<T> Deref for Held<'_, T> {
             Held::Own(v) => v,
         }
     }
-}
-
-fn u64_of(n: usize) -> u64 {
-    u64::try_from(n).unwrap_or(u64::MAX)
 }
 
 fn usize_of(n: u64) -> usize {
@@ -215,6 +212,15 @@ impl Wire for Msg {
 pub struct BoundPublic {
     parsed: Arc<dyn ErasedWire>,
     payload: u64,
+}
+
+impl fmt::Debug for BoundPublic {
+    /// The payload length only; the parsed value is not printed.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BoundPublic")
+            .field("payload", &self.payload)
+            .finish_non_exhaustive()
+    }
 }
 
 /// A `Public` of the erased layer (PIR or adapter): decoded, validated and cached **once** at the boundary (P4).

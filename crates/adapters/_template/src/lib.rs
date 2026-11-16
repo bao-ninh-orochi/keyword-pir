@@ -26,7 +26,6 @@
 //! `delta_R <= (capacity - 1) 2^-f`. An absent key is accepted if any of the `capacity` slots matches (a free
 //! slot holds the fingerprint 0): `xi_R <= capacity 2^-f`. The overflow probability of the build is not in
 //! `delta_R`: an overflow is retried or reported as [`Error::Build`], never decoded wrongly.
-#![warn(missing_debug_implementations)]
 use keyword_pir_core::ct::ct_eq_u64_mask;
 use keyword_pir_core::num::{u64_of, usize_of};
 use keyword_pir_core::{

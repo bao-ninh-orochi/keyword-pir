@@ -6,7 +6,6 @@
 //! Depends on `keyword-pir-core` (and the hash crate for fingerprints) only.
 //!
 //! Server work is described as "Answer runs k times, each on a database of N cells".
-#![warn(missing_debug_implementations)]
 pub mod bounds;
 pub mod costs;
 pub mod inputs;

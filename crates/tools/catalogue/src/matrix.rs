@@ -7,7 +7,7 @@
 use crate::convert::parse_resolved;
 use keyword_pir_core::{ConstructionKind, Result};
 use keyword_pir_recipe::{Construction, Flavor};
-use keyword_pir_registry::{AdapterExpr, Registry, Verdict, WhyNot};
+use keyword_pir_registry::{ExprNode, Registry, Verdict, WhyNot};
 
 /// The rows of the matrix: every adapter expression of the zoo, the excerpt that `docs/compat-matrix.md` prints, and the
 /// expressions that show a refusal (`E-TAU`, `E-UNSERVABLE`).
@@ -71,7 +71,7 @@ pub fn flavor_of(pir: &str) -> Option<Flavor> {
 ///
 /// # Errors
 /// [`keyword_pir_core::Error::InvalidParams`] for an unknown PIR or a row that does not parse.
-pub fn resolve_row(row: &str, pir: &str) -> Result<(String, AdapterExpr)> {
+pub fn resolve_row(row: &str, pir: &str) -> Result<(String, ExprNode)> {
     let flavor = flavor_of(pir)
         .ok_or_else(|| keyword_pir_core::Error::invalid(format!("unknown PIR `{pir}`")))?;
     let (_, reg) = parse_resolved(row, flavor)?;
@@ -88,7 +88,7 @@ pub fn cell(
     kind: ConstructionKind,
     pir: &str,
     m: u64,
-) -> Result<(AdapterExpr, Verdict)> {
+) -> Result<(ExprNode, Verdict)> {
     let (_, expr) = resolve_row(row, pir)?;
     let v = reg.evaluate(kind, pir, &expr, m)?;
     Ok((expr, v))
@@ -104,13 +104,13 @@ pub fn why_not(
     reg: &Registry,
     kind: ConstructionKind,
     pir: &str,
-    expr: &AdapterExpr,
+    expr: &ExprNode,
     m: u64,
     limit: usize,
 ) -> Result<WhyNot> {
     let flavor = flavor_of(pir)
         .ok_or_else(|| keyword_pir_core::Error::invalid(format!("unknown PIR `{pir}`")))?;
-    let canon = |e: &AdapterExpr| {
+    let canon = |e: &ExprNode| {
         parse_resolved(&e.to_string(), flavor).map_or_else(|_| e.clone(), |(_, reg)| reg)
     };
     reg.why_not_with(kind, pir, expr, m, limit, &canon)

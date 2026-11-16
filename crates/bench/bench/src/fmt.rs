@@ -1,7 +1,7 @@
 // PORTED-FROM: LanePIR crates/lanepir-bench/src/fmt.rs @ 13b6a5a4cc3f17970893baf998638be9bd0509ad (Apache-2.0)
 // Changed: the two D40 corrections (`time_ms` prints one decimal at every magnitude, `map_kb` is an integer) and the thin-space grouping of sizes of 1000 and over (`size_tex`, S4 D3); `cells_m` added (later removed with the two-table report); the placement-study formatters (full-lane percentages, tests, unplaced) are dropped.
 
-//! The paper's print rules (09 section 8): how every quantity in `tables.tex` and the prose is rounded and
+//! The paper's print rules (`docs/paper-numbers.md`): how every quantity in `tables.tex` and the prose is rounded and
 //! rendered. Every function is a pure, total `String`-returning formatter over an already converted `f64` or
 //! count; none reads a CSV or knows a paper id. A tier is chosen on the *rounded* value, so a value that rounds
 //! up to the next tier prints in that tier (`9.996` gives `10.0`, `999.96` gives `1000`). The golden tests below

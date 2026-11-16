@@ -372,7 +372,7 @@ fn every_leaf_under_every_compiler_agrees_with_the_matrix() {
         }
         for c in r.compilers() {
             let expr =
-                keyword_pir_registry::AdapterExpr::leaf(leaf.meta.id, leaf_params(leaf.meta.id))
+                keyword_pir_registry::ExprNode::leaf(leaf.meta.id, leaf_params(leaf.meta.id))
                     .wrap(c.meta.id, compiler_params(c.meta.id));
             for kind in CONSTRUCTIONS {
                 for pir in PIRS {

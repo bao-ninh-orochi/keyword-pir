@@ -12,11 +12,11 @@ use keyword_pir_testkit::toys::*;
 use support::*;
 
 /// Label of the second form of the default instance.
-const LABEL: &str = "subgaussian";
+const LABEL: BoundLabel = BoundLabel::SubGaussian;
 
 /// Exactly `MockPir`, plus a second sum form one bit below the paper form, reported under the given label.
 #[derive(Clone, Debug)]
-struct WithAlt(MockPir, &'static str);
+struct WithAlt(MockPir, BoundLabel);
 
 fn below(v: Log2Prob) -> Result<Log2Prob> {
     Log2Prob::new(v.log2() - 1.0)
@@ -110,7 +110,7 @@ impl AdditivePir for WithAlt {
     fn plan_sum(&self, shapes: &[DbShape]) -> Result<Log2Prob> {
         self.0.plan_sum(shapes)
     }
-    fn plan_sum_alt(&self, shapes: &[DbShape]) -> Result<Option<(&'static str, Log2Prob)>> {
+    fn plan_sum_alt(&self, shapes: &[DbShape]) -> Result<Option<(BoundLabel, Log2Prob)>> {
         Ok(Some((self.1, below(self.0.plan_sum(shapes)?)?)))
     }
     fn answer_partial(
@@ -153,7 +153,7 @@ impl AdditivePir for WithAlt {
     fn log2_correctness_sum_alt(
         &self,
         pps: &[&Self::Public],
-    ) -> Result<Option<(&'static str, Log2Prob)>> {
+    ) -> Result<Option<(BoundLabel, Log2Prob)>> {
         Ok(Some((self.1, below(self.0.log2_correctness_sum(pps)?)?)))
     }
 }
@@ -208,12 +208,10 @@ fn a_pir_without_a_second_form_plans_none() {
 /// #112: the label a PIR reports for its second form reaches `Bounds`; it is not relabelled sub-Gaussian.
 #[test]
 fn the_alt_label_of_the_pir_reaches_the_bounds() {
-    for (name, want) in [
-        ("subgaussian", BoundLabel::SubGaussian),
-        ("paper", BoundLabel::Paper),
-    ] {
+    for want in [BoundLabel::SubGaussian, BoundLabel::Paper] {
+        let name = want.name();
         let red = HomomorphicReduction::new(
-            WithAlt(MockPir::new(8), name),
+            WithAlt(MockPir::new(8), want),
             Interleave::new(ToyBff::new(3, 32)),
         )
         .unwrap();
@@ -232,18 +230,7 @@ fn the_alt_label_of_the_pir_reaches_the_bounds() {
     }
 }
 
-/// A form name that no `BoundLabel` denotes is refused, not relabelled.
-#[test]
-fn an_unknown_alt_label_is_refused() {
-    let red = HomomorphicReduction::new(
-        WithAlt(MockPir::new(8), "mystery"),
-        Interleave::new(ToyBff::new(3, 32)),
-    )
-    .unwrap();
-    let (_kv, s) = setup(&red, 120, 1);
-    assert!(red.bounds(&s.public).is_err());
-}
-
+/// The names of the two labels: `from_name` maps each back, and the two paper names of a `PirBounds` form too.
 #[test]
 fn bound_label_names_round_trip() {
     for l in [BoundLabel::Paper, BoundLabel::SubGaussian] {

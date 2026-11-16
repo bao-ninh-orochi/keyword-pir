@@ -2,7 +2,7 @@
 //! "Matrix and why-not"): another compiler chain around the same root, another root under the same chain, another
 //! construction, or another PIR; ranked by edit
 //! distance, then typical cost, then `ok` before `ok*`, then spelling (so the order is deterministic).
-use crate::matrix::{AdapterExpr, Cell, Verdict};
+use crate::matrix::{Cell, ExprNode, Verdict};
 use crate::params::ParamMap;
 use crate::registry::Registry;
 use keyword_pir_core::{ConstructionKind, Result};
@@ -11,7 +11,7 @@ use keyword_pir_core::{ConstructionKind, Result};
 #[derive(Clone, Debug, PartialEq)]
 pub enum Edit {
     /// A different adapter expression with the same root.
-    Adapter(AdapterExpr),
+    Adapter(ExprNode),
     /// A different construction.
     Construction(ConstructionKind),
     /// A different PIR (its id).
@@ -56,7 +56,7 @@ fn levenshtein(a: &[String], b: &[String]) -> usize {
 impl Registry {
     /// Adapter expressions with the root of `expr`: the bare leaf and up to two compilers around it, with
     /// default parameters and, for a required one, each suggested value (`ParamSpec::suggest`).
-    fn candidate_exprs(&self, expr: &AdapterExpr) -> Vec<AdapterExpr> {
+    fn candidate_exprs(&self, expr: &ExprNode) -> Vec<ExprNode> {
         let root = expr.root().clone();
         let mut out = vec![root.clone()];
         let mut layer = vec![root];
@@ -76,10 +76,10 @@ impl Registry {
     }
 
     /// The same compiler chain around a different leaf.
-    fn swap_root(expr: &AdapterExpr, leaf: AdapterExpr) -> AdapterExpr {
+    fn swap_root(expr: &ExprNode, leaf: ExprNode) -> ExprNode {
         match &expr.inner {
             None => leaf,
-            Some(i) => AdapterExpr {
+            Some(i) => ExprNode {
                 id: expr.id.clone(),
                 params: expr.params.clone(),
                 inner: Some(Box::new(Self::swap_root(i, leaf))),
@@ -95,11 +95,11 @@ impl Registry {
         &self,
         kind: ConstructionKind,
         pir: &str,
-        expr: &AdapterExpr,
+        expr: &ExprNode,
         ref_m: u64,
         limit: usize,
     ) -> Result<WhyNot> {
-        self.why_not_with(kind, pir, expr, ref_m, limit, &AdapterExpr::clone)
+        self.why_not_with(kind, pir, expr, ref_m, limit, &ExprNode::clone)
     }
 
     /// [`Registry::why_not`] with `canon` applied to every adapter candidate before it is evaluated and listed.
@@ -112,10 +112,10 @@ impl Registry {
         &self,
         kind: ConstructionKind,
         pir: &str,
-        expr: &AdapterExpr,
+        expr: &ExprNode,
         ref_m: u64,
         limit: usize,
-        canon: &dyn Fn(&AdapterExpr) -> AdapterExpr,
+        canon: &dyn Fn(&ExprNode) -> ExprNode,
     ) -> Result<WhyNot> {
         let verdict = self.evaluate(kind, pir, expr, ref_m)?;
         if verdict.is_valid() {
@@ -124,7 +124,7 @@ impl Registry {
                 suggestions: Vec::new(),
             });
         }
-        let nodes = |e: &AdapterExpr| {
+        let nodes = |e: &ExprNode| {
             e.chain().len() as f64 + self.adapter(&e.root().id).map_or(1.0, |a| a.typical_e.lo)
         };
         let mut out = Vec::new();
@@ -153,7 +153,7 @@ impl Registry {
             let Some(p) = ParamMap::defaults(a.params) else {
                 continue;
             };
-            let cand = canon(&Self::swap_root(expr, AdapterExpr::leaf(a.meta.id, p)));
+            let cand = canon(&Self::swap_root(expr, ExprNode::leaf(a.meta.id, p)));
             if let Ok(v) = self.evaluate(kind, pir, &cand, ref_m) {
                 if v.is_valid() {
                     out.push(Suggestion {

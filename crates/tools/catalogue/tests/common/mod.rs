@@ -4,7 +4,7 @@
 use keyword_pir_catalogue::{assemble, build_pir, builtin, register_recipes};
 use keyword_pir_core::rand_core::SeedableRng;
 use keyword_pir_core::{BuildCtx, ConstructionKind, Seed, VecKv};
-use keyword_pir_registry::{AdapterExpr, Cell, ParamMap, Registry, Verdict};
+use keyword_pir_registry::{Cell, ExprNode, ParamMap, Registry, Verdict};
 use rand_chacha::ChaCha20Rng;
 
 /// `builtin()` plus the zoo triples of the embedded recipes.
@@ -55,7 +55,7 @@ pub fn assemble_and_roundtrip(
     r: &Registry,
     kind: ConstructionKind,
     pir: &str,
-    expr: &AdapterExpr,
+    expr: &ExprNode,
 ) -> Result<(), String> {
     const M: usize = 600;
     const VB: usize = 16;
@@ -103,7 +103,7 @@ pub fn agree(
     r: &Registry,
     kind: ConstructionKind,
     pir: &str,
-    expr: &AdapterExpr,
+    expr: &ExprNode,
     v: &Verdict,
 ) -> Result<(), String> {
     let at = format!("{kind:?} x {pir} x {expr}");

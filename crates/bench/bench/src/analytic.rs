@@ -1,4 +1,4 @@
-//! The memory model of the pre-flight (09 section 3): the peak live bytes of an untimed preamble, in four phases,
+//! The memory model of the pre-flight (`docs/bench.md`): the peak live bytes of an untimed preamble, in four phases,
 //! from the plan's cost columns alone (no filter is built, no database allocated).
 //!
 //! The model follows the one of `ibff-bench` (`analytic.rs`). With `m` keys, value length `l`, `N` cells of width
@@ -125,7 +125,7 @@ mod tests {
             e.pool_bytes,
         ];
         assert_eq!(e.peak_bytes, all.into_iter().max().unwrap());
-        // The A matrix of the d = 4, 1 kB, tall case is about 7.1 GB (09 section 11).
+        // The A matrix of the d = 4, 1 kB, tall case is about 7.1 GB (`REPRODUCIBILITY.md`).
         assert!(e.setup_bytes > 7_000_000_000, "{e:?}");
         assert!(e.peak_bytes < 30_000_000_000, "{e:?}");
         let mut c = cost();
