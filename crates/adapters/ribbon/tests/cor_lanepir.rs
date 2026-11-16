@@ -131,7 +131,9 @@ fn check_bounds(b: &Bounds, lanes: u32) {
 /// The plan tolerance of the lane suites, per tier (#204). The model matches the built shape at the
 /// tiny tier (`m` = 50 and 200: measured drift 0) and within 11 percent at `m` = 2000 and 20 000
 /// (measured 0.1095 for the any-lane `rows * lanes`, from the small and heavy tiers); the margins
-/// are 0.05 and 0.12, so a planner that is off by half in `rho` fails every tier.
+/// are 0.05 and 0.12. A planner that is off by half in `rho` fails the Small and Heavy tiers (checked with a
+/// x1.5 mutant of the `FitSquare` model: `query_bytes` planned 1336, built 808, tolerance 0.12). At the Tiny tier
+/// the structure's minimum row count fixes `rho` at `m` = 50 and 200, so no tolerance can see it there.
 fn plan_tolerance() -> f64 {
     match Tier::from_env() {
         Tier::Tiny => 0.05,
@@ -139,15 +141,24 @@ fn plan_tolerance() -> f64 {
     }
 }
 
+/// Per column (#204): only `query_bytes` (which follows the modelled `rho`) may drift; the answer and the hint are
+/// exact at every tier (measured drift 0 at m = 200, 2000 and 20 000, for both flavors), so a planner that is off
+/// in the lane count or the width fails those columns at once.
+fn exact_columns() -> [(&'static str, f64); 2] {
+    [("answer_bytes", 0.0), ("hint_bytes", 0.0)]
+}
+
 keyword_pir_conformance!(
     lanepir_s_conformance,
     LinearReduction::new(Counting::new(SimplePir::tiny()), lane_s()).unwrap(),
     counters = |r| r.pir().counters(),
-    plan_tolerance = plan_tolerance()
+    plan_tolerance = plan_tolerance(),
+    column_tolerance = exact_columns()
 );
 keyword_pir_conformance!(
     lanepir_f_conformance,
     LinearReduction::new(Counting::new(FrodoPir::tiny()), lane_f()).unwrap(),
     counters = |r| r.pir().counters(),
-    plan_tolerance = plan_tolerance()
+    plan_tolerance = plan_tolerance(),
+    column_tolerance = exact_columns()
 );

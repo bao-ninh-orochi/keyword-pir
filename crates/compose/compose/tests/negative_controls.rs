@@ -491,4 +491,23 @@ fn a_planned_cost_that_misses_the_built_bytes_is_caught() {
     let mut loose = knobs("ctl-plan");
     loose.plan_tolerance = 0.5;
     keyword::plan_vs_built(&red, &loose).unwrap();
+    // Per column (#204): a column held to its own tolerance of 0 trips although the global one is loose ...
+    let mut strict = knobs("ctl-plan");
+    strict.plan_tolerance = 0.5;
+    strict.column_tolerance = vec![
+        ("query_bytes", 0.0),
+        ("answer_bytes", 0.0),
+        ("hint_bytes", 0.0),
+    ];
+    trips(keyword::plan_vs_built(&red, &strict), FailureKind::KwCosts);
+    // ... and a loose column passes under a global tolerance of 0 (the columns that drift are loosened one by one).
+    let mut per_column = knobs("ctl-plan");
+    per_column.column_tolerance = vec![
+        ("query_bytes", 0.5),
+        ("answer_bytes", 0.5),
+        ("hint_bytes", 0.5),
+    ];
+    keyword::plan_vs_built(&red, &per_column).unwrap();
+    assert_eq!(per_column.tolerance_of("query_bytes"), 0.5);
+    assert_eq!(per_column.tolerance_of("n_cells"), 0.0);
 }

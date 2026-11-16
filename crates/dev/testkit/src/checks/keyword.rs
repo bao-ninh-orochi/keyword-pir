@@ -326,11 +326,12 @@ pub fn plan_vs_built<K: KeywordPir>(kp: &K, k: &Knobs) -> Check {
                 PROP,
                 FailureKind::KwCosts,
                 0,
-                d.rel <= k.plan_tolerance,
-                "column {}: planned {} != built {}",
+                d.rel <= k.tolerance_of(d.column),
+                "column {}: planned {} != built {} (tolerance {})",
                 d.column,
                 d.planned,
-                d.built
+                d.built,
+                k.tolerance_of(d.column)
             );
         }
     }

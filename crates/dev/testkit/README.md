@@ -14,7 +14,10 @@ Each macro expands to `mod <suite>` of `#[test]` functions, one per property; ea
 `checks::<area>::<property>(&X, &Knobs) -> Result<(), Failure>`. Options after the constructor are
 `key = value` pairs (`small_f`, `mismatch`, `hand_sum`, `digest`, `expect`, `counters`, and the knobs `cap`,
 `skip`, `stateful`, `exact_xi`, `empty_store_ok`, `kappa`, `value_len`, `min_store`, `max_support`,
-`plan_tolerance`). `exact_xi` adds the two-sided law (absent-key rate within `[xi/4, xi]`) to the adapter
+`plan_tolerance`, `column_tolerance = [(column, tol)]`). `plan_tolerance` bounds every byte column of the
+keyword-level `plan_vs_built`; `column_tolerance` holds a named column (`query_bytes`, `answer_bytes`,
+`hint_bytes`) to its own bound (the LanePIR suites keep answer and hint exact and let only `query_bytes` follow the
+modelled `rho`). `exact_xi` adds the two-sided law (absent-key rate within `[xi/4, xi]`) to the adapter
 suites whose `xi` is exact (the toys); `kappa` and `value_len` move an adapter or keyword suite off the default
 `kappa = 8`, 16-byte values (the toys also run at 9 and 32); `max_support` is the declared support bound of a
 linear adapter's query. Knobs that no suite set (`seedless`, `secret_free`, `d_max`) were removed. A check that
