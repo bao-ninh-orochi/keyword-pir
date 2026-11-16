@@ -139,8 +139,8 @@ pub struct AnswerArgs {
     #[arg(long)]
     pub seed: Option<u64>,
 
-    /// Present and absent keys of the self-check (clears `contract` unless 16).
-    #[arg(long)]
+    /// Present and absent keys of the self-check, at least 1 (clears `contract` unless 16).
+    #[arg(long, value_parser = parse_selfcheck_keys)]
     pub selfcheck_keys: Option<usize>,
 }
 
@@ -339,7 +339,19 @@ pub enum Cmd {
     },
 }
 
-/// Parse `1..5` (inclusive) or `1,2,3`.
+/// The value of `--selfcheck-keys`: a count of at least 1, so that something is decoded and sized.
+fn parse_selfcheck_keys(s: &str) -> Result<usize, String> {
+    match s.parse::<usize>() {
+        Ok(n) if n >= 1 => Ok(n),
+        _ => Err(format!("`{s}` is not a number of keys, at least 1")),
+    }
+}
+
+/// The most seeds one `a..b` range may name: it is expanded into a `Vec`, so an unbounded range would allocate
+/// without limit.
+pub const MAX_SEEDS: u64 = 10_000;
+
+/// Parse `1..5` (inclusive; at most [`MAX_SEEDS`] seeds) or `1,2,3`.
 ///
 /// # Errors
 /// [`BenchError::InvalidArgs`] for anything else.
@@ -348,8 +360,11 @@ pub fn parse_seeds(s: &str) -> Result<Vec<u64>, BenchError> {
         what: format!("seeds `{s}`: use a..b (inclusive) or a,b,c"),
     };
     if let Some((a, b)) = s.split_once("..") {
-        let (a, b): (u64, u64) = (a.parse().map_err(|_| bad())?, b.parse().map_err(|_| bad())?);
-        if a > b {
+        let (a, b): (u64, u64) = (
+            a.trim().parse().map_err(|_| bad())?,
+            b.trim().parse().map_err(|_| bad())?,
+        );
+        if a > b || b - a >= MAX_SEEDS {
             return Err(bad());
         }
         return Ok((a..=b).collect());
@@ -388,10 +403,31 @@ mod tests {
     }
 
     #[test]
+    fn selfcheck_keys_must_be_at_least_one() {
+        let ok =
+            AnswerArgs::try_parse_from(["answer", "--recipe", "dev-s", "--selfcheck-keys", "4"]);
+        assert_eq!(ok.unwrap().selfcheck_keys, Some(4));
+        for bad in ["0", "-1", "x"] {
+            let e = AnswerArgs::try_parse_from([
+                "answer",
+                "--recipe",
+                "dev-s",
+                "--selfcheck-keys",
+                bad,
+            ]);
+            assert!(e.is_err(), "{bad}");
+        }
+    }
+
+    #[test]
     fn seeds_parse_as_ranges_and_lists() {
         assert_eq!(parse_seeds("1..3").unwrap(), [1, 2, 3]);
         assert_eq!(parse_seeds("4,9").unwrap(), [4, 9]);
         assert!(parse_seeds("3..1").is_err());
+        assert_eq!(parse_seeds(" 1 .. 3 ").unwrap(), [1, 2, 3]);
+        assert_eq!(parse_seeds("1..10000").unwrap().len(), 10_000);
+        assert!(parse_seeds("1..10001").is_err());
+        assert!(parse_seeds("0..18446744073709551615").is_err());
         assert!(parse_seeds("x").is_err());
     }
 

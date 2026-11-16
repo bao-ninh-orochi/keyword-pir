@@ -2,8 +2,8 @@
 // Changed: the default memory ceiling is 90 percent of RAM (09 section 3; LanePIR used 85); `memory_estimate` (the four phases of ibff's analytic model) feeds `preflight_memory` from plan sizes; `lanepir` strings renamed; the default-refusal unit test exists in a debug and a release twin; `assert_single_threaded` re-reads the thread count for a bounded grace period (`settle_thread_count`) before failing, because a joined thread can stay visible in `/proc` briefly after `join` returns.
 
 //! Pre-flight guards: [`crate::guard::refuse_debug_build`], [`crate::guard::assert_single_threaded`],
-//! [`crate::guard::preflight_memory`], [`crate::guard::physical_memory`] (`docs/paper-numbers.md`
-//! §2.7). Every check here runs before (or, for
+//! [`crate::guard::preflight_memory`], [`crate::guard::physical_memory`] (`docs/bench.md`, "The measurement
+//! contract"). Every check here runs before (or, for
 //! [`crate::guard::assert_single_threaded`], immediately before) a timed region starts,
 //! and returns [`crate::error::BenchError`] rather than exiting the process itself — the
 //! caller (a bench or binary `main`) decides how to report the failure and
@@ -25,7 +25,8 @@ use crate::error::BenchError;
 
 /// Refuse to proceed if this binary was built without `--release`
 /// (`cfg!(debug_assertions)`), unless `allow_debug` is set. A debug build's
-/// timings are not contract-conforming (`docs/paper-numbers.md` §1.1) —
+/// timings are not contract-conforming (`docs/bench.md`, "The measurement
+/// contract") —
 /// missing inlining and overflow/bounds checks the release profile turns
 /// off make every number meaningless for the paper, so the default is to
 /// refuse outright rather than merely warn.
@@ -57,7 +58,7 @@ pub enum ThreadCheck {
     Single,
     /// This platform has no way to check (not Linux); the caller proceeds
     /// on trust, as the paper's own methodology notes
-    /// (`docs/paper-numbers.md` §2.7).
+    /// (`docs/bench.md`, "The measurement contract").
     Unchecked,
 }
 
@@ -119,7 +120,7 @@ fn settle_thread_count(
 
 /// Require exactly one OS thread in this process, read from
 /// `/proc/self/status`'s `Threads:` line, right before a timed region
-/// starts (`docs/paper-numbers.md` §2.7: a stray parallel path leaking
+/// starts (`docs/bench.md`, "The measurement contract": a stray parallel path leaking
 /// into a timed region). On a non-Linux platform (there is no `/proc`)
 /// this cannot be checked and always succeeds as [`ThreadCheck::Unchecked`].
 ///
@@ -282,6 +283,95 @@ impl CpuWatch {
     pub fn totals(&self) -> (f64, f64) {
         (self.cpu, self.wall)
     }
+
+    /// What the watch found, for the run record: [`ThreadVerdict::Violated`], [`ThreadVerdict::Single`] (the CPU
+    /// time of at least one region was compared and fits one thread) or [`ThreadVerdict::Unchecked`] (the watch
+    /// was off, or the CPU time cannot be read here, so nothing was compared).
+    #[must_use]
+    pub fn verdict(&self) -> ThreadVerdict {
+        if self.violated() {
+            ThreadVerdict::Violated
+        } else if self.regions > 0 {
+            ThreadVerdict::Single
+        } else {
+            ThreadVerdict::Unchecked
+        }
+    }
+}
+
+/// The verdict of a [`CpuWatch`], recorded in `run.json` as `threads_check` so that a row measured where nothing
+/// could be checked says so (F-BENA-12).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ThreadVerdict {
+    /// The CPU time of the timed regions fits one thread.
+    Single,
+    /// The timed regions used more CPU time than one thread can.
+    Violated,
+    /// Nothing was compared (the watch was off, or not Linux).
+    Unchecked,
+}
+
+impl ThreadVerdict {
+    /// `single`, `violated` or `unchecked`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Single => "single",
+            Self::Violated => "violated",
+            Self::Unchecked => "unchecked",
+        }
+    }
+}
+
+/// The CPU affinity and the frequency governor of the machine at the start of a run, for the run record
+/// (F-BENA-12). Linux only; `unknown` where they cannot be read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MachineState {
+    /// `Cpus_allowed_list` of `/proc/self/status` (`0-7`).
+    pub cpu_affinity: String,
+    /// The distinct `scaling_governor` values of the cpus, joined by `+` (`performance`).
+    pub governor: String,
+}
+
+impl MachineState {
+    /// Read it now.
+    #[must_use]
+    pub fn read() -> Self {
+        let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+        let mut governors: Vec<String> = Vec::new();
+        if let Ok(dir) = std::fs::read_dir("/sys/devices/system/cpu") {
+            for e in dir.filter_map(Result::ok) {
+                if let Ok(g) = std::fs::read_to_string(e.path().join("cpufreq/scaling_governor")) {
+                    governors.push(g);
+                }
+            }
+        }
+        Self::from_texts(&status, &governors)
+    }
+
+    /// From the text of `/proc/self/status` and the governor files. Pure, so it is tested on any host.
+    #[must_use]
+    pub fn from_texts(status: &str, governors: &[String]) -> Self {
+        let cpu_affinity = status
+            .lines()
+            .find_map(|l| l.strip_prefix("Cpus_allowed_list:"))
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| "unknown".to_string());
+        let mut distinct: Vec<&str> = governors.iter().map(|g| g.trim()).collect();
+        distinct.retain(|g| !g.is_empty());
+        distinct.sort_unstable();
+        distinct.dedup();
+        let governor = if distinct.is_empty() {
+            "unknown".to_string()
+        } else {
+            distinct.join("+")
+        };
+        Self {
+            cpu_affinity,
+            governor,
+        }
+    }
 }
 
 // ---------------------------------------------------------------------
@@ -291,7 +381,7 @@ impl CpuWatch {
 /// Bytes in one GiB (2^30). A soft memory ceiling is this crate's own
 /// operational safety margin, not a paper-printed size, so
 /// [`preflight_memory`] and [`physical_memory`] use binary units
-/// throughout — matching `CommonArgs::max_mem_gb`'s own doc comment
+/// throughout — matching `Common::max_mem_gb`'s own doc comment
 /// (`cli.rs`: "in GiB"), despite its `_gb`-suffixed name. This is distinct
 /// from `fmt.rs`'s decimal-SI kB/MB, which format sizes the paper prints.
 const GIB: f64 = 1_073_741_824.0;
@@ -395,8 +485,8 @@ pub fn physical_memory() -> Result<u64, BenchError> {
     })
 }
 
-/// The default `--max-mem-gb` ceiling when the flag is not given: 0.85 ×
-/// [`physical_memory`], in GiB (`docs/paper-numbers.md` §2.7).
+/// The default `--max-mem-gb` ceiling when the flag is not given: 0.90 ×
+/// [`physical_memory`], in GiB ([`DEFAULT_MEM_FRACTION`]).
 ///
 /// # Errors
 ///
@@ -504,6 +594,47 @@ mod tests {
             THREAD_GRACE,
         );
         (r, reads, slept)
+    }
+
+    #[test]
+    fn a_watch_says_what_it_compared() {
+        let mut off = CpuWatch::new(false);
+        off.after(Some(0.0), std::time::Duration::from_secs(1));
+        assert_eq!(off.verdict(), ThreadVerdict::Unchecked);
+        let mut on = CpuWatch::new(true);
+        assert_eq!(on.verdict(), ThreadVerdict::Unchecked, "no region yet");
+        on.after(Some(0.0), std::time::Duration::from_secs(1));
+        // `after` reads the live CPU time, which is `None` off Linux: the verdict then stays `unchecked`.
+        if process_cpu_secs().is_some() {
+            assert_ne!(on.verdict(), ThreadVerdict::Unchecked);
+        } else {
+            assert_eq!(on.verdict(), ThreadVerdict::Unchecked);
+        }
+        on.regions = 1;
+        on.cpu = 4.0;
+        on.wall = 1.0;
+        assert_eq!(on.verdict(), ThreadVerdict::Violated);
+        on.cpu = 1.0;
+        assert_eq!(on.verdict(), ThreadVerdict::Single);
+        assert_eq!(ThreadVerdict::Violated.as_str(), "violated");
+    }
+
+    #[test]
+    fn affinity_and_governor_are_read_from_their_texts() {
+        let st = "Name:\tbench\nCpus_allowed:\tff\nCpus_allowed_list:\t0-7\n";
+        let gov = [
+            "performance\n".to_string(),
+            "performance\n".into(),
+            "powersave\n".into(),
+        ];
+        let m = MachineState::from_texts(st, &gov);
+        assert_eq!(m.cpu_affinity, "0-7");
+        assert_eq!(m.governor, "performance+powersave");
+        let none = MachineState::from_texts("", &[]);
+        assert_eq!(
+            (none.cpu_affinity.as_str(), none.governor.as_str()),
+            ("unknown", "unknown")
+        );
     }
 
     #[test]

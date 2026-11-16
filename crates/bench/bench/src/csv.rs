@@ -31,7 +31,8 @@ use crate::measure::Measured;
 pub enum Kind {
     /// `answer.csv`, `setup.csv`, `params.csv` or `expansion.csv`.
     Bench(Bench),
-    /// `appb.csv` (the count of Appendix B; a fifth schema, S4 Q3).
+    /// `appb.csv` (the count of Appendix B). Its columns, schema id and `schema/appb.v1.toml` come from
+    /// `keyword_pir_recipe::result::appb_columns`, like the other four.
     Appb,
 }
 
@@ -41,14 +42,17 @@ impl Kind {
     pub fn name(self) -> &'static str {
         match self {
             Kind::Bench(b) => b.as_str(),
-            Kind::Appb => "appb",
+            Kind::Appb => result::APPB,
         }
     }
 
     /// The value of the `schema` column.
     #[must_use]
     pub fn schema_id(self) -> String {
-        format!("keyword-pir/{}/v1", self.name())
+        match self {
+            Kind::Bench(_) => format!("keyword-pir/{}/v1", self.name()),
+            Kind::Appb => result::appb_schema_id(),
+        }
     }
 
     /// The columns in header order.
@@ -56,7 +60,7 @@ impl Kind {
     pub fn columns(self) -> Vec<Column> {
         match self {
             Kind::Bench(b) => result::columns(b),
-            Kind::Appb => appb_columns(),
+            Kind::Appb => result::appb_columns(),
         }
     }
 
@@ -69,49 +73,6 @@ impl Kind {
             .collect::<Vec<_>>()
             .join(",")
     }
-}
-
-/// The columns of `appb.csv`: the 16 provenance columns of 09 section 5, then the count.
-fn appb_columns() -> Vec<Column> {
-    let mut cols: Vec<Column> = result::columns(Bench::Expansion)
-        .into_iter()
-        .filter(|c| c.group == "provenance")
-        .collect();
-    let extra: [(&'static str, ColType, &'static str); 12] = [
-        ("m", ColType::Int, "number of keys"),
-        ("arity", ColType::Int, "BFF arity"),
-        ("seed", ColType::Int, "seed"),
-        ("array_len", ColType::Int, "cells of the BFF"),
-        ("w", ColType::Int, "record width in Z_p elements"),
-        ("lanes", ColType::Int, "lanes L of the row-major layout"),
-        (
-            "same_lane",
-            ColType::Int,
-            "keys whose probes share one lane",
-        ),
-        (
-            "expected_same_lane",
-            ColType::Float,
-            "m times the probability that the probes share a lane",
-        ),
-        ("same_row", ColType::Int, "keys whose probes share one row"),
-        (
-            "lane_or_row",
-            ColType::Int,
-            "keys with a shared lane or a shared row",
-        ),
-        ("wall_s", ColType::Float, "wall-clock seconds"),
-        ("jobs", ColType::Int, "parallel workers"),
-    ];
-    for (name, ty, doc) in extra {
-        cols.push(Column {
-            name,
-            group: "appb",
-            ty,
-            doc,
-        });
-    }
-    cols
 }
 
 /// A row under construction: values are set by column name.
@@ -346,7 +307,8 @@ pub fn preflight(results_dir: &Path, kind: Kind) -> Result<(), BenchError> {
     header_is_fresh(&path, kind).map(|_| ())
 }
 
-/// True if the file at `path` is new or empty (it needs a header); an error if its header is not `kind`'s.
+/// True if the file at `path` is new or empty (it needs a header); an error if its header is not `kind`'s, or if
+/// it does not end in a newline (a writer killed in the middle of a row, which the next row would be glued to).
 fn header_is_fresh(path: &Path, kind: Kind) -> Result<bool, BenchError> {
     let header = kind.header();
     match std::fs::read_to_string(path) {
@@ -358,6 +320,11 @@ fn header_is_fresh(path: &Path, kind: Kind) -> Result<bool, BenchError> {
                     path: path.display().to_string(),
                     expected: header,
                     found: found.to_string(),
+                });
+            }
+            if !text.ends_with('\n') {
+                return Err(BenchError::CsvTruncated {
+                    path: path.display().to_string(),
                 });
             }
             Ok(false)
@@ -386,19 +353,40 @@ impl Csv {
             )
         })?;
         let path = results_dir.join(format!("{}.csv", kind.name()));
-        let header = kind.header();
-        let fresh = header_is_fresh(&path, kind)?;
-        let mut file = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&path)
-            .map_err(|e| BenchError::io(format!("open {}", path.display()), &e))?;
+        let mut fresh = header_is_fresh(&path, kind)?;
+        let mut file = if fresh && !path.exists() {
+            // A new file is created exclusively, so two processes that both found none cannot both write a
+            // header: the loser opens the winner's file and checks its header instead.
+            match std::fs::OpenOptions::new()
+                .create_new(true)
+                .append(true)
+                .open(&path)
+            {
+                Ok(f) => f,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    fresh = header_is_fresh(&path, kind)?;
+                    Self::open_append(&path)?
+                }
+                Err(e) => return Err(BenchError::io(format!("create {}", path.display()), &e)),
+            }
+        } else {
+            Self::open_append(&path)?
+        };
         if fresh {
             use std::io::Write as _;
-            writeln!(file, "{header}")
+            // One write: a kill cannot leave a header without its newline.
+            file.write_all(format!("{}\n", kind.header()).as_bytes())
                 .map_err(|e| BenchError::io(format!("write header to {}", path.display()), &e))?;
         }
         Ok(Self { kind, file, path })
+    }
+
+    fn open_append(path: &Path) -> Result<std::fs::File, BenchError> {
+        std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .map_err(|e| BenchError::io(format!("open {}", path.display()), &e))
     }
 
     fn append(&mut self, row: &RowBuilder) -> Result<(), BenchError> {
@@ -411,9 +399,13 @@ impl Csv {
                 ),
             });
         }
-        let line = row.line()?;
+        let mut line = row.line()?;
+        line.push('\n');
         use std::io::Write as _;
-        writeln!(self.file, "{line}")
+        // One write of the row and its newline (the file is opened in append mode): a kill between the two
+        // halves cannot leave a row without its newline for the next process to glue its row to.
+        self.file
+            .write_all(line.as_bytes())
             .map_err(|e| BenchError::io(format!("append row to {}", self.path.display()), &e))
     }
 }
@@ -461,16 +453,17 @@ impl PaperSink {
     }
 
     /// Append a contract row. Accepted only if the proof says the run met the contract and the row agrees
-    /// (`contract = 1`, `non_contract` empty, `path = typed`, `insecure = 0`).
+    /// (`contract = 1`, `non_contract` empty, `path = typed`, `insecure = 0`, and the knob and timing columns
+    /// of [`Measured::columns`]).
     ///
     /// # Errors
     /// [`BenchError::ContractViolation`] naming what disagrees; [`BenchError::Schema`]; [`BenchError::Io`].
     pub fn append(&mut self, row: &RowBuilder, proof: &Measured) -> Result<(), BenchError> {
         let viol = |what: &str| BenchError::ContractViolation { what: what.into() };
-        if !proof.contract {
+        if !proof.contract() {
             return Err(viol(&format!(
                 "the run is non-contract ({}); it cannot enter the paper sink",
-                proof.non_contract.join(";")
+                proof.non_contract().join(";")
             )));
         }
         let expect = [
@@ -483,6 +476,16 @@ impl PaperSink {
             if row.get(col) != Some(want) {
                 return Err(viol(&format!(
                     "column `{col}` is {:?}, a paper row needs {want:?}",
+                    row.get(col)
+                )));
+            }
+        }
+        // The row is the run the proof vouches for: its knob and timing columns are the proof's, character for
+        // character, so a contract proof cannot carry a row with other numbers.
+        for (col, want) in proof.columns() {
+            if row.get(col) != Some(want.as_str()) {
+                return Err(viol(&format!(
+                    "column `{col}` is {:?}, the proof's run has {want:?}",
                     row.get(col)
                 )));
             }
@@ -581,14 +584,58 @@ mod tests {
         r
     }
 
+    /// The columns a row must carry to match `proof`, plus the flag columns of a typed, secure contract row.
+    fn paper_columns(proof: &Measured) -> Vec<(&'static str, String)> {
+        let mut v: Vec<(&'static str, String)> = vec![
+            ("contract", "1".into()),
+            ("non_contract", String::new()),
+            ("path", "typed".into()),
+        ];
+        v.extend(proof.columns());
+        v
+    }
+
+    fn row_with(kind: Kind, cols: &[(&'static str, String)]) -> RowBuilder {
+        let borrowed: Vec<(&str, &str)> = cols.iter().map(|(n, v)| (*n, v.as_str())).collect();
+        full_row(kind, &borrowed)
+    }
+
+    #[test]
+    fn a_row_with_other_numbers_than_its_proof_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let answer = Kind::Bench(Bench::Answer);
+        let good = Measured::fake_for_tests(true);
+        let mut paper = PaperSink::open(dir.path()).unwrap();
+        // Each knob and timing column, changed alone, is refused and names the column.
+        for (col, _) in good.columns() {
+            let mut cols = paper_columns(&good);
+            for c in &mut cols {
+                if c.0 == col {
+                    c.1 = "12345".into();
+                }
+            }
+            let err = paper
+                .append(&row_with(answer, &cols), &good)
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains(&format!("`{col}`")), "{col}: {err}");
+        }
+        assert!(
+            !std::fs::read_to_string(dir.path().join("answer.csv"))
+                .unwrap()
+                .contains("12345")
+        );
+        paper
+            .append(&row_with(answer, &paper_columns(&good)), &good)
+            .unwrap();
+    }
+
     #[test]
     fn only_a_contract_proof_lets_a_contract_row_into_the_paper_sink() {
         let dir = tempfile::tempdir().unwrap();
         let answer = Kind::Bench(Bench::Answer);
-        let contract_row = full_row(
-            answer,
-            &[("contract", "1"), ("non_contract", ""), ("path", "typed")],
-        );
+        let good = Measured::fake_for_tests(true);
+        let contract_row = row_with(answer, &paper_columns(&good));
         // The plain sink refuses a row that claims the contract without a proof.
         let mut plain = PlainSink::open(dir.path(), answer).unwrap();
         assert!(matches!(
@@ -602,7 +649,6 @@ mod tests {
             paper.append(&contract_row, &bad),
             Err(BenchError::ContractViolation { .. })
         ));
-        let good = Measured::fake_for_tests(true);
         let non_contract_row = full_row(answer, &[("contract", "0"), ("non_contract", "samples")]);
         assert!(matches!(
             paper.append(&non_contract_row, &good),
@@ -670,6 +716,51 @@ mod tests {
     }
 
     #[test]
+    fn a_file_that_does_not_end_in_a_newline_is_refused_before_the_next_row() {
+        let dir = tempfile::tempdir().unwrap();
+        let answer = Kind::Bench(Bench::Answer);
+        let path = dir.path().join("answer.csv");
+        // A killed writer: the header, then half a row.
+        std::fs::write(&path, format!("{}\nhalf,a,row", answer.header())).unwrap();
+        assert!(matches!(
+            preflight(dir.path(), answer),
+            Err(BenchError::CsvTruncated { .. })
+        ));
+        assert!(matches!(
+            PlainSink::open(dir.path(), answer),
+            Err(BenchError::CsvTruncated { .. })
+        ));
+        assert!(matches!(
+            PaperSink::open(dir.path()),
+            Err(BenchError::CsvTruncated { .. })
+        ));
+        // Nothing was appended to it.
+        assert!(
+            std::fs::read_to_string(&path)
+                .unwrap()
+                .ends_with("half,a,row")
+        );
+        // A header with its newline is fine, and so is a header-only file written by this code.
+        std::fs::write(&path, format!("{}\n", answer.header())).unwrap();
+        preflight(dir.path(), answer).unwrap();
+        // A header written by this code ends in a newline and a row is one line.
+        let fresh = tempfile::tempdir().unwrap();
+        let mut sink = PlainSink::open(fresh.path(), Kind::Bench(Bench::Params)).unwrap();
+        sink.append(&full_row(Kind::Bench(Bench::Params), &[]))
+            .unwrap();
+        let text = std::fs::read_to_string(fresh.path().join("params.csv")).unwrap();
+        assert!(text.ends_with('\n'));
+        assert_eq!(text.lines().count(), 2);
+        // A second open of that file finds the header and writes no second one.
+        let mut again = PlainSink::open(fresh.path(), Kind::Bench(Bench::Params)).unwrap();
+        again
+            .append(&full_row(Kind::Bench(Bench::Params), &[]))
+            .unwrap();
+        let text = std::fs::read_to_string(fresh.path().join("params.csv")).unwrap();
+        assert_eq!(text.lines().count(), 3);
+    }
+
+    #[test]
     fn preflight_checks_an_existing_header_and_creates_nothing() {
         let dir = tempfile::tempdir().unwrap();
         let answer = Kind::Bench(Bench::Answer);
@@ -689,6 +780,15 @@ mod tests {
         )
         .unwrap();
         preflight(dir.path(), answer).unwrap();
+    }
+
+    /// F-TOOLB-14: the columns of `appb.csv` are the recipe crate's, not a second list kept here.
+    #[test]
+    fn the_appb_columns_are_the_recipe_crates() {
+        assert_eq!(Kind::Appb.header(), result::appb_header());
+        assert_eq!(Kind::Appb.columns().len(), 28);
+        assert_eq!(Kind::Appb.schema_id(), result::appb_schema_id());
+        assert_eq!(Kind::Appb.name(), result::APPB);
     }
 
     #[test]

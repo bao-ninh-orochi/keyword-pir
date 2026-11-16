@@ -37,8 +37,9 @@
 #                 GB). Ignored under --dev.
 #
 # Runs (design 09 section 10):
-#   IKPIR         headtohead_answer for RisePIR-S and RisePIR-F: arity 4,
-#                 bucket size 1 (D45), value_bits in {2048, 8192}, backend in
+#   IKPIR         headtohead_answer for RisePIR-S and RisePIR-F: arity 2,
+#                 bucket size 4 (D110, the native RisePIR configuration; D45
+#                 had 4 and 1), value_bits in {2048, 8192}, backend in
 #                 {simple, frodo}: four runs. The bucket count comes from
 #                 IKPIR's own paper_num_buckets, read by sourcing IKPIR's own
 #                 scripts/lib.sh in a subshell, never in this shell.
@@ -327,13 +328,13 @@ _copy_chalamet_results() {
 # ---------------------------------------------------------------------------
 
 run_ikpir() {
-  local num_keys=1000000 vb be nbtext=" --num-buckets <paper_num_buckets 4 1>"
+  local num_keys=1000000 vb be nbtext=" --num-buckets <paper_num_buckets 2 4>"
   [ "$DEV" -eq 1 ] && num_keys=$IKPIR_DEV_NUM_KEYS && nbtext=""
   if [ "$DRY_RUN" -eq 1 ]; then
     _plan "ikpir: clone $KWPIR_IKPIR_REPO_URL into $CHECKOUT_BASE/ikpir, check out $KWPIR_IKPIR_COMMIT"
     for vb in 2048 8192; do
       for be in simple frodo; do
-        _plan "ikpir: scripts/bench.sh headtohead_answer --arity 4 --bucket-size 1$nbtext --num-keys $num_keys --value-bits $vb --backend $be"
+        _plan "ikpir: scripts/bench.sh headtohead_answer --arity 2 --bucket-size 4$nbtext --num-keys $num_keys --value-bits $vb --backend $be"
       done
     done
     return 0
@@ -347,9 +348,9 @@ run_ikpir() {
   crit_ver=$(_resolved_crate_version "$dir/Cargo.lock" criterion)
   [ -n "$crit_ver" ] || crit_ver=unknown
 
-  # RisePIR-S and -F: arity 4, bucket size 1 (D45). Paper-scale bucket counts
+  # RisePIR-S and -F: arity 2, bucket size 4 (D110). Paper-scale bucket counts
   # only make sense at paper-scale m; at --dev scale bench.sh's own default fits.
-  local arity=4 bs=1 nb="" extra log_file started finished rc script_desc
+  local arity=2 bs=4 nb="" extra log_file started finished rc script_desc
   if [ "$DEV" -ne 1 ]; then
     nb=$(_ikpir_paper_num_buckets "$dir" "$arity" "$bs")
   fi

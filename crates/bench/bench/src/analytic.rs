@@ -7,7 +7,7 @@
 //! 1. *Build* (store, adapter, peeling or placement scratch): `m (l + 48) + 4 N w + 4 m w + 24 N + 32 m`.
 //! 2. *Cut* (the relaxed database into the PIR's matrices): `4 N w + S`.
 //! 3. *PIR setup*: the records `S`, the PIR's database `S`, the client views `K` and the hints.
-//! 4. *Steady*: the databases `S` plus the pool of 64 queries; while the pool is built the client views `K` are
+//! 4. *Steady*: the databases `S`, the hints and the pool of 64 queries; while the pool is built the client views `K` are
 //!    still alive.
 //!
 //! The peak is the largest. It is an upper-bound estimate, not a measurement: `scripts/lib.sh` records the real
@@ -57,7 +57,8 @@ pub fn memory_estimate(c: &CostReport) -> MemEstimate {
             c.query_bytes / u64::from(c.queries.max(1)),
         ),
     );
-    let steady = sat(s, pool);
+    // The hint (the public parameters) is alive next to the databases while the Answer is timed.
+    let steady = sat(sat(s, c.hint_bytes), pool);
     let pool_phase = sat(steady, k);
     let peak = [build, cut, setup, steady, pool_phase]
         .into_iter()
@@ -130,6 +131,15 @@ mod tests {
         let mut c = cost();
         c.client_key_bytes *= 2;
         assert!(memory_estimate(&c).peak_bytes > e.peak_bytes);
+    }
+
+    /// F-BENA-30 (8): the hint is alive during the timed phase, so it is in the steady estimate.
+    #[test]
+    fn the_steady_phase_holds_the_hint() {
+        let mut c = cost();
+        let base = memory_estimate(&c).steady_bytes;
+        c.hint_bytes += 1_000;
+        assert_eq!(memory_estimate(&c).steady_bytes, base + 1_000);
     }
 
     #[test]

@@ -111,33 +111,44 @@ pub fn bound_columns(b: &Bounds) -> BoundColumns {
     }
 }
 
-/// Check the recipe's correctness target (D69) against the built bound.
+/// Check the recipe's correctness target (D69) against the built bounds: the paper's notion is (delta, xi), so
+/// the total failure bound on a present key and the total false-positive bound on an absent key must both be at
+/// most the target (F-PAPER-06).
 ///
 /// # Errors
-/// [`BenchError::InvalidArgs`] when the construction's total failure bound is above the target.
+/// [`BenchError::InvalidArgs`] when `delta.total` or `xi.total` is above the target.
 pub fn check_delta_target(r: &ResolvedRecipe, b: &Bounds) -> Result<(), BenchError> {
     match r.checks.delta_target {
-        DeltaTarget::Log2(t) => check_log2_target(&r.variant.to_string(), b.delta.total.log2(), t),
+        DeltaTarget::Log2(t) => check_log2_target(
+            &r.variant.to_string(),
+            b.delta.total.log2(),
+            b.xi.total.log2(),
+            t,
+        ),
         DeltaTarget::None => Ok(()),
     }
 }
 
-/// `got <= 2^t` as a check that a NaN cannot pass: `got > t` is false for NaN, so NaN is rejected on its own
-/// (F-BENA-13; a `Log2Prob` cannot hold NaN today, this keeps the gate sound if that ever changes).
-fn check_log2_target(variant: &str, got: f64, t: i32) -> Result<(), BenchError> {
-    if got.is_nan() {
-        return Err(BenchError::Invariant {
-            what: format!(
-                "{variant}: the failure bound is NaN, not a number to check against 2^{t}"
-            ),
-        });
-    }
-    if got > f64::from(t) {
-        return Err(BenchError::InvalidArgs {
-            what: format!(
-                "{variant}: failure bound 2^{got:.1} misses the recipe's target 2^{t} (delta_target)"
-            ),
-        });
+/// `delta <= 2^t` and `xi <= 2^t`, as checks that a NaN cannot pass: `got > t` is false for NaN, so NaN is
+/// rejected on its own (F-BENA-13; a `Log2Prob` cannot hold NaN today, this keeps the gate sound if that ever
+/// changes). Both values are named in the error.
+fn check_log2_target(variant: &str, delta: f64, xi: f64, t: i32) -> Result<(), BenchError> {
+    for (name, got) in [("delta", delta), ("xi", xi)] {
+        if got.is_nan() {
+            return Err(BenchError::Invariant {
+                what: format!(
+                    "{variant}: the {name} bound is NaN, not a number to check against 2^{t}"
+                ),
+            });
+        }
+        if got > f64::from(t) {
+            return Err(BenchError::InvalidArgs {
+                what: format!(
+                    "{variant}: {name} bound 2^{got:.1} misses the recipe's target 2^{t} (delta_target); \
+                     delta 2^{delta:.1}, xi 2^{xi:.1}"
+                ),
+            });
+        }
     }
     Ok(())
 }
@@ -203,18 +214,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_delta_target_gate_rejects_a_bound_above_it_and_a_nan() {
-        assert!(check_log2_target("v", -45.0, -40).is_ok());
-        assert!(check_log2_target("v", -40.0, -40).is_ok());
+    fn the_delta_target_gate_rejects_a_bound_above_it_in_delta_or_xi_and_a_nan() {
+        assert!(check_log2_target("v", -45.0, -50.0, -40).is_ok());
+        assert!(check_log2_target("v", -40.0, -40.0, -40).is_ok());
         assert!(matches!(
-            check_log2_target("v", -39.9, -40),
+            check_log2_target("v", -39.9, -50.0, -40),
             Err(BenchError::InvalidArgs { .. })
         ));
+        // F-PAPER-06: a weak fingerprint passes on delta and fails on xi, and the error names both.
+        let e = check_log2_target("v", -45.0, -2.0, -40).unwrap_err();
+        assert!(
+            matches!(&e, BenchError::InvalidArgs { what } if what.contains("xi bound 2^-2.0")
+                && what.contains("delta 2^-45.0")),
+            "{e}"
+        );
         assert!(matches!(
-            check_log2_target("v", f64::NAN, -40),
+            check_log2_target("v", f64::NAN, -50.0, -40),
             Err(BenchError::Invariant { .. })
         ));
-        assert!(check_log2_target("v", f64::NEG_INFINITY, -40).is_ok());
+        assert!(matches!(
+            check_log2_target("v", -50.0, f64::NAN, -40),
+            Err(BenchError::Invariant { .. })
+        ));
+        assert!(check_log2_target("v", f64::NEG_INFINITY, f64::NEG_INFINITY, -40).is_ok());
     }
 
     #[test]

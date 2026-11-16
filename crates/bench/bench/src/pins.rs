@@ -14,7 +14,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use keyword_pir_recipe::pins::write_pins;
-use keyword_pir_recipe::{PinTable, PinValue, ResolvedRecipe};
+use keyword_pir_recipe::{Construction, PinTable, PinValue, ResolvedRecipe};
 pub use keyword_pir_zoo::{PIN_KEYS, PinFacts};
 
 use crate::catalog::{Catalog, Variant};
@@ -98,9 +98,10 @@ impl<'a> PinStore<'a> {
     /// # Errors
     /// [`BenchError::Io`] or [`BenchError::Recipe`] for an unreadable cache.
     pub fn lookup(&self, v: &Variant, r: &ResolvedRecipe) -> Result<Option<PinTable>, BenchError> {
+        let linear = r.construction == Some(Construction::Linear);
         if Self::in_recipe(v, r) {
             let t = self.catalog.entries()[v.entry].recipe.pins(&v.id);
-            return Ok(t.filter(|t| !t.is_empty()).cloned());
+            return Ok(vet_pins(&v.id.to_string(), t.cloned(), linear));
         }
         let cache = self.read_cache()?;
         let Some(toml::Value::Table(t)) = cache.get(&Self::cache_key(v, r)) else {
@@ -117,7 +118,7 @@ impl<'a> PinStore<'a> {
                 },
             );
         }
-        Ok((!out.is_empty()).then_some(out))
+        Ok(vet_pins(&v.id.to_string(), Some(out), linear))
     }
 
     /// Write (overwrite) the pins of a variant at the scale and seed of `r`: into the recipe file when `r` is
@@ -203,10 +204,124 @@ impl<'a> PinStore<'a> {
     }
 }
 
+/// What a pin block holds, as far as it can be checked.
+#[derive(Debug, PartialEq, Eq)]
+enum BlockState {
+    /// No key that `pins` computes (an empty block, or one with candidate keys such as `b_max` only): nothing
+    /// about the fit would be verified.
+    NoComputableKey,
+    /// Some computable keys, but not all that the adapter fixes: the missing ones.
+    Partial(Vec<&'static str>),
+    /// Every key the adapter fixes.
+    Complete,
+}
+
+/// Classify a pin block. `n_cells`, `map_bytes` and `expansion` are fixed by every adapter, `rho` and `lanes` by
+/// the linear ones.
+fn block_state(t: &PinTable, linear: bool) -> BlockState {
+    if !PIN_KEYS.iter().any(|k| t.contains_key(*k)) {
+        return BlockState::NoComputableKey;
+    }
+    let expected: &[&'static str] = if linear {
+        &PIN_KEYS
+    } else {
+        &["n_cells", "map_bytes", "expansion"]
+    };
+    let missing: Vec<&'static str> = expected
+        .iter()
+        .copied()
+        .filter(|k| !t.contains_key(*k))
+        .collect();
+    if missing.is_empty() {
+        BlockState::Complete
+    } else {
+        BlockState::Partial(missing)
+    }
+}
+
+/// The pin block of a variant if it verifies anything: a block without a computable key is no pin (the run is
+/// `unpinned`), and a block that lacks some of the keys the adapter fixes is used but reported on stderr
+/// (F-BENA-23).
+fn vet_pins(variant: &str, t: Option<PinTable>, linear: bool) -> Option<PinTable> {
+    let t = t?;
+    match block_state(&t, linear) {
+        BlockState::NoComputableKey => {
+            if !t.is_empty() {
+                eprintln!(
+                    "pins: {variant}: the pin block has no key that can be checked ({}); treated as unpinned",
+                    t.keys().cloned().collect::<Vec<_>>().join(", ")
+                );
+            }
+            None
+        }
+        BlockState::Partial(missing) => {
+            eprintln!(
+                "pins: {variant}: the pin block lacks {}; those facts are not verified",
+                missing.join(", ")
+            );
+            Some(t)
+        }
+        BlockState::Complete => Some(t),
+    }
+}
+
 fn atomic_write(path: &Path, text: &str) -> Result<(), BenchError> {
     let tmp = path.with_extension("tmp");
     std::fs::write(&tmp, text)
         .map_err(|e| BenchError::io(format!("write {}", tmp.display()), &e))?;
     std::fs::rename(&tmp, path)
         .map_err(|e| BenchError::io(format!("rename to {}", path.display()), &e))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn table(keys: &[&str]) -> PinTable {
+        keys.iter()
+            .map(|k| ((*k).to_string(), PinValue::Int(1)))
+            .collect()
+    }
+
+    #[test]
+    fn a_block_with_only_candidate_keys_is_no_pin() {
+        assert_eq!(vet_pins("v", Some(table(&["b_max"])), false), None);
+        assert_eq!(vet_pins("v", Some(table(&["map_bytes_x"])), true), None);
+        assert_eq!(vet_pins("v", Some(PinTable::new()), false), None);
+        assert_eq!(vet_pins("v", None, false), None);
+    }
+
+    #[test]
+    fn a_partial_linear_block_is_reported_but_still_used() {
+        let t = table(&["n_cells", "map_bytes", "expansion", "b_max"]);
+        assert_eq!(
+            block_state(&t, true),
+            BlockState::Partial(vec!["rho", "lanes"])
+        );
+        assert_eq!(vet_pins("v", Some(t.clone()), true), Some(t.clone()));
+        // The same block is complete for an adapter without rho and lanes.
+        assert_eq!(block_state(&t, false), BlockState::Complete);
+        assert_eq!(
+            block_state(&table(&["rho"]), false),
+            BlockState::Partial(vec!["n_cells", "map_bytes", "expansion"])
+        );
+    }
+
+    #[test]
+    fn every_shipped_pin_block_is_complete() {
+        let c = Catalog::load(None).unwrap();
+        let mut seen = 0;
+        for e in c.entries() {
+            for id in e.recipe.variants() {
+                let Some(t) = e.recipe.pins(id).filter(|t| !t.is_empty()) else {
+                    continue;
+                };
+                let linear =
+                    e.recipe.resolve(id).unwrap().construction == Some(Construction::Linear);
+                assert_eq!(block_state(t, linear), BlockState::Complete, "{id}");
+                seen += 1;
+            }
+        }
+        assert!(seen >= 20, "{seen}");
+    }
 }

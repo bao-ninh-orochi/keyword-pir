@@ -247,6 +247,40 @@ fn linear_path_has_identical_bytes() {
     assert_eq!(bad.unwrap_err().kind(), ErrorKind::ShapeMismatch);
 }
 
+/// #217: every `Caps` constant other than the two the builder declares survives `DynPir::info()`,
+/// whatever the builder says about those two.
+#[test]
+fn every_other_capability_of_the_wrapped_pir_survives_info() {
+    let others = [
+        Caps::SAME_SLOT_MERGE,
+        Caps::HINTLESS,
+        Caps::STATEFUL_CLIENT,
+        Caps::MULTI_SERVER,
+    ];
+    let inner = pir(2).info().caps;
+    for c in others {
+        assert!(inner.contains(c), "the toy PIR must report every flag");
+    }
+    for d in [
+        erase(pir(2)).finish(),
+        erase(pir(2)).additive().finish(),
+        erase(pir(2)).linear().finish(),
+        dynpir(2),
+    ] {
+        let caps = d.info().caps;
+        for c in others {
+            assert!(caps.contains(c), "{c:?} was dropped by DynPir::info");
+        }
+        // Only the two declared flags follow the builder.
+        assert_eq!(caps.contains(Caps::ADDITIVE), d.has_additive());
+        assert_eq!(caps.contains(Caps::LINEAR_ANSWER), d.has_linear());
+        assert_eq!(
+            caps.difference(Caps::ADDITIVE.union(Caps::LINEAR_ANSWER)),
+            inner.difference(Caps::ADDITIVE.union(Caps::LINEAR_ANSWER))
+        );
+    }
+}
+
 #[test]
 fn capabilities_are_what_the_builder_declared() {
     let plain = erase(pir(2)).finish();

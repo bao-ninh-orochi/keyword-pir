@@ -23,20 +23,30 @@ use crate::instance::{
 };
 use crate::measure::ContractKnobs;
 use crate::pins::{PinFacts, PinMode, PinStatus, PinStore};
-use crate::sidecar;
+use crate::sidecar::{self, RunRecord};
 
 /// Threads of the untimed preamble: `$KWPIR_SETUP_THREADS`, else the cores up to 8 (output is identical for any
 /// value, D13; `setup_mode` records which regime ran).
-fn setup_threads() -> usize {
-    std::env::var("KWPIR_SETUP_THREADS")
-        .ok()
-        .and_then(|v| v.parse::<usize>().ok())
-        .filter(|&n| n >= 1)
-        .unwrap_or_else(|| {
-            std::thread::available_parallelism()
-                .map_or(1, std::num::NonZeroUsize::get)
-                .min(8)
-        })
+///
+/// # Errors
+/// [`BenchError::InvalidArgs`] for a `KWPIR_SETUP_THREADS` that is not a whole number of at least 1: a typo
+/// would otherwise silently run with the default regime and record `setup_mode = parallel` (F-BENA-30).
+fn setup_threads() -> Result<usize, BenchError> {
+    parse_setup_threads(std::env::var("KWPIR_SETUP_THREADS").ok().as_deref())
+}
+
+fn parse_setup_threads(value: Option<&str>) -> Result<usize, BenchError> {
+    match value {
+        None | Some("") => Ok(std::thread::available_parallelism()
+            .map_or(1, std::num::NonZeroUsize::get)
+            .min(8)),
+        Some(v) => match v.trim().parse::<usize>() {
+            Ok(n) if n >= 1 => Ok(n),
+            _ => Err(BenchError::InvalidArgs {
+                what: format!("KWPIR_SETUP_THREADS={v:?} is not a whole number of at least 1"),
+            }),
+        },
+    }
 }
 
 fn max_mem(c: &Common) -> Result<f64, BenchError> {
@@ -72,6 +82,19 @@ fn dispatch_or_err<V: KeywordVisitor>(r: &ResolvedRecipe, v: V) -> Result<V::Out
         },
         Some(Ok(out)) => Ok(out),
     }
+}
+
+/// The distinct reasons of the `non_contract` columns of `rows`, in order of first appearance.
+fn reasons_of<'a>(rows: impl Iterator<Item = &'a RowBuilder>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for row in rows {
+        for reason in row.get("non_contract").unwrap_or("").split(';') {
+            if !reason.is_empty() && !out.iter().any(|x| x == reason) {
+                out.push(reason.to_string());
+            }
+        }
+    }
+    out
 }
 
 fn pin_label(existing: bool, in_recipe: bool) -> &'static str {
@@ -172,6 +195,11 @@ pub fn answer_with(
 ) -> Result<(), BenchError> {
     // Everything a row or a knob can be refused for is checked before the first allocation of the run.
     knobs.validate()?;
+    if selfcheck.0 == 0 {
+        return Err(BenchError::InvalidArgs {
+            what: "--selfcheck-keys must be at least 1".into(),
+        });
+    }
     let catalog = catalog_of(common)?;
     let variant = catalog.find(recipe)?;
     let scale = common.scale();
@@ -195,7 +223,7 @@ pub fn answer_with(
         });
     }
     let meta = RunMeta::from_env();
-    let table = table_tag(&meta.table, &r, scaled);
+    let table = table_tag(&meta.table, &r, scaled)?;
     csv::check_meta(&meta, &table)?;
     csv::preflight(&results, Kind::Bench(Bench::Answer))?;
     let spec = AnswerSpec {
@@ -208,7 +236,7 @@ pub fn answer_with(
         pins: existing.clone(),
         pins_in_recipe: in_recipe,
         max_mem_gb: max_mem(common)?,
-        setup_threads: setup_threads(),
+        setup_threads: setup_threads()?,
         require_single_thread,
         dry_run,
     };
@@ -217,12 +245,20 @@ pub fn answer_with(
     println!("answer: {}", out.summary);
     let contract = out.row.get("contract") == Some("1");
     match &out.measured {
-        Some(m) if m.contract => PaperSink::open(&results)?.append(&out.row, m)?,
+        Some(m) if m.contract() => PaperSink::open(&results)?.append(&out.row, m)?,
         _ => PlainSink::open(&results, Kind::Bench(Bench::Answer))?.append(&out.row)?,
     }
     // After the append: a row that is refused leaves no pin behind.
     if existing.is_none() && !in_recipe {
         store.store(&variant, &r, &out.facts)?;
+    }
+    let mut run = RunRecord::new("answer", &meta, &r, &table, scaled);
+    run.contract = contract;
+    run.non_contract = reasons_of(std::iter::once(&out.row));
+    run.threads_check = out.threads_check.as_str().to_string();
+    if let Some((rows, omega)) = out.kernel {
+        run.kernel_rows_per_pass = Some(rows);
+        run.kernel_omega = Some(omega);
     }
     sidecar::record(
         &results,
@@ -231,6 +267,7 @@ pub fn answer_with(
         pin_label(existing.is_some(), in_recipe),
         &table,
         contract,
+        &run,
     )?;
     println!("answer: row appended to {}/answer.csv", results.display());
     Ok(())
@@ -284,7 +321,7 @@ pub fn setup_with(a: &SetupArgs, check_threads: bool) -> Result<(), BenchError> 
         overrides.push("allow-debug");
     }
     let meta = RunMeta::from_env();
-    let table = table_tag(&meta.table, &r, scaled);
+    let table = table_tag(&meta.table, &r, scaled)?;
     csv::check_meta(&meta, &table)?;
     csv::preflight(&results, Kind::Bench(Bench::Setup))?;
     let spec = SetupSpec {
@@ -303,12 +340,17 @@ pub fn setup_with(a: &SetupArgs, check_threads: bool) -> Result<(), BenchError> 
         "setup: {} (m = {}, {} trials)",
         r.variant, r.store.m, a.trials
     );
-    let (rows, facts) = dispatch_or_err(&r, SetupVisitor { spec })??;
-    let contract = write_setup_rows(&results, &r.variant.to_string(), &rows)?;
+    let out = dispatch_or_err(&r, SetupVisitor { spec })??;
+    let contract = write_setup_rows(&results, &r.variant.to_string(), &out.rows)?;
     // After the append: a refused row leaves no pin behind.
     if existing.is_none() && !in_recipe {
-        store.store(&variant, &r, &facts)?;
+        store.store(&variant, &r, &out.facts)?;
     }
+    let mut run = RunRecord::new("setup", &meta, &r, &table, scaled);
+    run.contract = contract;
+    run.non_contract = reasons_of(out.rows.iter());
+    run.threads_check = out.threads_check.as_str().to_string();
+    run.other_s = Some(out.other_s.clone());
     sidecar::record(
         &results,
         &meta,
@@ -316,6 +358,7 @@ pub fn setup_with(a: &SetupArgs, check_threads: bool) -> Result<(), BenchError> 
         pin_label(existing.is_some(), in_recipe),
         &table,
         contract,
+        &run,
     )
 }
 
@@ -417,7 +460,7 @@ pub fn params(common: &Common, select: &Select) -> Result<(), BenchError> {
         let pins = store.lookup(&v, &r)?;
         let visitor = ParamsVisitor {
             meta: meta.clone(),
-            table: table_tag(&meta.table, &r, scaled),
+            table: table_tag(&meta.table, &r, scaled)?,
             dev: scaled,
             pins,
         };
@@ -461,6 +504,8 @@ pub struct PinsReport {
     pub drifted: usize,
     /// Variants verify-only found unpinned.
     pub unpinned: usize,
+    /// Variants that fail as their recipe expects (`expect_failure`): listed, not pinned.
+    pub expected_failures: usize,
 }
 
 /// The `pins` subcommand. Returns the report; the caller exits 3 if `drifted > 0`.
@@ -475,7 +520,29 @@ pub fn pins(common: &Common, select: &Select, mode: PinMode) -> Result<PinsRepor
     let mut report = PinsReport::default();
     for v in catalog.select(&select.selection())? {
         let r = scale.apply(&v.resolved)?;
-        let probe = dispatch_or_err(&r, ProbeVisitor)??;
+        let probe = match dispatch_or_err(&r, ProbeVisitor).and_then(|p| p) {
+            Ok(probe) => probe,
+            // A recipe that is expected to fail (D113) is reported, like `params` does, and the selection goes on.
+            Err(BenchError::ExpectedFailure { code, message }) => {
+                let line = format!("{}: expected failure {code}: {message}", v.id);
+                println!("{line}");
+                report.lines.push(line);
+                report.expected_failures += 1;
+                continue;
+            }
+            Err(e) if r.expect_failure.is_some() => {
+                let line = format!(
+                    "{}: expected failure {}: {e}",
+                    v.id,
+                    r.expect_failure.as_deref().unwrap_or_default()
+                );
+                println!("{line}");
+                report.lines.push(line);
+                report.expected_failures += 1;
+                continue;
+            }
+            Err(e) => return Err(e),
+        };
         let facts = PinFacts::from_probe(&probe);
         let status = store.apply(&v, &r, &facts, mode)?;
         let place = if PinStore::in_recipe(&v, &r) {
@@ -742,7 +809,7 @@ pub fn kernel_parity(a: &ParityArgs) -> Result<(), BenchError> {
         crate::parity::ParityVisitor {
             knobs,
             max_mem_gb,
-            setup_threads: setup_threads(),
+            setup_threads: setup_threads()?,
         },
     )??;
     println!("{out}");
@@ -757,7 +824,19 @@ pub fn csv_path(dir: &Path, kind: Kind) -> std::path::PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use super::study_table;
+    use super::{parse_setup_threads, study_table};
+
+    #[test]
+    fn the_setup_thread_variable_is_a_count_or_an_error() {
+        assert_eq!(parse_setup_threads(Some("1")).unwrap(), 1);
+        assert_eq!(parse_setup_threads(Some(" 4 ")).unwrap(), 4);
+        let default = parse_setup_threads(None).unwrap();
+        assert!((1..=8).contains(&default));
+        assert_eq!(parse_setup_threads(Some("")).unwrap(), default);
+        for bad in ["0", "-1", "two", "1.5"] {
+            assert!(parse_setup_threads(Some(bad)).is_err(), "{bad}");
+        }
+    }
 
     #[test]
     fn a_sweep_at_the_recipe_key_count_is_exp_even_when_m_is_passed() {

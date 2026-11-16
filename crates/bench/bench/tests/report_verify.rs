@@ -409,6 +409,42 @@ fn status(t: &drift::DriftTable, id: &str) -> DriftStatus {
         .status
 }
 
+/// F-OPS-19: the authors' CSVs accumulate rows of earlier runs (a dev rehearsal of 2000 keys); a row of another
+/// key count is never the pair of a native row of 10^6 keys, even when it is the last one of its size.
+#[test]
+fn drift_compares_only_external_rows_of_the_native_key_count() {
+    let quantity = "D-RISE-S-256-QRY";
+    let honest = drift_with(|_| {});
+    assert_ne!(status(&honest, "D-RISE-S-256-ANS"), DriftStatus::Skipped);
+    // A later 2000-key row of the same size and different numbers changes nothing.
+    let later = drift_with(|e| {
+        let rows = &mut e.ikpir.as_mut().unwrap().rows;
+        let mut extra = rows
+            .iter()
+            .find(|r| r.s("backend") == "simple" && r.f("value_bits") == Some(2048.0))
+            .unwrap()
+            .clone();
+        extra.insert("num_keys".into(), "2000".into());
+        extra.insert("query_bytes".into(), "5".into());
+        extra.insert("response_bytes".into(), "5".into());
+        rows.push(extra);
+    });
+    for id in ["D-RISE-S-256-QRY", "D-RISE-S-256-ANS", "D-RISE-S-256-TIME"] {
+        assert_eq!(status(&later, id), status(&honest, id), "{id}");
+    }
+    // Only 2000-key rows for that size: there is no pair, a SKIP row, not a comparison with them.
+    let only_small = drift_with(|e| {
+        for r in &mut e.ikpir.as_mut().unwrap().rows {
+            if r.s("backend") == "simple" && r.f("value_bits") == Some(2048.0) {
+                r.insert("num_keys".into(), "2000".into());
+            }
+        }
+    });
+    assert_eq!(status(&only_small, quantity), DriftStatus::Skipped);
+    let row = only_small.rows.iter().find(|r| r.id == quantity).unwrap();
+    assert!(row.note.contains("no ikpir row"), "{}", row.note);
+}
+
 #[test]
 fn drift_time_is_ok_within_five_percent_warn_to_ten_and_fail_beyond() {
     // Native KPIR-index at 256 B: 47.3 ms.

@@ -11,13 +11,15 @@ Bench targets (`harness = false`), run as `cargo bench -p keyword-pir-bench --be
 
 | Target | What it does | Flags |
 |---|---|---|
-| `answer` | one contract row in `answer.csv`: setup with the parallel twins (untimed), pool of 64 keyword queries, self-check of 16 present and 16 absent keys, size assertion, then Criterion | `--recipe <variant>` |
+| `answer` | one contract row in `answer.csv`: setup with the parallel twins (untimed), self-check of 16 present and 16 absent keys, size assertion of every message, pool of 64 keyword queries, then Criterion | `--recipe <variant>` |
 | `setup` | three single-threaded wall-clock trials with their phases, one row per trial in `setup.csv` | `--recipe <variant> --trials 3` |
-| `kernel_parity` | the typed Sigma_lane `answer` against the PIR's own `answer` on the same matrix, gate 3 percent; a manual author step, never run in CI | `--recipe lanepir-f@256` |
+| `kernel_parity` | the typed Sigma_lane `answer` against the PIR's own `answer` on the same matrix, gate 3 percent, measured typed, PIR, PIR, typed (the ratio of the pooled means); it exits 1 on FAIL. A manual author step, never run in CI | `--recipe lanepir-f@256` |
 
 The recipe is dispatched through `keyword-pir-zoo`, so the timed call is the typed `K::answer`. For a Sigma_hom
 recipe the timed closure is `d` partial answers plus the aggregation (D70); the aggregation alone is measured next to
-it with the calibrated harness (`agg_*` columns). The Sigma_part time of the same shape is the row of the matching
+it with the calibrated harness (`agg_*` columns), on inputs that a full `Answer` has just produced (the `d` partial
+answers are recomputed for every input, untimed: cloning one set would warm the caches differently and change the
+published `Agg` time, so it is not done). The Sigma_part time of the same shape is the row of the matching
 `ibff-*` recipe.
 
 The binary `keyword-pir-bench` is on no `PATH`: run every subcommand below as
@@ -36,7 +38,11 @@ expansion gate alone failed (the `keyword-pir` CLI has its own codes, `docs/cli.
 | `drift` | optional: drift of the native rows against the authors' code at the native configurations (a pair of another configuration is a SKIP row); exit 5 on FAIL, on an unreadable file or when nothing was compared. The paper run had no authors' code, so it has no drift table |
 
 Scale flags (all subcommands that run a recipe): `--dev` is `m = 8192` with 32-byte values; `--m` and `--value-bytes`
-override either. A rescaled run has `table = dev` and `dev = 1`, and its pins live in the results-directory cache.
+override either. A rescaled run (a value size alone, and a seed override, included) has `table = dev` and `dev = 1`, and its pins live in
+the results-directory cache `pins.dev.toml`, keyed by `variant#m#vb#seed`; the recipe's `[expect]` block is read and
+written only for the recipe as written at `m = 10^6`. A `KWPIR_TABLE` that is not `t2`, `t3`, `setup` or `dev`, or that
+names a table for a recipe that feeds none, and a `KWPIR_SETUP_THREADS` that is not a whole number of at least 1, are
+errors. `--recipe` cannot be combined with `--tag` or `--tables`.
 `--recipes-dir` (default `recipes`) is where paper-scale pins are written; the embedded copies are used if it does
 not exist. `--max-mem-gb` sets the pre-flight ceiling (default 90 percent of RAM).
 
@@ -49,23 +55,31 @@ samples, 3 s warm-up, 5 s measurement, throughput `Elements(1)`, `black_box` on 
 warns when they differ by more than 2 percent.
 
 Before any timer starts: the self-check runs 16 present keys (evenly spaced over the store) and 16 absent keys end to
-end and aborts on a wrong value; the payload bytes of the query, the answer and the public parameters are asserted
-equal to the built cost report (`SizeMismatch`, D51); the pins are verified (`PinDrift`, exit 3); the process is
+end and aborts on a wrong value (`--selfcheck-keys` is at least 1); the payload bytes of every query and answer of the
+self-check, the absent keys included, and of the public parameters are asserted equal to the built cost report
+(`SizeMismatch`, D51); the correctness bound is gated on both `delta` and `xi` against the recipe's `delta_target`; the pins are verified (`PinDrift`, exit 3); the process is
 checked to have one thread on Linux.
 
 Any override clears `contract` and names its reason in `non_contract` (`;`-joined): `--samples`, `--warmup-secs`,
 `--measurement-secs`, `--seed`, `--selfcheck-keys` (other than 16), `--allow-debug`, an unpinned paper-scale recipe
-(`--allow-unpinned`), an insecure MockPir arm (`insecure`). The report reads only rows with `contract = 1`,
-`path = typed`, `insecure = 0` (D36).
+(`--allow-unpinned`), an insecure MockPir arm (`insecure`). The bench adds the reasons `dev` (a scale flag, or a recipe
+not at the paper scale), `fast` (the fast profile), `threads` (the CPU time of a timed region exceeded its wall time,
+Linux), `build` (the binary was built with codegen `RUSTFLAGS` or `CARGO_PROFILE_*` variables; lint flags such as
+`-D warnings` do not count) and `no-security-claim` (an LWE dimension or centering the PIR makes no security claim
+for). The report reads only rows with `contract = 1`, `path = typed`, `insecure = 0` (D36); `report --dev` also reads a
+`table = dev` row whose only reason is `dev`.
 
-`ContractToken` is a tuple struct with a private field inside `measure`; `Measured` owns one. `PaperSink::append`
-takes a row together with its `Measured` and refuses a non-contract proof, a row that disagrees with it, a `dyn` or
-insecure row. `PlainSink::append` takes every other row and refuses an `answer` row that claims `contract = 1`.
+`ContractToken` is a tuple struct with a private field inside `measure`; `Measured` owns one and keeps its verdict,
+knobs and statistics private behind getters. `PaperSink::append` takes a row together with its `Measured` and refuses a
+non-contract proof, a `dyn` or insecure row, and a row whose knob and timing columns (`Measured::columns`) differ from
+the proof's. `PlainSink::append` takes every other row and refuses an `answer` row that claims `contract = 1`.
 
 ## CSV files (append-only, header checked on every open)
 
 A header is generated from `keyword_pir_recipe::result::columns` (`schema/*.v1.toml` describe the same columns). No
-field is quoted: a `,` in a variant id or an adapter expression is written `;` (D81 (1)).
+field is quoted: a `,` in a variant id or an adapter expression is written `;` (D81 (1)). A row and its newline are one
+write, a new file is created exclusively with its header in one write, and a file that does not end in a newline (a
+writer killed in the middle of a row) is refused before the next row is glued to it.
 
 * Provenance, 16 columns, every row: `bench, recipe, variant, config, schema, table, run_id, git_commit, machine,
   rustc, rustflags, target_features, setup_mode, profile, path, insecure`. `config` is the first 12 hex digits of the
@@ -77,12 +91,18 @@ field is quoted: a `,` in a variant id or an adapter expression is written `;` (
   answer_bytes, hint_bytes, public_bytes, map_bytes, answer_runs, cells_per_run, cells_touched, work_factor,
   expansion, log2_delta_pi, delta_form, log2_delta_r, log2_xi_r, delta_target, basis`) and `db_digest, hint_digest`.
   `hint_digest` is the SHA-256 of the encoded public parameters (they contain the hint); `db_digest` is blank in
-  answer rows. `basis` is `pinned` when the pins were verified, else `fit`.
+  answer rows. The schema is frozen (v1): what the CSVs have no column for is in `run.json` (below). `basis` is `pinned` when the pins were verified, else `fit`.
 * `setup.csv`: provenance, configuration, then `trial, trials, fit_s, place_s, solve_s, peel_s, hint_s, encode_s,
   total_s, db_digest, hint_digest, attempts, selfcheck`. `encode_s = fit + place + solve + peel`; `hint_s` covers the
-  PIR's `lift`, `expand` and `hint` records; `total_s` is one `Instant` around the whole `Setup` call. `db_digest` is
-  the SHA-256 of the encoded relaxed database, so the digests of the three trials must agree (SETUP-DET); the run
-  fails if they do not. The phase names keep their published meaning (D121). The duplicate-key pass is not a phase
+  PIR's `lift`, `expand` and `hint` records; `total_s` is one `Instant` around the whole `Setup` call, on a
+  materialised store: the synthetic values are built once, untimed, before the trials (the bytes are those of the
+  generating store, `tests/setup_store.rs`), so `total_s` excludes the generation of the values and setup rows made on
+  this code are not comparable with `results/aws-20261011` by that amount (about 1 percent of a setup at small scale).
+  `db_digest` is the SHA-256 of the relaxed database of one untimed encode for (config, store, seed), identical on every
+  row of a run by construction; `hint_digest` is computed per trial from that trial's own public parameters and is the
+  determinism check of the timed trials (SETUP-DET): a failed check writes no row. What `solve` covers depends on the
+  adapter (`src/phases.rs`: for `LanePlacement` the fingerprints and the record encoding run outside every phase, so
+  they are in the remainder of `total_s`, the paper's "other"). The phase names keep their published meaning (D121). The duplicate-key pass is not a phase
   of its own: it runs inside `place` for `HashBins` and `Mphf` and outside every phase for `Scf`, `Pla` and the
   template.
 * `params.csv`: provenance, configuration, cost (basis `analytic`), `p, sigma, log2_fp_present, log2_fp_absent,
@@ -92,13 +112,24 @@ field is quoted: a `,` in a variant id or an adapter expression is written `;` (
   jobs`; for `appb`: `m, arity, seed, array_len, w, lanes, same_lane, expected_same_lane, same_row, lane_or_row,
   wall_s, jobs`). `appb.csv` is a fifth schema local to this crate.
 * `run.json`: the sidecar (`keyword-pir/run/v1`): provenance of the first writer and, per variant, the recipe hash,
-  its canonical resolved form, the pin state and whether every row met the contract.
+  its canonical resolved form, the pin state and whether every row met the contract (those keys are unchanged). A
+  `runs` list holds one record per run, so a dev and a paper-scale run of a variant, or an `answer` and a `setup` run,
+  all survive, each with its own `run_id`, `git_commit` and `utc`: `bench`, `variant`, `table`, `hash`, `m`,
+  `value_bytes`, `dev`, `contract`, `non_contract`, `threads_check` (`single`, `violated`, or `unchecked` where the CPU
+  time cannot be compared: not Linux), `cpu_affinity` and `governor` at the start of the run (`unknown` where
+  unreadable), `build` (`rustc -vV`, the encoded `RUSTFLAGS`, `OPT_LEVEL`, the target and its full feature set and the
+  `CARGO_PROFILE_*` variables, captured by `build.rs` at compile time), for `answer` runs of an LWE PIR
+  `kernel_rows_per_pass` and `kernel_omega` (the Answer kernel's dispatch arm for the answer width, which differs
+  between x86-64 and aarch64), and for `setup` runs `other_s`, per trial the seconds of the phases under other names
+  (for example `interleave`). A sidecar without `runs` (the archived ones) still reads.
 
 ## Pins
 
 Pin keys: `n_cells, rho, lanes, map_bytes, expansion` (`rho` and `lanes` for linear adapters only). `pins` finds them
 with the adapter alone (fit, place, solve, peel; no PIR setup, `BenchKeyword::probe_shape`), which is what
-`answer` re-derives from the built instance. A paper-scale recipe without pins refuses to run unless
+`answer` re-derives from the built instance. A pin block with none of those keys (an empty block, or candidate keys
+such as `b_max` only) is no pin: the run is unpinned; a block that lacks facts the adapter fixes is used and reported
+on stderr. `pins` lists a variant that fails as its recipe expects (`expect_failure`) and goes on. A paper-scale recipe without pins refuses to run unless
 `--allow-unpinned`. The recipes of the AWS run (D115) carry their paper-scale pins; the others keep every block empty until the author's first run of them.
 
 ## The expansion gate baseline (D70)
@@ -127,7 +158,9 @@ not the paper's figure data). The command is
 BB="cargo run --release --locked -p keyword-pir-bench --"
 # once, on the laptop: write the pins into recipes/*.toml, review, commit, tag
 $BB pins
-# a variant
+# a variant (cargo runs a bench target in the package directory, so a relative default `results/` would land in
+# crates/bench/bench/results: point every command at one directory)
+export KWPIR_RESULTS_DIR=$PWD/results
 cargo bench -p keyword-pir-bench --bench answer -- --recipe lanepir-s@256
 cargo bench -p keyword-pir-bench --bench setup  -- --recipe lanepir-f@256 --trials 3
 cargo bench -p keyword-pir-bench --bench kernel_parity -- --recipe lanepir-f@256
