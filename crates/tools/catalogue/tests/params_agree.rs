@@ -1,6 +1,8 @@
 //! The typed zoo and the erased catalogue map recipe values onto plugin values separately (`zoo::params` and
-//! `catalogue::convert`, `catalogue::pirs`). For every shipped recipe the two give the same values, so a change
-//! in one copy that is not made in the other fails here. The zoo's end of the same agreement, whole schemes with
+//! `catalogue::convert`, `catalogue::pirs`). The recipe crate holds what needs no plugin type (the core row policy of
+//! a `rho=` value, `FIXED_LANE_RHO`, the refusal text of the fast profile); the rest, which needs the LWE and SCF
+//! crates (matrix shape, segment sizing, adapter parameters), is mapped twice. For every shipped recipe the two give
+//! the same values, so a change in one copy that is not made in the other fails here. The zoo's end of the same agreement, whole schemes with
 //! equal names, costs and bytes, is `assemble.rs`.
 use keyword_pir_catalogue::convert::{rho_policy, segment_rule};
 use keyword_pir_catalogue::pirs::lwe_pir;
@@ -24,7 +26,12 @@ fn keyword_recipes() -> Vec<ResolvedRecipe> {
 
 #[test]
 fn the_fixed_row_policy_of_the_hash_lane_arms_is_one_value() {
+    assert_eq!(FIXED_LANE_RHO, keyword_pir_recipe::FIXED_LANE_RHO);
     assert_eq!(FIXED_LANE_RHO, params::HASHLANE_RHO);
+    assert_eq!(
+        params::FAST_PROFILE,
+        keyword_pir_recipe::FAST_PROFILE_REFUSAL
+    );
 }
 
 #[test]

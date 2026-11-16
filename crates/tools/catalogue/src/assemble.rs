@@ -31,23 +31,15 @@ use keyword_pir_erased::{
     DynUnitWindowedPick, DynUnitWindowedSum, DynWindowed, DynWindowedMergeable, DynWindowedPick,
     DynWindowedSum, EraseBound, ErasedKeywordPir, erase_adapter,
 };
-use keyword_pir_recipe::{PirKind, Profile, ResolvedRecipe};
+use keyword_pir_recipe::{FAST_PROFILE_REFUSAL, PirKind, Profile, ResolvedRecipe};
 use keyword_pir_registry::{
     AdapterExpr, AdapterShape, Code, ParamMap, Registry, code_for_missing, shape_code,
 };
 use std::fmt;
 
-/// The row policy of the hash-lane, first-fit (capped) and single-lane arms, which carry no `rho`: the fit starts
-/// at 95 percent load and grows by half a percent, up to 16 times, until no key is left unplaced (the zoo's
-/// `HASHLANE_RHO`, D98).
-pub const FIXED_LANE_RHO: RhoPolicy = RhoPolicy::TargetLoadNoBump {
-    load: 0.95,
-    step: 0.005,
-    max_retries: 16,
-};
-
-/// The capability named by the refusal of `profile = "fast"` (no recipe path selects `KernelProfile::Fast`).
-const FAST_PROFILE: &str = "profile fast (no path from a recipe to the fast kernel)";
+/// The row policy of the hash-lane, first-fit (capped) and single-lane arms, which carry no `rho` (D98): the
+/// recipe crate's constant, which the typed zoo uses as well.
+pub use keyword_pir_recipe::FIXED_LANE_RHO;
 
 /// Why an assembly failed: the underlying error and, when the failure is one of the matrix's refusals, its stable
 /// code.
@@ -514,7 +506,7 @@ pub fn build_pir(reg: &Registry, id: &str, params: &ParamMap) -> Result<DynPir> 
 /// recipe's profile onto the LWE kernel, so a `fast` recipe would run the reference kernel under a `fast` label.
 pub fn pir_params(r: &ResolvedRecipe) -> Result<ParamMap> {
     if r.profile == Profile::Fast {
-        return Err(Error::unsupported(FAST_PROFILE));
+        return Err(Error::unsupported(FAST_PROFILE_REFUSAL));
     }
     let p = r
         .pir

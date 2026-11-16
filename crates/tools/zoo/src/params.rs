@@ -104,19 +104,21 @@ pub fn adapter(r: &ResolvedRecipe) -> Result<&AdapterExpr> {
 /// # Errors
 /// [`Error::InvalidParams`] for a value that is not a rho policy.
 pub fn rho_policy(v: &Value) -> Result<CoreRho> {
-    Ok(match ExprRho::from_value(v).map_err(Error::invalid)? {
-        ExprRho::Explicit(r) => CoreRho::Explicit(r),
-        ExprRho::FitSquare { fill } => CoreRho::FitSquare { fill },
-        ExprRho::TargetLoadNoBump {
-            load,
-            step,
-            max_retries,
-        } => CoreRho::TargetLoadNoBump {
-            load,
-            step,
-            max_retries,
+    Ok(
+        match ExprRho::from_value(v).map_err(|e| Error::invalid(e.to_string()))? {
+            ExprRho::Explicit(r) => CoreRho::Explicit(r),
+            ExprRho::FitSquare { fill } => CoreRho::FitSquare { fill },
+            ExprRho::TargetLoadNoBump {
+                load,
+                step,
+                max_retries,
+            } => CoreRho::TargetLoadNoBump {
+                load,
+                step,
+                max_retries,
+            },
         },
-    })
+    )
 }
 
 /// Map the expression-level SCF sizing rule onto the SCF crate's rule.
@@ -124,10 +126,14 @@ pub fn rho_policy(v: &Value) -> Result<CoreRho> {
 /// # Errors
 /// [`Error::InvalidParams`] for a value that is not a sizing rule.
 pub fn segment_rule(v: &Value) -> Result<keyword_pir_scf::SegmentRule> {
-    Ok(match ExprSegment::from_value(v).map_err(Error::invalid)? {
-        ExprSegment::Pow2AtMostLoad { load } => keyword_pir_scf::SegmentRule::Pow2AtMostLoad(load),
-        ExprSegment::FromNumItems => keyword_pir_scf::SegmentRule::FromNumItems,
-    })
+    Ok(
+        match ExprSegment::from_value(v).map_err(|e| Error::invalid(e.to_string()))? {
+            ExprSegment::Pow2AtMostLoad { load } => {
+                keyword_pir_scf::SegmentRule::Pow2AtMostLoad(load)
+            }
+            ExprSegment::FromNumItems => keyword_pir_scf::SegmentRule::FromNumItems,
+        },
+    )
 }
 
 /// The LWE PIR of a recipe: `kappa`, the dimension `n` and the matrix shape policy.

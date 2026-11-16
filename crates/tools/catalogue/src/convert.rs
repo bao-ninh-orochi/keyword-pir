@@ -75,21 +75,9 @@ fn value_of(s: &str) -> Result<Value> {
 /// # Errors
 /// [`Error::InvalidParams`] for any other text.
 pub fn rho_policy(s: &str) -> Result<RhoPolicy> {
-    Ok(
-        match ExprRho::from_value(&value_of(s)?).map_err(Error::invalid)? {
-            ExprRho::Explicit(r) => RhoPolicy::Explicit(r),
-            ExprRho::FitSquare { fill } => RhoPolicy::FitSquare { fill },
-            ExprRho::TargetLoadNoBump {
-                load,
-                step,
-                max_retries,
-            } => RhoPolicy::TargetLoadNoBump {
-                load,
-                step,
-                max_retries,
-            },
-        },
-    )
+    ExprRho::from_value(&value_of(s)?)
+        .map(RhoPolicy::from)
+        .map_err(|e| Error::invalid(e.to_string()))
 }
 
 /// The SCF segment rule of a `sizing` string such as `pow2_load(0.96)`.
@@ -98,7 +86,7 @@ pub fn rho_policy(s: &str) -> Result<RhoPolicy> {
 /// [`Error::InvalidParams`] for any other text.
 pub fn segment_rule(s: &str) -> Result<keyword_pir_scf::SegmentRule> {
     Ok(
-        match ExprSegment::from_value(&value_of(s)?).map_err(Error::invalid)? {
+        match ExprSegment::from_value(&value_of(s)?).map_err(|e| Error::invalid(e.to_string()))? {
             ExprSegment::Pow2AtMostLoad { load } => {
                 keyword_pir_scf::SegmentRule::Pow2AtMostLoad(load)
             }

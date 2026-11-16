@@ -421,6 +421,30 @@ fn dev_scale_override_changes_only_m() {
 }
 
 #[test]
+fn value_errors_keep_their_texts() {
+    use keyword_pir_recipe::{Construction, ShapePolicy, ValueError};
+    assert_eq!(
+        "bogus".parse::<Construction>(),
+        Err(ValueError::Construction {
+            found: "bogus".into()
+        })
+    );
+    assert_eq!(
+        "lanes(0)".parse::<ShapePolicy>().unwrap_err().to_string(),
+        "shape must be one_per_row, square, lanes(L) or auto, not `lanes(0)`"
+    );
+    assert_eq!(parse_master_seed("label:"), Err(ValueError::SeedLabelEmpty));
+    assert_eq!(
+        parse_master_seed("0x12").unwrap_err().to_string(),
+        "a hex seed is 0x followed by 64 hex digits (32 bytes)"
+    );
+    assert_eq!(
+        parse_master_seed("plain").unwrap_err().to_string(),
+        "seeds.master must be `label:<text>` or `0x` + 64 hex digits"
+    );
+}
+
+#[test]
 fn master_seeds() {
     let a = parse_master_seed("label:keyword-pir/lanepir-s").unwrap();
     assert_eq!(a, parse_master_seed("label:keyword-pir/lanepir-s").unwrap());

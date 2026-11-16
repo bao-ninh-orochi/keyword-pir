@@ -19,10 +19,12 @@ pub mod pins;
 pub mod recipe;
 pub mod result;
 
-pub use error::{RecipeError, Result};
-pub use expr::{AdapterExpr, ExprError, Flavor, Param, RhoPolicy, SegmentRule, Span, Value};
+pub use error::{RecipeError, Result, ValueError};
+pub use expr::{
+    AdapterExpr, ExprError, FIXED_LANE_RHO, Flavor, Param, RhoPolicy, SegmentRule, Span, Value,
+};
 pub use pins::{PinTable, PinValue};
 pub use recipe::{
-    Construction, DeltaTarget, PirKind, Profile, Recipe, RecipeHash, ResolvedRecipe, ShapePolicy,
-    Sweep, VariantId, Workload,
+    Construction, DeltaTarget, FAST_PROFILE_REFUSAL, PirKind, Profile, Recipe, RecipeHash,
+    ResolvedRecipe, ShapePolicy, Sweep, VariantId, Workload,
 };
