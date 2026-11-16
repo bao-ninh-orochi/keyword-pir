@@ -36,7 +36,9 @@
 //! `b_max` is a property of the built instance, so [`Adapter::cell_width`] (which sees only the codec) returns the
 //! width of one slot, `w`. The width of a cell is `geometry(pp).cell_width = b_max * w`; `plan` models `b_max`
 //! before the build (`PlanBasis::Model`) and `bounds`/`geometry` are exact after it.
+#![warn(missing_debug_implementations)]
 use keyword_pir_core::ct::ct_eq_u64_mask;
+use keyword_pir_core::num::{u64_of, usize_of};
 use keyword_pir_core::{
     Adapter, AdapterBounds, AdapterPlan, Basis, BuildCtx, CellArray, EncodeReport, Encoded, Error,
     Geometry, KeySet, KvSource, Limits, Log2Prob, Mergeable, Partite, PayloadCodec, PickDecode,
@@ -51,6 +53,8 @@ pub const MAX_MEAN_LOAD: f64 = 1_048_576.0;
 
 /// Bytes of the wire form of [`BinsPublic`]: seed 32, `n_bins` 8, `b_max` 4, codec 16.
 const PUBLIC_BYTES: usize = 32 + 8 + 4 + 16;
+/// Label of the public seed (`ctx.seed().derive(SEED)`).
+const SEED: &str = "bins";
 /// Domain of the position hash.
 const POSITION: &str = "bins/position";
 /// Label of the fingerprint seed.
@@ -200,14 +204,6 @@ impl Wire for BinsPublic {
     }
 }
 
-fn to_usize(x: u64, what: &'static str) -> Result<usize> {
-    usize::try_from(x).map_err(|_| Error::TooLarge {
-        what,
-        words: x,
-        max: u64::try_from(usize::MAX).unwrap_or(u64::MAX),
-    })
-}
-
 fn log2_bound(count: u32, f: u32) -> Log2Prob {
     if count == 0 {
         return Log2Prob::ZERO;
@@ -259,7 +255,7 @@ impl Adapter for HashBins {
                 "codec fingerprint bits differ from the adapter's",
             ));
         }
-        let value_len = u64::try_from(kv.value_len()).unwrap_or(u64::MAX);
+        let value_len = u64_of(kv.value_len());
         if u64::from(codec.value_bytes()) != value_len {
             return Err(Error::ShapeMismatch {
                 what: "value length",
@@ -268,11 +264,11 @@ impl Adapter for HashBins {
             });
         }
         let m = kv.len();
-        let m64 = u64::try_from(m).unwrap_or(u64::MAX);
+        let m64 = u64_of(m);
         let n_bins = self.n_bins(m64);
         // `n_bins >= 1` by its definition; validated once here so the per-key hash has no error case.
         let bin_range = NonZeroU64::new(n_bins).ok_or(Error::invariant("bin count"))?;
-        let seed = ctx.seed().derive("bins");
+        let seed = ctx.seed().derive(SEED);
         let fp_seed = seed.derive(FINGERPRINT);
         let w = codec.width() as usize;
         // Every working array of the placement phase is sized from `m` and `n_bins`: refuse before allocating.
@@ -283,7 +279,7 @@ impl Adapter for HashBins {
             let mut bins = Vec::with_capacity(m);
             let mut fps = Vec::with_capacity(m);
             let mut seen = KeySet::with_capacity(m);
-            let mut loads = vec![0u32; to_usize(n_bins, "bin count")?];
+            let mut loads = vec![0u32; usize_of(n_bins, "bin count")?];
             let mut key = Vec::new();
             for i in 0..m {
                 kv.key_into(i, &mut key)?;
@@ -291,7 +287,7 @@ impl Adapter for HashBins {
                 let fp = fingerprint_with(fp_seed.as_bytes(), &key, self.f);
                 seen.insert(&key)?;
                 let load = loads
-                    .get_mut(to_usize(bin, "bin")?)
+                    .get_mut(usize_of(bin, "bin")?)
                     .ok_or(Error::invariant("bin out of range"))?;
                 *load += 1;
                 bins.push(bin);
@@ -322,12 +318,12 @@ impl Adapter for HashBins {
 
         // Phase 2: write the slots in input order.
         let data = ctx.phase("solve", || -> Result<Vec<u16>> {
-            let mut data = vec![0u16; to_usize(total, "bin array")?];
-            let mut fill = vec![0u32; to_usize(n_bins, "bin count")?];
+            let mut data = vec![0u16; usize_of(total, "bin array")?];
+            let mut fill = vec![0u32; usize_of(n_bins, "bin count")?];
             let mut value = vec![0u8; kv.value_len()];
-            let cell_len = to_usize(u64::from(cell_w), "bin width")?;
+            let cell_len = usize_of(u64::from(cell_w), "bin width")?;
             for (i, (&bin, &fp)) in bins.iter().zip(&fps).enumerate() {
-                let b = to_usize(bin, "bin")?;
+                let b = usize_of(bin, "bin")?;
                 let slot = fill
                     .get_mut(b)
                     .ok_or(Error::invariant("bin out of range"))?;

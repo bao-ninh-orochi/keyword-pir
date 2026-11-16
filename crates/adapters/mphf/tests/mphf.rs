@@ -1,10 +1,11 @@
 //! Phase-1 tests of `Mphf`: cells are fetched directly from the encoded `RelaxedDb`, with no PIR and no testkit
 //! macros. Every test runs for both algorithms.
 use keyword_pir_core::{
-    Adapter, BuildCtx, ErrorKind, KvSource, Mergeable, Partite, PayloadCodec, PickDecode,
-    PlainSpace, Probe, Seed, StoreShape, SumDecode, UnitWindowed, VecKv, Windowed, Wire,
+    Adapter, BuildCtx, ErrorKind, KvSource, Mergeable, Partite, PickDecode, Probe, Seed,
+    StoreShape, SumDecode, UnitWindowed, VecKv, Windowed, Wire,
 };
 use keyword_pir_mphf::{Mphf, MphfAlgo, MphfPublic};
+use keyword_pir_testkit::data::codec;
 
 const ALGOS: [MphfAlgo; 2] = [MphfAlgo::Phast, MphfAlgo::Fmph];
 
@@ -25,10 +26,6 @@ fn value(i: u64, len: usize) -> Vec<u8> {
 
 fn store(m: u64, len: usize) -> VecKv {
     VecKv::new(len, (0..m).map(|i| (key(i), value(i, len))).collect()).unwrap()
-}
-
-fn codec(f: u32, len: u32, kappa: u32) -> PayloadCodec {
-    PayloadCodec::new(f, len, PlainSpace::pow2(kappa).unwrap()).unwrap()
 }
 
 fn fetch(a: &Mphf, enc: &keyword_pir_core::Encoded<Mphf>, k: &[u8]) -> Option<Vec<u8>> {
@@ -172,8 +169,7 @@ fn duplicate_keys_are_rejected() {
                 &codec(32, 2, 9),
                 &mut BuildCtx::new(Seed::from_u64(1)),
             )
-            .err()
-            .expect("duplicate key");
+            .expect_err("duplicate key");
         assert_eq!(err.kind(), ErrorKind::InvalidParams);
     }
 }
@@ -488,8 +484,7 @@ fn limits_are_checked_before_the_duplicate_set() {
             });
             let err = a
                 .encode(&Dup, &codec(8, 1, 9), &mut ctx)
-                .err()
-                .expect("refused");
+                .expect_err("refused");
             assert_eq!(err.kind(), ErrorKind::TooLarge, "max {max}: {err}");
             assert!(ctx.phases().is_empty(), "{:?}", ctx.phases());
         }

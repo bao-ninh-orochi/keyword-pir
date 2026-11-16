@@ -3,6 +3,19 @@ use keyword_pir_hash::{derive_seed, derive_seed_indexed, master_from_u64};
 use rand_core::SeedableRng;
 use std::fmt;
 
+/// The derivation labels the framework itself fixes (D10, D12). The registry of labels stays open: a plugin names its
+/// own `<crate>/<role>` labels as constants next to their use. These three are shared between the compilers in
+/// `keyword-pir-compose` and the tools that rebuild what a compiler builds (the zoo's shape probe, the CLI trace), so
+/// they live here. The values are protocol constants: every derived seed, and so every pinned digest, depends on them.
+pub mod labels {
+    /// The child context in which a reduction encodes its adapter (`ctx.child(ADAPTER)`).
+    pub const ADAPTER: &str = "adapter";
+    /// The child context in which a reduction sets up its index PIR (`ctx.child(PIR)`).
+    pub const PIR: &str = "pir";
+    /// The child context of instance `j` of a partitioned construction (`ctx.child_indexed(PART, j)`).
+    pub const PART: &str = "part";
+}
+
 /// 32-byte seed. `Debug` is redacted; no `Display`; no serde.
 ///
 /// A seed is never a source of client secrets (rule S2): client-secret randomness comes from the `rng` argument

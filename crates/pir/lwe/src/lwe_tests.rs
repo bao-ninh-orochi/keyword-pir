@@ -7,15 +7,11 @@ use keyword_pir_core::{
     AdditivePir, Alignment, AlignmentHint, BuildCtx, CellArray, CellMatrix, DbShape, Error,
     ErrorKind, IndexPir, LinearAnswerPir, PlainSpace, Profile, QueryVector, Seed, Wire,
 };
-use rand_chacha::ChaCha20Rng;
-use rand_core::{Rng, SeedableRng};
+use keyword_pir_testkit::data::rng_from_byte as rng;
+use rand_core::Rng;
 
 use crate::scheme::{Frodo, LweScheme, Simple};
 use crate::{FrodoPir, KernelProfile, LwePir, LwePublic, ShapePolicy, SimplePir};
-
-fn rng(x: u8) -> ChaCha20Rng {
-    ChaCha20Rng::from_seed([x; 32])
-}
 
 fn space(kappa: u32) -> PlainSpace {
     PlainSpace::pow2(kappa).unwrap()
@@ -334,7 +330,10 @@ fn aggregate_and_recover_sum_with_unequal_row_counts() {
         let parent = ctx(50);
         let (mut publics, mut clients, mut servers) = (Vec::new(), Vec::new(), Vec::new());
         for (j, db) in dbs.iter().enumerate() {
-            let mut c = parent.child_indexed("part", u32::try_from(j).unwrap());
+            let mut c = parent.child_indexed(
+                keyword_pir_core::seed::labels::PART,
+                u32::try_from(j).unwrap(),
+            );
             let s = pir.setup(db.clone(), &mut c, &mut rng(0)).unwrap();
             publics.push(s.public);
             clients.push(s.client);
@@ -962,6 +961,17 @@ fn flavors_defaults_info_and_alignment() {
         bad.plan(&shape).unwrap_err().kind(),
         ErrorKind::InvalidParams
     );
+    // ... or at once, through `validate` (the builder itself stays infallible).
+    assert_eq!(bad.validate().unwrap_err().kind(), ErrorKind::InvalidParams);
+    assert_eq!(
+        f.clone()
+            .with_lwe_dim(u32::MAX)
+            .validate()
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidParams
+    );
+    f.validate().unwrap();
     // The fast kernel is gated by the cargo feature.
     let fast = f.clone().with_kernel(KernelProfile::Fast);
     assert_eq!(fast.is_ok(), cfg!(feature = "fast-kernel"));

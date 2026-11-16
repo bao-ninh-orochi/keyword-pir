@@ -1,13 +1,10 @@
 //! Helpers shared by the compose claim tests.
 #![allow(dead_code)]
-use keyword_pir_core::rand_core::SeedableRng;
 use keyword_pir_core::*;
 use keyword_pir_testkit::SyntheticKv;
 use rand_chacha::ChaCha20Rng;
 
-pub fn rng(seed: u64) -> ChaCha20Rng {
-    ChaCha20Rng::seed_from_u64(seed)
-}
+pub use keyword_pir_testkit::data::rng;
 
 pub fn store(m: usize, tag: &str) -> SyntheticKv {
     SyntheticKv::new(m, 16, tag)

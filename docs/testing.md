@@ -19,6 +19,9 @@ every macro and knob.
 `KWPIR_TESTKIT_PROFILE=tiny|small|heavy` selects the sizes (default `tiny`, the CI tier).
 The conformance macros emit plain `#[test]`s whose sizes follow the profile, so the Small and Heavy
 conformance tiers run only when the profile is set.
+The LWE conformance suites (`crates/pir/lwe/tests/conformance.rs`) also take their parameters from the tier: Tiny
+`n = 64`, `kappa = 8`; Small `n = 256`, `kappa = 9`; Heavy the flavor's default `n` (1566 Frodo, 1275 Simple) at
+`kappa = 9`. A fixed `small_*` set of suites runs at `n = 256`, `kappa = 9` in every tier.
 
 Both larger tiers run under the workspace profile `heavy` (`cargo test --profile heavy`, defined in the
 root `Cargo.toml`): the `test` profile's overflow checks and debug assertions stay on (an accidental `+` on
@@ -57,6 +60,11 @@ The families are `index_pir_conformance!`, `additive_conformance!`, `linear_answ
   case's seed). A malformed `KWPIR_TESTKIT_PROFILE`, `KWPIR_TESTKIT_SEED` or `KWPIR_TESTKIT_CASE` panics instead of being
   ignored.
 - **A seed is never changed to make a test pass.** A failing statistical test is a finding.
+- **Proptest blocks use a fixed seed.** Each `proptest!` block of the crates that own their tests sets
+  `ProptestConfig { rng_algorithm: ChaCha, rng_seed: Fixed(..), failure_persistence: None, .. }` (a `fixed(cases)` helper
+  in the file), so two runs draw the same cases and a failure reproduces without a `proptest-regressions` file. Two
+  places keep proptest's default random seed: the verbatim files `crates/pir/lwe/src/kernel/matvec.rs` and
+  `crates/adapters/ribbon/src/word.rs` (a verbatim file is not edited), and the recipe crate's property tests.
 - Rates are checked with the Clopper-Pearson helpers of `testkit::stats` (`claim_not_refuted`,
   `rate_in`) at alpha = 1e-6 per side. `scripts/check-census.sh` bounds the number of call sites (a
   two-sided one counts twice). A call site runs once per conformance suite or loop iteration, so a Tiny run evaluates

@@ -9,7 +9,6 @@
 //! `LeakyLwe` is an LWE whose secret and error are both zero, so `qu = Delta * u_row`. Both must be flagged with
 //! advantage above 0.99. A zero error alone is not visible to marginal statistics (`A s` is uniform whatever the
 //! error), so the control also zeroes the secret; detecting a bare `e = 0` needs the public matrix and `rho > n`.
-use keyword_pir_core::rand_core::SeedableRng;
 use keyword_pir_core::*;
 use keyword_pir_erased::erase;
 use keyword_pir_lwe::{
@@ -17,10 +16,9 @@ use keyword_pir_lwe::{
     ShapePolicy, Simple, SimplePir,
 };
 use keyword_pir_testkit::MockPir;
-use keyword_pir_testkit::data::random_cells;
+use keyword_pir_testkit::data::{random_cells, rng};
 use keyword_pir_testkit::smoke::*;
 use keyword_pir_testkit::stats::ALPHA;
-use rand_chacha::ChaCha20Rng;
 
 /// Cells of the toy database.
 const N: u64 = 64;
@@ -28,10 +26,6 @@ const N: u64 = 64;
 const QUERIES: usize = 2000;
 /// Rounds of the distinguisher game.
 const TRIALS: u32 = 6;
-
-fn rng(seed: u64) -> ChaCha20Rng {
-    ChaCha20Rng::seed_from_u64(seed)
-}
 
 fn words_of(bytes: &[u8]) -> Vec<u32> {
     bytes

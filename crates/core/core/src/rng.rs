@@ -9,6 +9,13 @@ use std::convert::Infallible;
 /// signatures explicit and survives a change of that blanket impl.
 pub struct RngRef<'a, R: ?Sized>(pub &'a mut R);
 
+/// Redacted: the generator's state is the client's randomness.
+impl<R: ?Sized> std::fmt::Debug for RngRef<'_, R> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("RngRef(..)")
+    }
+}
+
 impl<R: rand_core::Rng + ?Sized> TryRng for RngRef<'_, R> {
     type Error = Infallible;
 

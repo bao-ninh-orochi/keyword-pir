@@ -4,6 +4,11 @@ use super::*;
 use keyword_pir_core::rand_core::Rng;
 use rand_chacha::ChaCha20Rng;
 
+/// Seed labels of the toy (open registry, D12): fingerprint, attempt, kick stream.
+const FP_LABEL: &str = "toy-cuckoo/fp";
+const ATTEMPT_LABEL: &str = "toy-cuckoo/attempt";
+const KICKS_LABEL: &str = "toy-cuckoo/kicks";
+
 /// Deliberate bugs of [`ToyCuckoo`]. Not part of the stable API.
 #[doc(hidden)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,9 +116,7 @@ impl CuckooPublic {
     }
 
     fn fp(&self, key: &[u8], raw: bool) -> u64 {
-        let s = *Seed::from_bytes(self.seed)
-            .derive("toy-cuckoo/fp")
-            .as_bytes();
+        let s = *Seed::from_bytes(self.seed).derive(FP_LABEL).as_bytes();
         if raw {
             fp_of(&s, key, self.codec.fp_bits())
         } else {
@@ -165,10 +168,8 @@ impl Adapter for ToyCuckoo {
         )?;
         let nslots = usize::try_from(d * buckets * b).map_err(|_| Error::invalid("size"))?;
         for attempt in 0..256u32 {
-            let seed = ctx
-                .seed()
-                .derive_indexed("toy-cuckoo/attempt", u64::from(attempt));
-            let kicks = seed.derive("toy-cuckoo/kicks");
+            let seed = ctx.seed().derive_indexed(ATTEMPT_LABEL, u64::from(attempt));
+            let kicks = seed.derive(KICKS_LABEL);
             let pp = CuckooPublic {
                 codec: *codec,
                 seed: *seed.as_bytes(),

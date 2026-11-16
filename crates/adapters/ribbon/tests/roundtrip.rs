@@ -396,8 +396,7 @@ fn an_absurd_load_is_refused_before_the_fit_allocates() {
     let e = Ribbon::<u128>::with_load(F, 1e-9)
         .unwrap()
         .encode(&kv(10), &c, &mut ctx)
-        .err()
-        .expect("rho saturates at u32::MAX");
+        .expect_err("rho saturates at u32::MAX");
     assert_eq!(e.kind(), ErrorKind::TooLarge);
     assert!(ctx.phases().is_empty(), "{:?}", ctx.phases());
 
@@ -405,8 +404,7 @@ fn an_absurd_load_is_refused_before_the_fit_allocates() {
     let e = Ribbon::<keyword_pir_ribbon::U256>::with_load(F, 1e-9)
         .unwrap()
         .encode(&kv(10), &c, &mut ctx)
-        .err()
-        .expect("rho saturates at u32::MAX");
+        .expect_err("rho saturates at u32::MAX");
     assert_eq!(e.kind(), ErrorKind::TooLarge);
     assert!(ctx.phases().is_empty());
 
@@ -510,8 +508,7 @@ fn ribbon_reseed_is_reached() {
         .unwrap();
     let e = one
         .encode(&store, &c, &mut ctx())
-        .err()
-        .expect("attempt 0 exhausts the fit");
+        .expect_err("attempt 0 exhausts the fit");
     assert_eq!(e.kind(), ErrorKind::Build);
 
     let a = Ribbon::<u32>::with_load(32, 1.0).unwrap();

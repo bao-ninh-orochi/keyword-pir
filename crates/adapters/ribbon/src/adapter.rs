@@ -16,6 +16,7 @@
 //! whose `place` reruns the placer); `solve` is the fingerprint hashing, the record encoding
 //! (including the `KvSource` reads) and the `kappa`-pass solve. The value buffer of the records is
 //! allocated once per attempt, not per record.
+use keyword_pir_core::num::u64_of;
 use std::cell::RefCell;
 use std::marker::PhantomData;
 
@@ -290,7 +291,7 @@ impl<W: BandWord> Adapter for Ribbon<W> {
             return Err(Error::ShapeMismatch {
                 what: "value length",
                 expected: u64::from(codec.value_bytes()),
-                got: u64::try_from(kv.value_len()).unwrap_or(u64::MAX),
+                got: u64_of(kv.value_len()),
             });
         }
         if codec.fingerprint_bits() != self.fingerprint_bits {

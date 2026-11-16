@@ -42,7 +42,10 @@ fn multi<P: IndexPir>(
             case,
             random_cells(space, 2, n, rng)
         );
-        let mut ctx = base.child_indexed("part", u32::try_from(j).unwrap_or(0));
+        let mut ctx = base.child_indexed(
+            keyword_pir_core::seed::labels::PART,
+            u32::try_from(j).unwrap_or(0),
+        );
         let s = kp_try!(
             k,
             prop,

@@ -45,6 +45,15 @@ pub struct Encoded<A: Adapter + ?Sized> {
     pub report: EncodeReport,
 }
 
+/// Prints the report only: `Public`/`Private` carry no `Debug` bound, and the server data must not leak into logs.
+impl<A: Adapter + ?Sized> std::fmt::Debug for Encoded<A> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Encoded")
+            .field("report", &self.report)
+            .finish_non_exhaustive()
+    }
+}
+
 /// What [`LinearAdapter::encode`] returns.
 pub struct LinearEncoded<A: LinearAdapter + ?Sized> {
     /// The `rho x L x w` matrix.
@@ -55,6 +64,15 @@ pub struct LinearEncoded<A: LinearAdapter + ?Sized> {
     pub private: A::Private,
     /// Attempts and counters.
     pub report: EncodeReport,
+}
+
+/// Prints the report only (the any-lane map in `private` is server-only and never printed).
+impl<A: LinearAdapter + ?Sized> std::fmt::Debug for LinearEncoded<A> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LinearEncoded")
+            .field("report", &self.report)
+            .finish_non_exhaustive()
+    }
 }
 
 /// A key-value-to-cells adapter (paper Def. 2).

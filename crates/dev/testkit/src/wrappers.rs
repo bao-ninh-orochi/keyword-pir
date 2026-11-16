@@ -368,6 +368,14 @@ pub struct KwMutant<K> {
     tick: AtomicU64,
 }
 
+impl<K> std::fmt::Debug for KwMutant<K> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("KwMutant")
+            .field("flaw", &self.flaw)
+            .finish_non_exhaustive()
+    }
+}
+
 impl<K> KwMutant<K> {
     /// Wrap `inner`.
     pub fn new(inner: K, flaw: KwFlaw) -> Self {

@@ -1,6 +1,7 @@
 //! `Bounds`: Theorems 1-4 as a value. `compose_bounds` itself lives in `keyword-pir-compose`; the
 //! plain data lives here so every `KeywordPir` can return it.
 use crate::error::{Error, Result};
+use crate::num::u64_of;
 use crate::plan::{Basis, ConstructionKind};
 use crate::prob::Log2Prob;
 
@@ -12,6 +13,30 @@ pub enum BoundLabel {
     Paper,
     /// The sub-Gaussian form (D21, D69); not proven in the paper.
     SubGaussian,
+}
+
+impl BoundLabel {
+    /// The name an index PIR reports its second form under (`AdditivePir::plan_sum_alt`): `"paper"` or
+    /// `"subgaussian"`. A report prints this name, so it never changes.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            BoundLabel::Paper => "paper",
+            BoundLabel::SubGaussian => "subgaussian",
+        }
+    }
+
+    /// The label a PIR's form name denotes: [`BoundLabel::name`] of each label, and `"bernstein"` and `"gaussian"`,
+    /// the names of the two paper forms of `PirBounds::paper`. `None` for any other name, so a construction can
+    /// refuse a form it does not know instead of relabelling it.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "paper" | "bernstein" | "gaussian" => Some(BoundLabel::Paper),
+            "subgaussian" => Some(BoundLabel::SubGaussian),
+            _ => None,
+        }
+    }
 }
 
 /// One additive term of a failure bound.
@@ -116,7 +141,7 @@ impl Bounds {
             many => Err(Error::ShapeMismatch {
                 what: "per-instance advantages",
                 expected: u64::from(self.eps.instances),
-                got: u64::try_from(many.len()).unwrap_or(u64::MAX),
+                got: u64_of(many.len()),
             }),
         }
     }

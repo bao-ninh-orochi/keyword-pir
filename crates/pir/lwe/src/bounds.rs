@@ -309,7 +309,8 @@ pub fn paper_label(err: ErrorDist) -> &'static str {
     }
 }
 
-/// Label of the sub-Gaussian form.
+/// Label of the sub-Gaussian form: [`keyword_pir_core::BoundLabel::SubGaussian`] under its report name (the
+/// constructions map it back by name; a test pins the two together).
 pub const ALT_LABEL: &str = "subgaussian";
 
 /// Both bound forms of a `rho × (lanes·width)` arrangement: `delta` over `width` columns,
@@ -744,5 +745,19 @@ mod tests {
         assert!(log2_failure(Frodo::ERROR, Centering::Canonical, 0, 1, 9).is_err());
         assert!(log2_failure(Frodo::ERROR, Centering::Canonical, 1, 0, 9).is_err());
         assert!(bound_forms(Frodo::ERROR, Centering::Canonical, 1, u32::MAX, 2, 9).is_err());
+    }
+
+    /// The report name of the second form is the name of `BoundLabel::SubGaussian`, and both paper names
+    /// denote the paper form (#112): the constructions map the strings back to the typed label by name.
+    #[test]
+    fn form_labels_match_the_typed_bound_labels() {
+        use keyword_pir_core::BoundLabel;
+        assert_eq!(ALT_LABEL, BoundLabel::SubGaussian.name());
+        for err in [ErrorDist::Ternary, ErrorDist::Gaussian { sigma: 3.2 }] {
+            assert_eq!(
+                BoundLabel::from_name(paper_label(err)),
+                Some(BoundLabel::Paper)
+            );
+        }
     }
 }

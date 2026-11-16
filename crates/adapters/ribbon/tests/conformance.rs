@@ -70,7 +70,9 @@ lane_structure_conformance!(
 /// The plan tolerance of the lane suites, per tier (#204). The model matches the built shape at the
 /// tiny tier (`m` = 50 and 200: measured drift 0) and within 11 percent at `m` = 2000 and 20 000
 /// (measured 0.1095 for the any-lane `rows * lanes`, from the small and heavy tiers); the margins
-/// are 0.05 and 0.12, so a planner that is off by half in `rho` fails every tier.
+/// are 0.05 and 0.12. A planner that is off by half in `rho` fails the Small and Heavy tiers (checked with a
+/// x1.5 mutant of the `FitSquare` model: `query_bytes` planned 1336, built 808, tolerance 0.12). At the Tiny tier
+/// the structure's minimum row count fixes `rho` at `m` = 50 and 200, so no tolerance can see it there.
 fn plan_tolerance() -> f64 {
     match Tier::from_env() {
         Tier::Tiny => 0.05,

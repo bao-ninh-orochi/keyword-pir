@@ -74,6 +74,13 @@ pub struct GenericServerDb<S, V> {
     pub aux: V,
 }
 
+/// Prints the type name only: the databases and the adapter's server data are never printed.
+impl<S, V> std::fmt::Debug for GenericServerDb<S, V> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GenericServerDb").finish_non_exhaustive()
+    }
+}
+
 /// Client state: the key (Decode needs it: "st keeps k") and one PIR state per probe.
 ///
 /// The key is wiped on drop; each PIR state wipes itself with its own `Drop` (the PIR's policy).
@@ -82,6 +89,15 @@ pub struct GenericState<Q> {
     pub key: Zeroizing<Vec<u8>>,
     /// One state per probe.
     pub states: Vec<Q>,
+}
+
+/// Redacted: the key, the PIR states and the position stay out of the output; only the number of states is printed.
+impl<Q> std::fmt::Debug for GenericState<Q> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GenericState")
+            .field("states", &self.states.len())
+            .finish_non_exhaustive()
+    }
 }
 
 impl<P: IndexPir, A: Adapter> GenericReduction<P, A> {
@@ -175,7 +191,7 @@ impl<P: IndexPir, A: Adapter> KeywordPir for GenericReduction<P, A> {
         let codec = codec_for(self.adapter.fingerprint_bits(), self.pir.plain_space(), kv)?;
         let enc = encode_probe(&self.adapter, kv, &codec, ctx)?; // [F2.S1] (DB, pp_R)
         let db = enc.db.flatten()?; // N = sum_j N_j
-        let mut c = ctx.child("pir");
+        let mut c = ctx.child(keyword_pir_core::seed::labels::PIR);
         let s = self.pir.setup(db, &mut c, rng)?; // [F2.S2] (pp_Pi, cpriv, DB~)
         ctx.absorb(c, None);
         Ok(KeywordSetup {

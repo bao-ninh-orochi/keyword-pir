@@ -3,6 +3,7 @@
 
 //! `KvSource`: the key-value input of keyword PIR (D7, D56).
 use crate::error::{Error, Result};
+use crate::num::u64_of;
 use std::collections::HashMap;
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
@@ -60,8 +61,8 @@ impl VecKv {
             if v.len() != value_len {
                 return Err(Error::ShapeMismatch {
                     what: "value length",
-                    expected: u64::try_from(value_len).unwrap_or(u64::MAX),
-                    got: u64::try_from(v.len()).unwrap_or(u64::MAX),
+                    expected: u64_of(value_len),
+                    got: u64_of(v.len()),
                 });
             }
             if let Some(first) = index.insert(k.clone(), i) {
@@ -107,8 +108,8 @@ impl KvSource for VecKv {
         if out.len() != self.value_len {
             return Err(Error::ShapeMismatch {
                 what: "value buffer",
-                expected: u64::try_from(self.value_len).unwrap_or(u64::MAX),
-                got: u64::try_from(out.len()).unwrap_or(u64::MAX),
+                expected: u64_of(self.value_len),
+                got: u64_of(out.len()),
             });
         }
         // Bound the index first: then `index * value_len` cannot overflow, because
@@ -299,8 +300,8 @@ pub fn check_distinct(kv: &dyn KvSource) -> Result<()> {
 fn oob(index: usize, len: usize) -> Error {
     Error::IndexOutOfRange {
         what: "kv index",
-        index: u64::try_from(index).unwrap_or(u64::MAX),
-        bound: u64::try_from(len).unwrap_or(u64::MAX),
+        index: u64_of(index),
+        bound: u64_of(len),
     }
 }
 

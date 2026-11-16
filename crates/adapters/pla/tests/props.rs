@@ -6,8 +6,20 @@ use keyword_pir_pla::Pla;
 use proptest::collection::btree_set;
 use proptest::prelude::*;
 
+/// The proptest config of this crate's tests: a fixed ChaCha seed and no persistence file, so every run (and every
+/// CI run) draws the same cases and a failure reproduces (`docs/testing.md`). Change the seed only on purpose.
+fn fixed(cases: u32) -> ProptestConfig {
+    ProptestConfig {
+        cases,
+        rng_algorithm: proptest::test_runner::RngAlgorithm::ChaCha,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0x6b77_7069_7231),
+        failure_persistence: None,
+        ..ProptestConfig::default()
+    }
+}
+
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(24))]
+    #![proptest_config(fixed(24))]
 
     /// Every present key decodes to its value and a longer, hence absent, key does not,
     /// across key sets, `eps`, value sizes and seeds.

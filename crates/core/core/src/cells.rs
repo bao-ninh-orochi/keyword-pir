@@ -4,6 +4,7 @@
 //! `Sparse` holds `(u32, u16)`. Conversions that can lose data use `try_from`; the `as usize` casts widen a `u32`
 //! and are lossless.
 use crate::error::{Error, Result};
+use crate::num::{u64_of, usize_of};
 
 /// The plaintext space `Z_{2^kappa}`, `kappa` in `1..=16`. The field is private so prime moduli can be added later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -54,14 +55,6 @@ fn check_elements(what: &'static str, space: PlainSpace, data: &[u16]) -> Result
     }
 }
 
-fn to_usize(what: &'static str, v: u64) -> Result<usize> {
-    usize::try_from(v).map_err(|_| Error::TooLarge {
-        what,
-        words: v,
-        max: u64::try_from(usize::MAX).unwrap_or(u64::MAX),
-    })
-}
-
 /// `N` cells of `w` elements, row-major: cell `i` is `data[i*w .. (i+1)*w]`. Paper: `DB in C^N`, `C = Z_p^w`.
 ///
 /// Invariants, checked once in [`CellArray::new`]: `width > 0`, `len % width == 0`, every element `< p`.
@@ -78,12 +71,12 @@ impl CellArray {
         if width == 0 {
             return Err(Error::invalid("cell width must be positive"));
         }
-        let w = to_usize("cell width", u64::from(width))?;
+        let w = usize_of(u64::from(width), "cell width")?;
         if data.len() % w != 0 {
             return Err(Error::ShapeMismatch {
                 what: "cell array length (not a multiple of the width)",
                 expected: u64::from(width),
-                got: u64::try_from(data.len()).unwrap_or(u64::MAX),
+                got: u64_of(data.len()),
             });
         }
         check_elements("cell element", space, &data)?;
@@ -98,12 +91,12 @@ impl CellArray {
         if width == 0 {
             return Err(Error::invalid("cell width must be positive"));
         }
-        let w = to_usize("cell width", u64::from(width))?;
+        let w = usize_of(u64::from(width), "cell width")?;
         if data.len() % w != 0 {
             return Err(Error::ShapeMismatch {
                 what: "cell array length (not a multiple of the width)",
                 expected: u64::from(width),
-                got: u64::try_from(data.len()).unwrap_or(u64::MAX),
+                got: u64_of(data.len()),
             });
         }
         debug_assert!(
@@ -122,7 +115,7 @@ impl CellArray {
         let total = cells
             .checked_mul(u64::from(width))
             .ok_or_else(|| Error::invalid("cell array size overflows u64"))?;
-        let data = vec![0; to_usize("cell array elements", total)?];
+        let data = vec![0; usize_of(total, "cell array elements")?];
         Ok(CellArray { space, width, data })
     }
 
@@ -141,7 +134,7 @@ impl CellArray {
     /// Number of cells `N`.
     #[must_use]
     pub fn len(&self) -> u64 {
-        u64::try_from(self.data.len() / self.width as usize).unwrap_or(u64::MAX)
+        u64_of(self.data.len() / self.width as usize)
     }
 
     /// True if there are no cells.
@@ -197,7 +190,7 @@ impl CellArray {
             .checked_mul(u64::from(lanes))
             .and_then(|x| x.checked_mul(u64::from(self.width)))
             .ok_or_else(|| Error::invalid("matrix size overflows u64"))?;
-        self.data.resize(to_usize("matrix elements", total)?, 0);
+        self.data.resize(usize_of(total, "matrix elements")?, 0);
         Ok(CellMatrix {
             space: self.space,
             rows: rows32,
@@ -230,7 +223,7 @@ impl CellMatrix {
             .checked_mul(u64::from(lanes))
             .and_then(|x| x.checked_mul(u64::from(width)))
             .ok_or_else(|| Error::invalid("matrix size overflows u64"))?;
-        let data = vec![0; to_usize("matrix elements", total)?];
+        let data = vec![0; usize_of(total, "matrix elements")?];
         Ok(CellMatrix {
             space,
             rows,
@@ -256,7 +249,7 @@ impl CellMatrix {
             return Err(Error::ShapeMismatch {
                 what: "matrix element count",
                 expected: u64::try_from(want).unwrap_or(u64::MAX),
-                got: u64::try_from(data.len()).unwrap_or(u64::MAX),
+                got: u64_of(data.len()),
             });
         }
         check_elements("matrix element", space, &data)?;
@@ -648,7 +641,7 @@ impl QueryVector {
                     return Err(Error::ShapeMismatch {
                         what: "dense query length",
                         expected: u64::from(rows),
-                        got: u64::try_from(d.len()).unwrap_or(u64::MAX),
+                        got: u64_of(d.len()),
                     });
                 }
                 d.iter().try_for_each(|&c| coeff(c))

@@ -143,7 +143,8 @@ the CLI, `--dev`, a debug build, the `fast` profile, `MockPir`, or any override 
   the labels in `keyword_pir_hash::RESERVED_DOMAINS` belong to the hash crate (D126).
 - Secret hygiene (`keyword-pir-lwe`): the client's secret, the negated secret, `s^T H` and the recovered vectors are
   wiped on drop and no `Debug` prints them or the queried lane; the policy text is in the `lwe.rs` module docs and the
-  crate README.
+  crate README. The compose reductions' client states wipe their keyword copy and key-derived position the same way
+  (`Zeroizing`), and their `Debug` is redacted; `SECURITY.md` lists what the caller owns and is not wiped.
 - `unsafe_code = forbid` in the whole workspace.
 - Server work is stated as runs: "Answer runs k times, each on a database of N cells".
 

@@ -18,6 +18,7 @@
 //! [`with_failure`]: MockPir::with_failure
 //! [`stateful`]: MockPir::stateful
 //! [`sizes`]: MockPir::sizes
+use keyword_pir_core::num::u64_of;
 use keyword_pir_core::rand_core::CryptoRng;
 use keyword_pir_core::wire::{get_u32s, put_u32s, take};
 use keyword_pir_core::*;
@@ -31,6 +32,8 @@ pub const INSECURE: bool = true;
 
 /// Header bytes of [`MockPublic`] (five `u32`, two `u64`).
 const HEADER_BYTES: u64 = 36;
+/// Label of the public salt seed (`ctx.seed().derive(SALT_LABEL)`).
+const SALT_LABEL: &str = "mock/salt";
 
 /// How recovery errors are injected.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -466,7 +469,7 @@ impl MockPir {
             return Err(Error::ShapeMismatch {
                 what: "mock query",
                 expected: u64::from(s.rows),
-                got: u64::try_from(q.x.len()).unwrap_or(u64::MAX),
+                got: u64_of(q.x.len()),
             });
         }
         let omega = usize::try_from(s.omega()).map_err(|_| Error::invalid("omega"))?;
@@ -802,7 +805,7 @@ impl IndexPir for MockPir {
             .ok_or(Error::ShapeMismatch {
                 what: "mock answer",
                 expected: s.omega(),
-                got: u64::try_from(answer.0.len()).unwrap_or(u64::MAX),
+                got: u64_of(answer.0.len()),
             })?;
         let mut out: Vec<u16> = raw
             .iter()
@@ -889,8 +892,8 @@ impl AdditivePir for MockPir {
             if p.0.len() != len {
                 return Err(Error::ShapeMismatch {
                     what: "partial",
-                    expected: u64::try_from(len).unwrap_or(u64::MAX),
-                    got: u64::try_from(p.0.len()).unwrap_or(u64::MAX),
+                    expected: u64_of(len),
+                    got: u64_of(p.0.len()),
                 });
             }
             let weight = if self.has(Flaw::OrderDependentAgg) {
@@ -943,7 +946,7 @@ impl AdditivePir for MockPir {
             return Err(Error::ShapeMismatch {
                 what: "mock answer",
                 expected: s.omega(),
-                got: u64::try_from(answer.0.len()).unwrap_or(u64::MAX),
+                got: u64_of(answer.0.len()),
             });
         }
         let w = s.width as usize;
@@ -1016,7 +1019,7 @@ impl LinearAnswerPir for MockPir {
             "mock matrix",
             u64::from(db.rows()).saturating_mul(db.omega()),
         )?;
-        let salt_seed = ctx.seed().derive("mock/salt");
+        let salt_seed = ctx.seed().derive(SALT_LABEL);
         let mut salt = u64::from_le_bytes(salt_seed.as_bytes()[..8].try_into().unwrap_or([0; 8]));
         if self.has(Flaw::ImpureSetup) {
             salt = rng.next_u64();
@@ -1132,7 +1135,7 @@ impl LinearAnswerPir for MockPir {
             return Err(Error::ShapeMismatch {
                 what: "mock answer",
                 expected: s.omega(),
-                got: u64::try_from(answer.0.len()).unwrap_or(u64::MAX),
+                got: u64_of(answer.0.len()),
             });
         }
         let mut out: Vec<u16> = answer

@@ -16,7 +16,9 @@
 //! `4 * 2^18` slots at `m = 10^6` (expansion `1.0486`); `FromNumItems` doubles that (`2.10`).
 //!
 //! The update paths of the source (delete, update, mutation log) are not ported.
+#![warn(missing_debug_implementations)]
 use keyword_pir_core::ct::ct_eq_u64_mask;
+use keyword_pir_core::num::u64_of;
 use keyword_pir_core::{
     Adapter, AdapterBounds, AdapterPlan, Basis, BuildCtx, CellArray, EncodeReport, Encoded, Error,
     Geometry, KvSource, Limits, Log2Prob, Partite, PayloadCodec, PickDecode, PlanBasis, Probe,
@@ -273,14 +275,14 @@ impl Adapter for Scf {
                 "codec fingerprint bits differ from the adapter's",
             ));
         }
-        if u64::from(codec.value_bytes()) != u64::try_from(kv.value_len()).unwrap_or(u64::MAX) {
+        if u64::from(codec.value_bytes()) != u64_of(kv.value_len()) {
             return Err(Error::ShapeMismatch {
                 what: "value length",
                 expected: u64::from(codec.value_bytes()),
-                got: u64::try_from(kv.value_len()).unwrap_or(u64::MAX),
+                got: u64_of(kv.value_len()),
             });
         }
-        let m = u64::try_from(kv.len()).unwrap_or(u64::MAX);
+        let m = u64_of(kv.len());
         if m == 0 {
             return Err(Error::invalid("scf needs at least one key"));
         }

@@ -26,17 +26,38 @@ pub fn compose_bounds(i: &ComponentInputs) -> Result<Bounds> {
         AdapterInputs::Linear(p) => (p.bounds, 1),
     };
     need(d >= 1, "an adapter with no probes")?;
-    let alt_of = |v: Option<Log2Prob>| v.map(|v| (BoundLabel::SubGaussian, v));
-    let pir_term = |name: &'static str, value: Log2Prob, alt: Option<Log2Prob>| BoundTerm {
-        name,
-        value,
-        alt: alt_of(alt),
-        basis: Basis::Derived,
-    };
+    // The second form keeps the label its PIR reports; a name that no `BoundLabel` denotes is refused, never
+    // relabelled (#112).
+    let pir_term =
+        |name: &'static str, value: Log2Prob, alt: Option<(&str, Log2Prob)>| -> Result<BoundTerm> {
+            let alt = match alt {
+                None => None,
+                Some((label, v)) => {
+                    let label = BoundLabel::from_name(label).ok_or(Error::invariant(
+                        "a PIR reports a second bound form that has no label",
+                    ))?;
+                    Some((label, v))
+                }
+            };
+            Ok(BoundTerm {
+                name,
+                value,
+                alt,
+                basis: Basis::Derived,
+            })
+        };
     let fold = |f: &dyn Fn(&Plan) -> Option<Log2Prob>| -> Option<Log2Prob> {
         i.instances
             .iter()
             .try_fold(Log2Prob::ZERO, |a, p| f(p).map(|v| a.union(v)))
+    };
+    // The union of the second forms of all instances, under the label of the first.
+    let fold_alt = |f: &dyn Fn(&BoundForm) -> Log2Prob| -> Option<(&'static str, Log2Prob)> {
+        let label = i.instances.first()?.bounds.alt.as_ref()?.label;
+        let v = i.instances.iter().try_fold(Log2Prob::ZERO, |a, p| {
+            p.bounds.alt.as_ref().map(|b| a.union(f(b)))
+        })?;
+        Some((label, v))
     };
     let (term, eps, instances, budget, hybrid, theorem) = match i.kind {
         ConstructionKind::Generic => {
@@ -45,8 +66,11 @@ pub fn compose_bounds(i: &ComponentInputs) -> Result<Bounds> {
             let t = pir_term(
                 "d*delta_Pi(N)",
                 p.bounds.paper.delta.times(u64::from(d)),
-                p.bounds.alt.map(|a| a.delta.times(u64::from(d))),
-            );
+                p.bounds
+                    .alt
+                    .as_ref()
+                    .map(|a| (a.label, a.delta.times(u64::from(d)))),
+            )?;
             (
                 t,
                 d,
@@ -64,8 +88,8 @@ pub fn compose_bounds(i: &ComponentInputs) -> Result<Bounds> {
             let t = pir_term(
                 "sum_j delta_j",
                 fold(&|p| Some(p.bounds.paper.delta)).unwrap_or(Log2Prob::ZERO),
-                fold(&|p| p.bounds.alt.map(|a| a.delta)),
-            );
+                fold_alt(&|a| a.delta),
+            )?;
             (t, d, d, BudgetRule::Q, true, "Theorem 2 (Sigma_part)")
         }
         ConstructionKind::Homomorphic => {
@@ -74,7 +98,7 @@ pub fn compose_bounds(i: &ComponentInputs) -> Result<Bounds> {
                 "Sigma_hom runs d PIR instances",
             )?;
             let s = i.sum.ok_or(Error::invariant("Sigma_hom needs delta_hom"))?;
-            let t = pir_term("delta_hom", s.delta_hom, s.alt.map(|(_, v)| v));
+            let t = pir_term("delta_hom", s.delta_hom, s.alt)?;
             (t, d, d, BudgetRule::Q, true, "Theorem 3 (Sigma_hom)")
         }
         ConstructionKind::Linear => {
@@ -83,8 +107,8 @@ pub fn compose_bounds(i: &ComponentInputs) -> Result<Bounds> {
             let t = pir_term(
                 "delta_lin",
                 p.bounds.paper.delta_lin,
-                p.bounds.alt.map(|a| a.delta_lin),
-            );
+                p.bounds.alt.as_ref().map(|a| (a.label, a.delta_lin)),
+            )?;
             (t, 1, 1, BudgetRule::Q, false, "Theorem 4 (Sigma_lane)")
         }
         _ => return Err(Error::unsupported("construction kind")),

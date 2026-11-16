@@ -247,6 +247,10 @@ pub struct Knobs {
     /// Relative tolerance of a modelled (`PlanBasis::Model`) linear plan against the built matrix, for
     /// placements whose shape is a model rather than a formula (default 0: exact).
     pub plan_tolerance: f64,
+    /// Per-column overrides of [`Knobs::plan_tolerance`] for the keyword-level `plan_vs_built` (`query_bytes`,
+    /// `answer_bytes`, `hint_bytes`): a column named here is held to its own tolerance, any other to
+    /// `plan_tolerance`.
+    pub column_tolerance: Vec<(&'static str, f64)>,
     /// Declared support bound of a linear adapter's query vector (the Ribbon `beta`), if any.
     pub max_support: Option<usize>,
     base: [u8; 32],
@@ -277,10 +281,21 @@ impl Knobs {
             min_store: 1,
             max_support: None,
             plan_tolerance: 0.0,
+            column_tolerance: Vec::new(),
             base,
             over,
             only_case,
         }
+    }
+
+    /// The tolerance of a planned-versus-built column: its entry in [`Knobs::column_tolerance`], else
+    /// [`Knobs::plan_tolerance`].
+    #[must_use]
+    pub fn tolerance_of(&self, column: &str) -> f64 {
+        self.column_tolerance
+            .iter()
+            .find(|(c, _)| *c == column)
+            .map_or(self.plan_tolerance, |&(_, t)| t)
     }
 
     /// The same knobs with every case seeded by `seed` (what `KWPIR_TESTKIT_SEED` does), for tests of the replay.

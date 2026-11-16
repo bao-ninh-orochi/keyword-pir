@@ -11,12 +11,12 @@ use keyword_pir_testkit::MockPir;
 use keyword_pir_testkit::toys::*;
 use support::*;
 
-/// Label of the second form.
+/// Label of the second form of the default instance.
 const LABEL: &str = "subgaussian";
 
-/// Exactly `MockPir`, plus a second sum form one bit below the paper form.
+/// Exactly `MockPir`, plus a second sum form one bit below the paper form, reported under the given label.
 #[derive(Clone, Debug)]
-struct WithAlt(MockPir);
+struct WithAlt(MockPir, &'static str);
 
 fn below(v: Log2Prob) -> Result<Log2Prob> {
     Log2Prob::new(v.log2() - 1.0)
@@ -111,7 +111,7 @@ impl AdditivePir for WithAlt {
         self.0.plan_sum(shapes)
     }
     fn plan_sum_alt(&self, shapes: &[DbShape]) -> Result<Option<(&'static str, Log2Prob)>> {
-        Ok(Some((LABEL, below(self.0.plan_sum(shapes)?)?)))
+        Ok(Some((self.1, below(self.0.plan_sum(shapes)?)?)))
     }
     fn answer_partial(
         &self,
@@ -154,7 +154,7 @@ impl AdditivePir for WithAlt {
         &self,
         pps: &[&Self::Public],
     ) -> Result<Option<(&'static str, Log2Prob)>> {
-        Ok(Some((LABEL, below(self.0.log2_correctness_sum(pps)?)?)))
+        Ok(Some((self.1, below(self.0.log2_correctness_sum(pps)?)?)))
     }
 }
 
@@ -170,7 +170,7 @@ fn delta_hom_term(b: &Bounds) -> BoundTerm {
 #[test]
 fn the_planned_delta_hom_carries_the_alt_form_the_built_one_shows() {
     let red = HomomorphicReduction::new(
-        WithAlt(MockPir::new(8)),
+        WithAlt(MockPir::new(8), LABEL),
         Interleave::new(ToyBff::new(3, 32)),
     )
     .unwrap();
@@ -203,4 +203,53 @@ fn a_pir_without_a_second_form_plans_none() {
         .bounds,
     );
     assert_eq!(planned.alt, None);
+}
+
+/// #112: the label a PIR reports for its second form reaches `Bounds`; it is not relabelled sub-Gaussian.
+#[test]
+fn the_alt_label_of_the_pir_reaches_the_bounds() {
+    for (name, want) in [
+        ("subgaussian", BoundLabel::SubGaussian),
+        ("paper", BoundLabel::Paper),
+    ] {
+        let red = HomomorphicReduction::new(
+            WithAlt(MockPir::new(8), name),
+            Interleave::new(ToyBff::new(3, 32)),
+        )
+        .unwrap();
+        let (kv, s) = setup(&red, 120, 1);
+        let built = delta_hom_term(&red.bounds(&s.public).unwrap());
+        assert_eq!(built.alt.unwrap().0, want, "{name}, built");
+        let planned = delta_hom_term(
+            &red.plan(&StoreShape {
+                m: 120,
+                value_bytes: u32::try_from(kv.value_len()).unwrap(),
+            })
+            .unwrap()
+            .bounds,
+        );
+        assert_eq!(planned.alt.unwrap().0, want, "{name}, planned");
+    }
+}
+
+/// A form name that no `BoundLabel` denotes is refused, not relabelled.
+#[test]
+fn an_unknown_alt_label_is_refused() {
+    let red = HomomorphicReduction::new(
+        WithAlt(MockPir::new(8), "mystery"),
+        Interleave::new(ToyBff::new(3, 32)),
+    )
+    .unwrap();
+    let (_kv, s) = setup(&red, 120, 1);
+    assert!(red.bounds(&s.public).is_err());
+}
+
+#[test]
+fn bound_label_names_round_trip() {
+    for l in [BoundLabel::Paper, BoundLabel::SubGaussian] {
+        assert_eq!(BoundLabel::from_name(l.name()), Some(l));
+    }
+    assert_eq!(BoundLabel::from_name("bernstein"), Some(BoundLabel::Paper));
+    assert_eq!(BoundLabel::from_name("gaussian"), Some(BoundLabel::Paper));
+    assert_eq!(BoundLabel::from_name("subgaussian "), None);
 }

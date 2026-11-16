@@ -1,4 +1,5 @@
 //! `SyntheticKv`: a deterministic key-value source for tests and benches (D78: it lives here, not in core).
+use keyword_pir_core::num::u64_of;
 use keyword_pir_core::{Error, KvSource, Result};
 use keyword_pir_hash::{Xof, derive_seed, master_from_u64};
 
@@ -34,13 +35,7 @@ impl SyntheticKv {
     /// Value `i`.
     pub fn value(&self, i: usize) -> Vec<u8> {
         let mut v = vec![0u8; self.value_len];
-        Xof::new(
-            "testkit/kv-value",
-            &self.seed,
-            u64::try_from(i).unwrap_or(u64::MAX),
-            b"",
-        )
-        .read(&mut v);
+        Xof::new("testkit/kv-value", &self.seed, u64_of(i), b"").read(&mut v);
         v
     }
 }
@@ -58,8 +53,8 @@ impl KvSource for SyntheticKv {
         if index >= self.m {
             return Err(Error::IndexOutOfRange {
                 what: "kv index",
-                index: u64::try_from(index).unwrap_or(u64::MAX),
-                bound: u64::try_from(self.m).unwrap_or(u64::MAX),
+                index: u64_of(index),
+                bound: u64_of(self.m),
             });
         }
         out.clear();

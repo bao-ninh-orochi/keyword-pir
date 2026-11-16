@@ -6,6 +6,18 @@ use keyword_pir_testkit::toys::*;
 use keyword_pir_testkit::*;
 use proptest::prelude::*;
 
+/// The proptest config of this crate's tests: a fixed ChaCha seed and no persistence file, so every run (and every
+/// CI run) draws the same cases and a failure reproduces (`docs/testing.md`). Change the seed only on purpose.
+fn fixed(cases: u32) -> ProptestConfig {
+    ProptestConfig {
+        cases,
+        rng_algorithm: proptest::test_runner::RngAlgorithm::ChaCha,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0x6b77_7069_7231),
+        failure_persistence: None,
+        ..ProptestConfig::default()
+    }
+}
+
 #[test]
 fn pi_grid_is_a_bijection_onto_the_parts() {
     for d in [2u32, 3, 4] {
@@ -70,6 +82,7 @@ fn scatter_puts_cell_i_at_forward_i() {
 }
 
 proptest! {
+    #![proptest_config(fixed(256))]
     #[test]
     fn pi_is_a_bijection_for_random_windows(d in 1u32..9, extra in 0u64..40, tau in 1u64..9) {
         let s = u64::from(d) + extra;

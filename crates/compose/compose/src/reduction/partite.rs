@@ -74,6 +74,13 @@ pub struct PartiteServerDb<S, V> {
     pub aux: V,
 }
 
+/// Prints the type name only: the databases and the adapter's server data are never printed.
+impl<S, V> std::fmt::Debug for PartiteServerDb<S, V> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PartiteServerDb").finish_non_exhaustive()
+    }
+}
+
 /// Client state: the key and one PIR state per partition.
 ///
 /// The key is wiped on drop; each PIR state wipes itself with its own `Drop` (the PIR's policy).
@@ -82,6 +89,15 @@ pub struct PartiteState<Q> {
     pub key: Zeroizing<Vec<u8>>,
     /// One state per partition.
     pub states: Vec<Q>,
+}
+
+/// Redacted: the key, the PIR states and the position stay out of the output; only the number of states is printed.
+impl<Q> std::fmt::Debug for PartiteState<Q> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PartiteState")
+            .field("states", &self.states.len())
+            .finish_non_exhaustive()
+    }
 }
 
 impl<P: IndexPir, A: Adapter + Partite> PartiteReduction<P, A> {
@@ -209,7 +225,7 @@ impl<P: IndexPir, A: Adapter + Partite> KeywordPir for PartiteReduction<P, A> {
         for (j, part) in parts.into_iter().enumerate() {
             // [F3.S2] Pi.Setup((1^{N_j}), DB_j) on instance j
             let j32 = u32::try_from(j).map_err(|_| Error::invariant("partition index"))?;
-            let mut c = ctx.child_indexed("part", j32);
+            let mut c = ctx.child_indexed(keyword_pir_core::seed::labels::PART, j32);
             let s = self.pir.setup(part, &mut c, rng)?;
             ctx.absorb(c, Some(j32));
             pirs.push(s.public);

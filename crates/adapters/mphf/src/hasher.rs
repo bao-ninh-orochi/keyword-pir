@@ -4,6 +4,7 @@
 //! library's `DefaultHasher`, whose algorithm and byte order are not part of any stability promise; a serialized
 //! MPHF would then depend on the compiler and the platform. The keys here are 64-bit digests that are already
 //! uniform, so a fixed splitmix64-style mixer is enough, and it makes the serialized form independent of both.
+use keyword_pir_core::num::u64_of;
 use ph::BuildSeededHasher;
 use std::hash::Hasher;
 
@@ -36,7 +37,7 @@ impl Hasher for DigestHasher {
             }
             self.write_u64(u64::from_le_bytes(b));
         }
-        self.write_u64(u64::try_from(bytes.len()).unwrap_or(u64::MAX));
+        self.write_u64(u64_of(bytes.len()));
     }
 
     #[inline]

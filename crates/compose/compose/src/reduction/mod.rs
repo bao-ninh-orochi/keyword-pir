@@ -38,7 +38,7 @@ pub(crate) fn encode_probe<A: Adapter>(
     codec: &PayloadCodec,
     ctx: &mut BuildCtx,
 ) -> Result<Encoded<A>> {
-    let mut c = ctx.child("adapter");
+    let mut c = ctx.child(keyword_pir_core::seed::labels::ADAPTER);
     let e = a.encode(kv, codec, &mut c)?;
     ctx.absorb(c, None);
     Ok(e)

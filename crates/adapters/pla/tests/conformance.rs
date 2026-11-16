@@ -26,6 +26,17 @@ adapter_conformance!(
     mismatch = pla(2, 32),
     min_store = 5
 );
+// A second instance at kappa = 9 and 32-byte values (#196), with the exact-law window on `xi`.
+adapter_conformance!(
+    pla4_k9,
+    pla(4, 32),
+    small_f = pla(4, 8),
+    mismatch = pla(3, 32),
+    min_store = 11,
+    kappa = 9,
+    value_len = 32,
+    exact_xi = true
+);
 windowed_conformance!(pla4_windowed, pla(4, 32));
 unit_windowed_conformance!(pla4_unit, pla(4, 32));
 unit_windowed_conformance!(pla1_unit, pla(1, 32));

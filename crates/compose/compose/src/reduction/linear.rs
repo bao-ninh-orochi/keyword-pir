@@ -72,6 +72,13 @@ pub struct LinearServerDb<S, V> {
     pub aux: V,
 }
 
+/// Prints the type name only: the databases and the adapter's server data are never printed.
+impl<S, V> std::fmt::Debug for LinearServerDb<S, V> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LinearServerDb").finish_non_exhaustive()
+    }
+}
+
 /// Client state: the key and the PIR state.
 ///
 /// The key is wiped on drop; each PIR state wipes itself with its own `Drop` (the PIR's policy).
@@ -80,6 +87,13 @@ pub struct LinearState<Q> {
     pub key: Zeroizing<Vec<u8>>,
     /// The PIR state.
     pub state: Q,
+}
+
+/// Redacted: the key, the PIR states and the position stay out of the output; only the number of states is printed.
+impl<Q> std::fmt::Debug for LinearState<Q> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LinearState").finish_non_exhaustive()
+    }
 }
 
 impl<P: LinearAnswerPir, A: LinearAdapter> LinearReduction<P, A> {
@@ -173,7 +187,7 @@ impl<P: LinearAnswerPir, A: LinearAdapter> KeywordPir for LinearReduction<P, A> 
     ) -> Result<KeywordSetup<Self>> {
         self.pir.linear_available()?;
         let codec = codec_for(self.adapter.fingerprint_bits(), self.pir.plain_space(), kv)?;
-        let mut c = ctx.child("adapter");
+        let mut c = ctx.child(keyword_pir_core::seed::labels::ADAPTER);
         let enc = self.adapter.encode(kv, &codec, &mut c)?; // [F5.S1] DB in Z_p^{rho x L w}
         ctx.absorb(c, None);
         let g = self.adapter.geometry(&enc.public);
@@ -181,7 +195,7 @@ impl<P: LinearAnswerPir, A: LinearAdapter> KeywordPir for LinearReduction<P, A> 
             enc.db.lanes() == g.lanes && enc.db.width() == g.cell_width && enc.db.rows() == g.rows,
             "the matrix does not have the geometry the adapter reports",
         )?;
-        let mut c = ctx.child("pir");
+        let mut c = ctx.child(keyword_pir_core::seed::labels::PIR);
         let s = self.pir.setup_matrix(enc.db, &mut c, rng)?; // [F5.S2] DB~ = DB
         ctx.absorb(c, None);
         Ok(KeywordSetup {

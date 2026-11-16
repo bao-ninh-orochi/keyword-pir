@@ -371,8 +371,7 @@ fn reseed_is_reached() {
     let one = Bff::new(3, 1).unwrap().with_max_attempts(1).unwrap();
     let e = one
         .encode(&store, &c, &mut ctx())
-        .err()
-        .expect("attempt 0 fails to peel");
+        .expect_err("attempt 0 fails to peel");
     assert_eq!(e.kind(), ErrorKind::Build);
     assert!(
         e.to_string().contains("bff peeling") || e.to_string().contains("after 1 attempts"),

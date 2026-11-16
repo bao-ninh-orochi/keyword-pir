@@ -14,9 +14,15 @@ Each macro expands to `mod <suite>` of `#[test]` functions, one per property; ea
 `checks::<area>::<property>(&X, &Knobs) -> Result<(), Failure>`. Options after the constructor are
 `key = value` pairs (`small_f`, `mismatch`, `hand_sum`, `digest`, `expect`, `counters`, and the knobs `cap`,
 `skip`, `stateful`, `exact_xi`, `empty_store_ok`, `kappa`, `value_len`, `min_store`, `max_support`,
-`plan_tolerance`). `exact_xi` adds the two-sided law (absent-key rate within `[xi/4, xi]`) to the adapter
-suites whose `xi` is exact (the toys); `kappa` and `value_len` move an adapter or keyword suite off the default
-`kappa = 8`, 16-byte values (the toys also run at 9 and 32); `max_support` is the declared support bound of a
+`plan_tolerance`, `column_tolerance = [(column, tol)]`). `plan_tolerance` bounds every byte column of the
+keyword-level `plan_vs_built`; `column_tolerance` holds a named column (`query_bytes`, `answer_bytes`,
+`hint_bytes`) to its own bound (the LanePIR suites keep answer and hint exact and let only `query_bytes` follow the
+modelled `rho`). `exact_xi` adds the two-sided law (absent-key rate within `[xi/4, xi]`) to the adapter
+suites whose `xi` is exact (the toys, and the `*_k9` instances of SCF, PLA, HashBins and Mphf; BFF's two-sided check is
+`cor_bff_merge.rs`; the Ribbon and lane-placement suites check `xi` as an upper bound only); `kappa` and `value_len` move an
+adapter or keyword suite off the default `kappa = 8`, 16-byte values (the toys and the `*_k9` instances run at 9 and
+32; `expect`, the independent numeric half of `bounds_formula`, is set by no suite: compose's `bounds_formula.rs`
+carries that re-derivation); `max_support` is the declared support bound of a
 linear adapter's query. Knobs that no suite set (`seedless`, `secret_free`, `d_max`) were removed. A check that
 has nothing to measure under its options calls `Knobs::note_skip`, which prints `[testkit] SKIP <suite>/<property>:
 <reason>` and counts it (`Knobs::skipped`); `cargo test` shows the line for a passing test only under
@@ -79,7 +85,10 @@ of one half of a multi-part check (`trips_with`) also names the half it trips, s
 it. Every property has a control, including `index_pir::state_single_use` (`Flaw::RecoverUsesLastQuery` on a
 packing mock), `additive::sizes_match` (`Flaw::AggregateLenLiar`), the linear-adapter `config_mismatch` and the
 keyword `client_from_bytes` (both in compose's controls). The halves of `wire_laws` have one `Wire` type each.
-Still without a control: the Public round-trip half of the linear-adapter `deterministic`.
-`adapter::access_count_constant` is not implemented (a plain `&[u16]` cannot count reads; sketch in
+The Public round-trip half of the linear-adapter `deterministic` has its control in compose
+(`ForgetsOnTheWire`, `linear_deterministic_catches_a_public_that_forgets_on_the_wire`), so no property is without one
+(the D96 `map_bytes` hook is not built, D137, so it has nothing to control).
+`adapter::access_count_constant` is not implemented: `Adapter::decode` takes `cells: &[&[u16]]`, a plain slice
+cannot count reads, and a counting view needs a different `decode` signature on every adapter (sketch in
 `checks/adapter.rs`, review #208). The compose controls (compiler mutants, reduction mutants, `KwMutant`) are in
 `crates/compose/compose/tests/negative_controls.rs`.

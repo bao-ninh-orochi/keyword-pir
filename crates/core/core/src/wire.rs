@@ -11,6 +11,7 @@
 //!
 //! All integers are little-endian. `payload_len` of every composite is the **sum** of its parts.
 use crate::error::{Error, Result};
+use crate::num::u64_of;
 
 /// Wire form of a public or transmitted value.
 pub trait Wire: Sized {
@@ -168,7 +169,7 @@ impl<T: Wire> Wire for Vec<T> {
         VEC_COUNT_BYTES + self.iter().map(Wire::encoded_len).sum::<usize>()
     }
     fn encode_into(&self, out: &mut Vec<u8>) {
-        out.extend_from_slice(&u64::try_from(self.len()).unwrap_or(u64::MAX).to_le_bytes());
+        out.extend_from_slice(&u64_of(self.len()).to_le_bytes());
         for x in self {
             x.encode_into(out);
         }

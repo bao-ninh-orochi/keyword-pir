@@ -10,6 +10,7 @@
 //!   one-line wrappers around them.
 //! - [`stats`]: Clopper-Pearson intervals at alpha = 1e-6 and the two assertions built on them.
 //! - [`knobs`]: tiers (`KWPIR_TESTKIT_PROFILE`), seeds (`KWPIR_TESTKIT_SEED`) and [`Failure`].
+#![warn(missing_debug_implementations)]
 pub mod checks;
 pub mod data;
 pub mod knobs;

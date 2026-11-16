@@ -39,6 +39,18 @@ mod tests {
 
     use proptest::prelude::*;
 
+    /// The proptest config of this crate's tests: a fixed ChaCha seed and no persistence file, so every run (and every
+    /// CI run) draws the same cases and a failure reproduces (`docs/testing.md`). Change the seed only on purpose.
+    fn fixed(cases: u32) -> ProptestConfig {
+        ProptestConfig {
+            cases,
+            rng_algorithm: proptest::test_runner::RngAlgorithm::ChaCha,
+            rng_seed: proptest::test_runner::RngSeed::Fixed(0x6b77_7069_7231),
+            failure_persistence: None,
+            ..ProptestConfig::default()
+        }
+    }
+
     use super::*;
 
     #[test]
@@ -73,6 +85,7 @@ mod tests {
     }
 
     proptest! {
+        #![proptest_config(fixed(256))]
         #[test]
         fn ct_eq_mask_matches_naive_equality(a in any::<u64>(), b in any::<u64>()) {
             let expected = if a == b { u64::MAX } else { 0 };

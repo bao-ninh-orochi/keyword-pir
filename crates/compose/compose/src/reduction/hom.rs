@@ -97,6 +97,15 @@ pub struct HomomorphicState<Q> {
     pub first_pos: Zeroizing<u64>,
 }
 
+/// Redacted: the key, the PIR states and the position stay out of the output; only the number of states is printed.
+impl<Q> std::fmt::Debug for HomomorphicState<Q> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HomomorphicState")
+            .field("states", &self.states.len())
+            .finish_non_exhaustive()
+    }
+}
+
 impl<P: AdditivePir, A: Adapter + Partite + Mergeable> HomomorphicReduction<P, A> {
     #[allow(clippy::too_many_arguments)]
     fn inputs(
@@ -239,7 +248,7 @@ impl<P: AdditivePir, A: Adapter + Partite + Mergeable> KeywordPir for Homomorphi
         for (j, part) in parts.into_iter().enumerate() {
             // [F3h.S2] instance j, with its own seed and its own secret
             let j32 = u32::try_from(j).map_err(|_| Error::invariant("partition index"))?;
-            let mut c = ctx.child_indexed("part", j32);
+            let mut c = ctx.child_indexed(keyword_pir_core::seed::labels::PART, j32);
             let s = self.pir.setup(part, &mut c, rng)?;
             ctx.absorb(c, Some(j32));
             self.check_alignment_built(&s.public)?; // rule A2
