@@ -11,6 +11,18 @@ use keyword_pir_ribbon::band::Band;
 use keyword_pir_ribbon::lanes::RibbonLanes;
 use keyword_pir_ribbon::word::{BandWord, U256};
 use proptest::prelude::*;
+
+/// The proptest config of this crate's tests: a fixed ChaCha seed and no persistence file, so every run (and every
+/// CI run) draws the same cases and a failure reproduces (`docs/testing.md`). Change the seed only on purpose.
+fn fixed(cases: u32) -> ProptestConfig {
+    ProptestConfig {
+        cases,
+        rng_algorithm: proptest::test_runner::RngAlgorithm::ChaCha,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0x6b77_7069_7231),
+        failure_persistence: None,
+        ..ProptestConfig::default()
+    }
+}
 use rand_chacha::ChaCha20Rng;
 
 /// A fresh valid band for `rho` rows, drawn like the Python studies.
@@ -58,7 +70,7 @@ fn run_case<W: BandWord>(rho: u32, m_permille: u32, eta: u32, l0: u32, seed: u64
 // Each width gets its own block so `rho` ranges over that width's own `[beta, 4096]`: the
 // tightest lanes (rho close to beta) are exactly where a placement bug is most likely to hide.
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(32))]
+    #![proptest_config(fixed(32))]
     #[test]
     fn setup_never_fails_any_lane_u32(
         rho in 32u32..=4096, m_permille in 1u32..=3000, eta in 1u32..=5, l0 in 0u32..=4,
@@ -69,7 +81,7 @@ proptest! {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(32))]
+    #![proptest_config(fixed(32))]
     #[test]
     fn setup_never_fails_any_lane_u64(
         rho in 64u32..=4096, m_permille in 1u32..=3000, eta in 1u32..=5, l0 in 0u32..=4,
@@ -80,7 +92,7 @@ proptest! {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(32))]
+    #![proptest_config(fixed(32))]
     #[test]
     fn setup_never_fails_any_lane_u128(
         rho in 128u32..=4096, m_permille in 1u32..=3000, eta in 1u32..=5, l0 in 0u32..=4,
@@ -92,7 +104,7 @@ proptest! {
 
 proptest! {
     // Four-limb arithmetic per walk step: fewer cases keep the runtime comparable.
-    #![proptest_config(ProptestConfig::with_cases(8))]
+    #![proptest_config(fixed(8))]
     #[test]
     fn setup_never_fails_any_lane_u256(
         rho in 256u32..=4096, m_permille in 1u32..=3000, eta in 1u32..=5, l0 in 0u32..=4,
