@@ -259,7 +259,7 @@ fn invalid_input_is_an_error_not_a_panic() {
     );
     // the registry refuses it too when it is handed the expression directly
     let params = ParamMap::new().with("beta", 100i64).with("f", 64i64);
-    let e = keyword_pir_registry::AdapterExpr::leaf("ribbon", params);
+    let e = keyword_pir_registry::ExprNode::leaf("ribbon", params);
     let err = assemble_adapter(&reg, &e).unwrap_err();
     assert!(
         err.code.is_none() && err.to_string().contains("beta"),

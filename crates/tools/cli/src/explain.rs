@@ -8,7 +8,7 @@ use keyword_pir_catalogue::matrix::construction_id;
 use keyword_pir_catalogue::{assemble, build_pir, to_registry_expr};
 use keyword_pir_core::{CostReport, KeywordPlan};
 use keyword_pir_recipe::{AdapterExpr as RecipeExpr, Value as ExprValue};
-use keyword_pir_registry::{AdapterDesc, AdapterExpr, AdapterShape, Registry};
+use keyword_pir_registry::{AdapterDesc, AdapterShape, ExprNode, Registry};
 use serde_json::{Map, Value, json};
 
 /// `12345678` as `12,345,678`.
@@ -27,7 +27,6 @@ pub fn group(n: u64) -> String {
 
 fn kb(b: u64) -> String {
     // Payload sizes are far below 2^53 bytes: the conversion is exact for printing.
-    #[allow(clippy::cast_precision_loss)]
     let x = b as f64;
     if b >= 1_000_000 {
         format!("{:.1} MB", x / 1e6)
@@ -57,7 +56,7 @@ pub fn value_json(v: &ExprValue) -> Value {
 }
 
 /// The nodes of an expression, innermost (the leaf) first.
-fn nodes_inner_first(e: &AdapterExpr) -> Vec<&AdapterExpr> {
+fn nodes_inner_first(e: &ExprNode) -> Vec<&ExprNode> {
     let mut v = vec![e];
     let mut cur = e;
     while let Some(i) = &cur.inner {
@@ -89,7 +88,7 @@ fn desc_json(d: &AdapterDesc, reg: &Registry) -> Value {
 }
 
 /// The stages of an expression, leaf first: id, kind, shape in context, parameters.
-fn chain_json(reg: &Registry, recipe: &RecipeExpr, expr: &AdapterExpr) -> Vec<Value> {
+fn chain_json(reg: &Registry, recipe: &RecipeExpr, expr: &ExprNode) -> Vec<Value> {
     let rnodes: Vec<&RecipeExpr> = {
         let mut v = recipe.nodes();
         v.reverse();

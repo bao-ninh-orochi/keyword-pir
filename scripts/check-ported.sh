@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/check-ported.sh -- provenance of ported code (design 10 section 6, D76).
+# scripts/check-ported.sh -- provenance of ported code (`CLAUDE.md` section 10, D76).
 #
 # Every crate keeps a `ported.lock` next to its Cargo.toml:
 #   crates/<group>/<dir>/ported.lock

@@ -1,6 +1,5 @@
 //! Tests of the tests for the compose side (D84 (2)): compiler mutants, reduction mutants and the generic
 //! keyword mutants must each trip the specific check, while the honest subject passes it.
-#![allow(clippy::err_expect)]
 use keyword_pir_compose::*;
 use keyword_pir_core::*;
 use keyword_pir_testkit::checks::{capability, compiler, keyword, linear_adapter};
@@ -66,7 +65,7 @@ impl<A: Windowed> Adapter for NoCoefficientPermutation<A> {
         self.0.geometry(pp)
     }
     fn locate(&self, pp: &Self::Public, k: &[u8], o: &mut Vec<Probe>) {
-        self.0.locate(pp, k, o)
+        self.0.locate(pp, k, o);
     }
     fn decode(&self, pp: &Self::Public, k: &[u8], c: &[&[u16]]) -> Option<Vec<u8>> {
         self.0.decode(pp, k, c)
@@ -82,7 +81,7 @@ impl<A: Windowed> Adapter for NoCoefficientPermutation<A> {
 impl<A: Windowed + SumDecode> SumDecode for NoCoefficientPermutation<A> {
     fn coefficients(&self, pp: &Self::Public, key: &[u8], out: &mut [u16]) {
         // the inner order, not the partition order
-        self.1.coefficients(pp, key, out)
+        self.1.coefficients(pp, key, out);
     }
     fn check(&self, pp: &Self::Public, key: &[u8], merged: &[u16]) -> Option<Vec<u8>> {
         self.0.check(pp, key, merged)
@@ -397,9 +396,9 @@ fn keyword_mutants_trip_their_checks() {
         keyword::costs_match_wire(&m(KwFlaw::LyingCost), &k, None),
         FailureKind::KwCosts,
     );
-    keyword::bounds_formula(&part(), &k, None).unwrap();
+    keyword::bounds_formula(&part(), &k).unwrap();
     trips(
-        keyword::bounds_formula(&m(KwFlaw::LyingBounds), &k, None),
+        keyword::bounds_formula(&m(KwFlaw::LyingBounds), &k),
         FailureKind::KwBounds,
     );
     keyword::transcript_deterministic(&part(), &k).unwrap();

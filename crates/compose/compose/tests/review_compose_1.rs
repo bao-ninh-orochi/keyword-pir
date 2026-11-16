@@ -1,6 +1,5 @@
 //! Review round compose-1: consistency checks on a `Public` (#106, #113, #114), empty plan shapes for builds that
 //! cannot happen (#107), pre-sized parts (#111) and overflow-free limit arithmetic (#265).
-#![allow(clippy::err_expect)]
 mod support;
 use keyword_pir_compose::*;
 use keyword_pir_core::lane::{LaneStructure, RhoPolicy};
@@ -205,7 +204,7 @@ impl Adapter for NoWindow {
         self.0.geometry(pp)
     }
     fn locate(&self, pp: &Self::Public, key: &[u8], out: &mut Vec<Probe>) {
-        self.0.locate(pp, key, out)
+        self.0.locate(pp, key, out);
     }
     fn decode(&self, pp: &Self::Public, key: &[u8], cells: &[&[u16]]) -> Option<Vec<u8>> {
         self.0.decode(pp, key, cells)

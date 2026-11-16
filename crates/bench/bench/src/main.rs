@@ -78,12 +78,14 @@ fn dispatch(cli: Cli) -> Result<i32, BenchError> {
         } => {
             let rows = run::expand_cmd(
                 &common,
-                beta,
-                eta,
-                &lanes,
-                seeds.as_deref(),
-                &variants,
-                jobs,
+                &run::ExpandKnobs {
+                    beta,
+                    eta,
+                    lanes: &lanes,
+                    seeds: seeds.as_deref(),
+                    variants: &variants,
+                    jobs,
+                },
             )?;
             println!(
                 "expand: {} rows -> {}",
@@ -199,6 +201,7 @@ fn dispatch(cli: Cli) -> Result<i32, BenchError> {
     }
 }
 
+#[allow(clippy::needless_pass_by_value)] // call sites pass a `&str` or a `String`, never a reference to one
 fn invalid(what: impl ToString) -> BenchError {
     BenchError::InvalidArgs {
         what: what.to_string(),

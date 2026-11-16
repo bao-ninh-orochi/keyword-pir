@@ -1,5 +1,5 @@
 // PORTED-FROM: LanePIR crates/lanepir-bench/src/env.rs @ 13b6a5a4cc3f17970893baf998638be9bd0509ad (Apache-2.0)
-// Changed: `LANEPIR_*` becomes `KWPIR_*`; `RunMeta` gains `cpu`, `os`, `utc`, `framework_version`, `catalogue_hash` and `table` (the provenance of the JSON sidecar, 09 section 5) and can be built from an explicit environment so the golden CSV test uses a fixed fake one; the pure-function tests are kept. `cpu` (from `/proc/cpuinfo` or `sysctl`), the OS release and `catalogue_hash` (a hash of the embedded recipes) are filled in rather than left as placeholders.
+// Changed: `LANEPIR_*` becomes `KWPIR_*`; `RunMeta` gains `cpu`, `os`, `utc`, `framework_version`, `catalogue_hash` and `table` (the provenance of the JSON sidecar, `docs/bench.md`) and can be built from an explicit environment so the golden CSV test uses a fixed fake one; the pure-function tests are kept. `cpu` (from `/proc/cpuinfo` or `sysctl`), the OS release and `catalogue_hash` (a hash of the embedded recipes) are filled in rather than left as placeholders.
 
 //! `RunMeta`: the run-level provenance every CSV row and the JSON sidecar carry, and `SetupMode`.
 //!
@@ -185,7 +185,10 @@ impl RunMeta {
                 std::process::id(),
             ),
             git_commit: env_or(get("KWPIR_GIT_COMMIT").as_deref(), "unknown"),
-            machine: env_or(get("KWPIR_MACHINE").as_deref(), "unknown").replace(',', ";"),
+            machine: keyword_pir_recipe::result::csv_escape(&env_or(
+                get("KWPIR_MACHINE").as_deref(),
+                "unknown",
+            )),
             cpu: env_or(get("KWPIR_CPU").as_deref(), "unknown"),
             rustc: env_or(get("KWPIR_RUSTC").as_deref(), "unknown"),
             rustflags: env_or(get("KWPIR_RUSTFLAGS").as_deref(), "none"),

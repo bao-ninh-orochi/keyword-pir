@@ -26,6 +26,16 @@ pub struct ErasedKeywordSetup {
     pub report: SetupReport,
 }
 
+impl std::fmt::Debug for ErasedKeywordSetup {
+    /// The public and the report; the client state and the server data are not printed.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ErasedKeywordSetup")
+            .field("public", &self.public)
+            .field("report", &self.report)
+            .finish_non_exhaustive()
+    }
+}
+
 /// A JSON-serialisable description of a construction for one key: the construction, its theorem, `d`, the
 /// number of instances, the key length and the public size, and `server_view = attached` when the server view is
 /// given. It records no per-key probes, partitions or lanes.
@@ -51,6 +61,7 @@ impl TraceTree {
 
     /// Add a fact.
     #[must_use]
+    #[allow(clippy::needless_pass_by_value)] // `.field("k", n)` takes the value itself, never `&n`
     pub fn field(mut self, name: impl Into<String>, value: impl ToString) -> Self {
         self.fields.push((name.into(), value.to_string()));
         self
@@ -265,6 +276,13 @@ impl<K: KeywordPir + Send + Sync + 'static> ErasedKeywordPir for Erase<K> {
     }
 }
 
+impl<K: KeywordPir> std::fmt::Debug for Erase<K> {
+    /// The scheme's name only.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Erase").field(&self.0.name()).finish()
+    }
+}
+
 /// Binds the `DynPublic`s that a freshly decoded `K::Public` nests: for each, run the erased component's `bind`
 /// (`DynPir::bind`, `DynAdapter::bind`, ..) and put the bound value back.
 pub type BindKeywordParts<K> = fn(&K, &mut <K as KeywordPir>::Public) -> Result<()>;
@@ -276,6 +294,15 @@ pub type BindKeywordParts<K> = fn(&K, &mut <K as KeywordPir>::Public) -> Result<
 pub struct EraseBound<K: KeywordPir> {
     erase: Erase<K>,
     parts: BindKeywordParts<K>,
+}
+
+impl<K: KeywordPir> std::fmt::Debug for EraseBound<K> {
+    /// The scheme's name only.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("EraseBound")
+            .field(&self.erase.0.name())
+            .finish()
+    }
 }
 
 impl<K: KeywordPir> EraseBound<K> {

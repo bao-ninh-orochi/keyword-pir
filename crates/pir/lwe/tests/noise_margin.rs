@@ -146,7 +146,7 @@ fn center_lift(x: u32, plaintext_bits: u32) -> u32 {
 /// (SimplePIR and this crate's FrodoPIR: yes; LanePIR's FrodoPIR: no).
 /// Returns `(failed_draws,
 /// overflowed_cells, max |noise| / (Δ/2))`.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)] // the simulation parameters are independent knobs of one noise draw
 fn measure_decode_noise(
     rho: u32,
     omega: u32,
@@ -163,7 +163,7 @@ fn measure_decode_noise(
 
     let mut db_rng = ChaCha20Rng::from_seed(db_seed);
     let mut d = vec![0u32; rows * cols];
-    for cell in d.iter_mut() {
+    for cell in &mut d {
         let canonical = db_rng.next_u32() & mask;
         *cell = if centered {
             center_lift(canonical, plaintext_bits)
@@ -206,7 +206,6 @@ fn measure_decode_noise(
         overflowed_cells += bad;
         failed_draws += u64::from(bad > 0);
     }
-    #[allow(clippy::cast_precision_loss)]
     (
         failed_draws,
         overflowed_cells,

@@ -44,7 +44,7 @@ serde_json = { workspace = true }
 tempfile = { workspace = true }
 
 # The three bench targets run through `cargo bench -p keyword-pir-bench --bench <name> -- --recipe <variant>`
-# (09 section 1); `harness = false` because they are `main` functions, not libtest suites.
+# (`docs/bench.md`, "Targets and subcommands"); `harness = false` because they are `main` functions, not libtest suites.
 [[bench]]
 name    = "answer"
 harness = false

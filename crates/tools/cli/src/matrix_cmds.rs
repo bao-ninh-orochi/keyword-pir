@@ -56,6 +56,7 @@ fn columns(
 }
 
 /// The matrix as header and rows of text, and as JSON cells.
+#[derive(Debug)]
 pub struct MatrixData {
     /// The column headers.
     pub header: Vec<String>,

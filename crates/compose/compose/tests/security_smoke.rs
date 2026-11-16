@@ -13,7 +13,6 @@
 //!
 //! Not observable here: the cell-access counts of `decode` (a plain `&[u16]` cannot count reads); the answer runs
 //! and the cells they process are counted instead.
-#![allow(clippy::err_expect)]
 mod support;
 use keyword_pir_compose::*;
 use keyword_pir_core::lane::RhoPolicy;
@@ -456,7 +455,7 @@ fn smoke_linear_compiler_publics() {
 /// instance's state recover another's answers (thm-partite step 1).
 #[test]
 fn smoke_instances_have_distinct_seeds() {
-    fn distinct(salts: Vec<u64>, what: &str) {
+    fn distinct(salts: &[u64], what: &str) {
         let set: std::collections::BTreeSet<u64> = salts.iter().copied().collect();
         assert!(
             salts.len() > 1 && set.len() == salts.len(),
@@ -466,14 +465,22 @@ fn smoke_instances_have_distinct_seeds() {
     let red = part(MockPir::new(8));
     let (_, s) = setup(&red, 100, 1);
     distinct(
-        s.public.pirs.iter().map(MockPublic::salt).collect(),
+        &s.public
+            .pirs
+            .iter()
+            .map(MockPublic::salt)
+            .collect::<Vec<_>>(),
         "Sigma_part",
     );
     let red =
         HomomorphicReduction::new(MockPir::new(8), Interleave::new(ToyBff::new(3, 32))).unwrap();
     let (_, s) = setup(&red, 100, 1);
     distinct(
-        s.public.pirs.iter().map(MockPublic::salt).collect(),
+        &s.public
+            .pirs
+            .iter()
+            .map(MockPublic::salt)
+            .collect::<Vec<_>>(),
         "Sigma_hom",
     );
 }

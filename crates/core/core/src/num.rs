@@ -12,7 +12,6 @@ const _: () = assert!(
 
 /// A `usize` count or length as a `u64`. Infallible: the build fails on a target whose `usize` is wider than 64 bits.
 #[must_use]
-#[allow(clippy::cast_possible_truncation)]
 pub const fn u64_of(x: usize) -> u64 {
     x as u64
 }

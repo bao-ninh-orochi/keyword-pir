@@ -1,4 +1,4 @@
-//! CSV text to records, by column name (design 09 section 8).
+//! CSV text to records, by column name (`docs/paper-numbers.md`).
 //!
 //! The bench CSVs never quote: a field contains no `,`, no newline (D81 (1)). A
 //! row whose field count differs from the header is an error, not a guess.
@@ -142,7 +142,6 @@ impl RecExt for Rec {
         let x = self.f(col)?;
         // A float with no fraction (for example `4.0`): exact below 2^53.
         if x >= 0.0 && x.fract() == 0.0 && x < 9_007_199_254_740_992.0 {
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
             return Some(x as u64);
         }
         None

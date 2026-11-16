@@ -240,7 +240,7 @@ impl PlaBuilder {
     fn new(epsilon: u32) -> Self {
         let zero = Point { x: 0.0, y: 0 };
         Self {
-            epsilon: epsilon as i64,
+            epsilon: i64::from(epsilon),
             first_key: 0,
             num_points_in_hull: 0,
             rect: [zero; 4],
@@ -410,7 +410,7 @@ mod tests {
     /// distributions.
     fn assert_eps_guarantee(keys: &[u64], epsilon: u32) {
         let map = KeyIndexMap::build(keys, epsilon).unwrap();
-        let bound = epsilon as i64 + 1;
+        let bound = i64::from(epsilon) + 1;
         for (i, &k) in keys.iter().enumerate() {
             let pos = map.extract(k) as i64;
             let err = (pos - i as i64).abs();

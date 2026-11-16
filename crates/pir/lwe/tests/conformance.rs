@@ -1,5 +1,5 @@
 //! The testkit conformance suites on both LWE flavors and the shapes OnePerRow, Square and Lanes(4). The LWE
-//! parameters follow the tier (`KWPIR_TESTKIT_PROFILE`, design 08 section 1): Tiny runs the toy `n = 64`,
+//! parameters follow the tier (`KWPIR_TESTKIT_PROFILE`, `docs/testing.md`): Tiny runs the toy `n = 64`,
 //! `kappa = 8` (the default and the CI tier), Small `n = 256`, `kappa = 9`, Heavy the paper's default `n` of the
 //! flavor (1566 for Frodo, 1275 for Simple) at `kappa = 9`. At every size the Bernstein bound is far below 2^-30,
 //! so the "zero failures" statistics apply. The LWE index bound is rho * L (D82 (3)). The `small_*` suites at the

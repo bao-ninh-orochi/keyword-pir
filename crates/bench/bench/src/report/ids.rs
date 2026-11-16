@@ -1,5 +1,5 @@
 //! The paper-numbers contract in code: every ID the report computes
-//! (`docs/paper-numbers.md`, design 09 section 9).
+//! (`docs/paper-numbers.md`, `docs/paper-numbers.md` section 1).
 //!
 //! An ID is a short stable name for one number or sentence-level claim of the
 //! paper. [`SPECS`] lists them as brace patterns (`T2-KVS-S-{Q,A}`); a pattern

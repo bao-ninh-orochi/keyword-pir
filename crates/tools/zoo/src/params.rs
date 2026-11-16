@@ -12,17 +12,13 @@ use keyword_pir_recipe::{
 /// The Ribbon band width of the typed lane arms (`RibbonLanes<u128>`, D80); other widths have no typed arm.
 pub const TYPED_BETA: u32 = 128;
 
-/// The row policy of the hash-lane arms: `hashlane{lanes=L}` carries no `rho` parameter, so the fit starts at
-/// 95 percent load and grows by half a percent, up to 16 times, until no key is left unplaced.
-pub const HASHLANE_RHO: CoreRho = CoreRho::TargetLoadNoBump {
-    load: 0.95,
-    step: 0.005,
-    max_retries: 16,
-};
+/// The row policy of the hash-lane arms: `hashlane{lanes=L}` carries no `rho` parameter. The recipe crate's value,
+/// which the erased catalogue uses too.
+pub use keyword_pir_recipe::FIXED_LANE_RHO as HASHLANE_RHO;
 
-/// The refusal of `profile = "fast"`: nothing maps a recipe's profile onto the LWE kernel, so such a recipe
-/// would run the reference kernel and be labelled `fast`.
-pub const FAST_PROFILE: &str = "profile fast (no path from a recipe to the fast kernel)";
+/// The refusal of `profile = "fast"` (D123): nothing maps a recipe's profile onto the LWE kernel. The recipe crate's
+/// text, which the erased catalogue uses too.
+pub use keyword_pir_recipe::FAST_PROFILE_REFUSAL as FAST_PROFILE;
 
 /// The profile gate of every arm.
 ///
@@ -104,21 +100,9 @@ pub fn adapter(r: &ResolvedRecipe) -> Result<&AdapterExpr> {
 /// # Errors
 /// [`Error::InvalidParams`] for a value that is not a rho policy.
 pub fn rho_policy(v: &Value) -> Result<CoreRho> {
-    Ok(
-        match ExprRho::from_value(v).map_err(|e| Error::invalid(e.to_string()))? {
-            ExprRho::Explicit(r) => CoreRho::Explicit(r),
-            ExprRho::FitSquare { fill } => CoreRho::FitSquare { fill },
-            ExprRho::TargetLoadNoBump {
-                load,
-                step,
-                max_retries,
-            } => CoreRho::TargetLoadNoBump {
-                load,
-                step,
-                max_retries,
-            },
-        },
-    )
+    ExprRho::from_value(v)
+        .map(CoreRho::from)
+        .map_err(|e| Error::invalid(e.to_string()))
 }
 
 /// Map the expression-level SCF sizing rule onto the SCF crate's rule.

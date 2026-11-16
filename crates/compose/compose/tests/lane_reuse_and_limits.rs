@@ -1,7 +1,6 @@
 //! `LanePlacement::encode`: one placement at the chosen rho (the fit's placement is reused, #35/#110), the
 //! allocation limit is checked before any lane is allocated (#37, #56), and the structure's `check_public` hook is
 //! applied on every client path (#55). A counting wrapper around the toy Ribbon lane observes the placer runs.
-#![allow(clippy::err_expect)]
 mod support;
 use keyword_pir_compose::*;
 use keyword_pir_core::lane::{
@@ -208,7 +207,7 @@ fn the_placer_refuses_lanes_beyond_the_limit_before_allocating() {
             break;
         }
     }
-    let e = got.err().expect("a third lane is needed within 400 keys");
+    let e = got.expect_err("a third lane is needed within 400 keys");
     assert!(
         matches!(
             e,
@@ -296,7 +295,7 @@ fn the_lane_matrix_limit_is_exact_in_words() {
         )
     };
     assert!(build(need).is_ok());
-    let e = build(need - 1).err().expect("one word less is refused");
+    let e = build(need - 1).expect_err("one word less is refused");
     assert!(
         matches!(
             e,
@@ -315,8 +314,7 @@ fn construction_refuses_settings_that_could_never_work() {
     let s = ToyRibbonLane::new();
     for fill in [0.0, -1.0, 1.5, f64::NAN] {
         let e = LanePlacement::any_lane(s.clone(), 4, 0, RhoPolicy::FitSquare { fill })
-            .err()
-            .expect("fill outside (0, 1]");
+            .expect_err("fill outside (0, 1]");
         assert_eq!(e.kind(), ErrorKind::InvalidParams, "fill {fill}");
     }
     for (load, step) in [
@@ -336,9 +334,7 @@ fn construction_refuses_settings_that_could_never_work() {
             r.validate().err().map(|e| e.kind()),
             Some(ErrorKind::InvalidParams)
         );
-        let e = LanePlacement::any_lane(s.clone(), 4, 4, r)
-            .err()
-            .expect("bad load or step");
+        let e = LanePlacement::any_lane(s.clone(), 4, 4, r).expect_err("bad load or step");
         assert_eq!(
             e.kind(),
             ErrorKind::InvalidParams,

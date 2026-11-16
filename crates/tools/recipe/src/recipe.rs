@@ -158,7 +158,7 @@ pub enum Construction {
 impl Construction {
     /// The id used in recipes and arm keys.
     #[must_use]
-    pub fn as_str(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
             Construction::Generic => "generic",
             Construction::Partite => "partite",
@@ -223,7 +223,7 @@ pub enum PirKind {
 impl PirKind {
     /// The catalogue id.
     #[must_use]
-    pub fn as_str(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
             PirKind::Frodo => "frodo",
             PirKind::Simple => "simple",

@@ -2,7 +2,7 @@
 //! PIR that is an `IndexPir`, `AdditivePir` and `LinearAnswerPir`; a probe adapter with every marker; a linear
 //! adapter; a lane structure; and a keyword PIR. The testkit's `MockPir` and toys serve the tests that need a
 //! deliberate flaw or a second structure (`negative.rs`).
-#![allow(dead_code, clippy::unit_arg, clippy::type_complexity)]
+#![allow(dead_code)]
 use keyword_pir_core::lane::*;
 use keyword_pir_core::rand_core::CryptoRng;
 use keyword_pir_core::*;

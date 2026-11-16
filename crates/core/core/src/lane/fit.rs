@@ -102,14 +102,12 @@ impl<E: Into<Error>> From<FitError<E>> for Error {
 type FitOutcome<E> = core::result::Result<FitResult, FitError<E>>;
 
 /// `u64` to `f64` for sizes far below 2^53; the fit is a heuristic search.
-#[allow(clippy::cast_precision_loss)]
 fn to_f64(x: u64) -> f64 {
     x as f64
 }
 
 /// `x` as a `u64`, saturating: Rust's float to integer cast is total (NaN gives 0, negative gives
 /// 0, large gives `u64::MAX`).
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn f64_to_u64_saturating(x: f64) -> u64 {
     x as u64
 }

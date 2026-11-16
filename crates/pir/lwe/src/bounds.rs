@@ -309,9 +309,10 @@ pub fn paper_label(err: ErrorDist) -> &'static str {
     }
 }
 
-/// Label of the sub-Gaussian form: [`keyword_pir_core::BoundLabel::SubGaussian`] under its report name (the
-/// constructions map it back by name; a test pins the two together).
-pub const ALT_LABEL: &str = "subgaussian";
+/// Label of the sub-Gaussian form in a [`PirBounds`]: [`keyword_pir_core::BoundLabel::SubGaussian`] under its report
+/// name (a construction maps a `PirBounds` name back by name; a test pins the two together). The additive hooks
+/// report the typed label itself.
+pub const ALT_LABEL: &str = keyword_pir_core::BoundLabel::SubGaussian.name();
 
 /// Both bound forms of a `rho × (lanes·width)` arrangement: `delta` over `width` columns,
 /// `delta_lin` over `ω = lanes·width`.

@@ -1,5 +1,5 @@
 //! `additive_conformance!`: the laws of `AdditivePir`.
-#![allow(clippy::needless_range_loop)]
+#![allow(clippy::needless_range_loop)] // the loops index several parallel arrays by one position
 use super::*;
 use crate::data::add_cells;
 use crate::{kp_ensure, kp_try};

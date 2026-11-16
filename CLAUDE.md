@@ -98,10 +98,12 @@ broken; do not rely on it.
 - One fresh Frodo secret per keyword query. Never sum RLWE answers after the final switch. Checked:
   `client_secrets_from_rng_only`, `state_single_use`, `prop_frodo_hom.rs` and the compile-fail case CF10
   (`aggregate` accepts `Partial`s only).
-- Derived seeds are `Seed::derive(label)` with a `<crate>/<role>` label (an open registry, D12, D77); there is no
-  `labels` module. The labels in `keyword_pir_hash::RESERVED_DOMAINS` belong to the hash crate (debug-asserted in
-  `Xof::new`, D126). The LWE crate's label is the constant `MATRIX_SEED_LABEL` (`"lwe/matrix"`); the adapters name theirs
-  as constants too. Not mechanically checked that every call site uses a constant.
+- Derived seeds are `Seed::derive(label)` with a `<crate>/<role>` label (an open registry, D12, D77, D138). The labels
+  the reductions share are the constants of `keyword_pir_core::seed::labels` (`ADAPTER`, `PIR`, `PART`) and of
+  `compose::laneplace`; every other label is a constant of its crate (the LWE crate's `MATRIX_SEED_LABEL`
+  `"lwe/matrix"`, the adapters' own, `keyword_pir_zoo::workload::VALUES_LABEL`, `keyword_pir_bench::instance::RNG_LABEL`),
+  and a call site names the constant, never a literal. The labels in `keyword_pir_hash::RESERVED_DOMAINS` belong to the
+  hash crate (debug-asserted in `Xof::new`, D126). Not mechanically checked that every call site uses a constant.
 
 ## 5. Workflow (branch, PR, self-merge; parallel implementers for this repository)
 
@@ -201,8 +203,11 @@ and the verbatim hash, not the `Changed:` paragraph or the `NOTICE.md` entry.
 
 This is the list `.github/workflows/ci.yml` (jobs `check` and `attribution`) and `deny.yml` run, in the
 same commands. `smoke.sh` and the dry runs refuse a non-empty `RUSTFLAGS`, hence the explicit empty
-value. The scheduled Small tier and the manual Heavy tier are separate (`docs/testing.md`). Not run in CI:
-bash 3.2 (macOS) compatibility of the scripts.
+value. The scheduled Small tier and the manual Heavy tier are separate (`docs/testing.md`). Not run per pull request:
+the default-feature tests (`cargo test --locked -p keyword-pir-zoo -p keyword-pir-bench -p keyword-pir-cli -p keyword-pir-lwe`,
+the paper build without `mock` and `fast-kernel`), which job `small` runs weekly and which you run by hand after a change
+to feature-gated code; the default-feature clippy line below is per pull request. Not run in CI at all: bash 3.2 (macOS)
+compatibility of the scripts.
 
 ```
 export CARGO_BUILD_JOBS=3 RUSTFLAGS=-Dwarnings
@@ -217,7 +222,6 @@ cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 cargo clippy --locked -p keyword-pir-zoo -p keyword-pir-bench -p keyword-pir-cli -p keyword-pir-lwe \
   --all-targets -- -D warnings         # default features (the paper build)
 cargo test --locked --workspace --all-features
-cargo test --locked -p keyword-pir-zoo -p keyword-pir-bench -p keyword-pir-cli -p keyword-pir-lwe
 CARGO_PROFILE_BENCH_LTO=false CARGO_PROFILE_BENCH_CODEGEN_UNITS=16 CARGO_PROFILE_BENCH_DEBUG=0 \
   cargo bench --locked --workspace --no-run --all-features
 RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --no-deps --all-features

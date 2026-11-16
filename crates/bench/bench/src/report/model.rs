@@ -184,7 +184,6 @@ fn col_u(c: &Cell, col: &'static str) -> Result<u64, &'static str> {
     c.u(col).ok_or(col)
 }
 
-#[allow(clippy::cast_precision_loss)]
 fn as_f(x: u64) -> f64 {
     x as f64
 }
@@ -193,11 +192,6 @@ fn as_f(x: u64) -> f64 {
 ///
 /// # Errors
 /// The name of a column that is blank or not a number in some repeat.
-#[allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    clippy::similar_names
-)]
 pub fn vals(c: &Cell) -> Result<Vals, &'static str> {
     let q = col_u(c, "num_queries")?;
     let a = col_u(c, "num_answers")?;
@@ -328,7 +322,6 @@ fn text(kind: Kind, x: f64) -> (String, String) {
 }
 
 /// For one column of a block: the bold flag of each row (exact minimum).
-#[allow(clippy::float_cmp)]
 fn bold_flags(col: &[Option<f64>]) -> Vec<bool> {
     let min = col.iter().flatten().copied().fold(f64::INFINITY, f64::min);
     col.iter().map(|v| v.is_some_and(|x| x == min)).collect()
@@ -348,7 +341,6 @@ fn d_or_l(v: &Vals, plain: bool) -> String {
 pub fn t2_field(r: &Row, field: &str) -> Option<String> {
     let v = r.at[0].ok();
     let k = r.at[1].ok();
-    #[allow(clippy::cast_precision_loss)]
     Some(match field {
         "Q" => v?.q.to_string(),
         "A" => v?.a.to_string(),
@@ -382,7 +374,6 @@ pub fn t3_field(r: &Row, field: &str) -> Option<String> {
 /// (`d=3` or `L=77`), `RHO`, `OMEGA`, `DELTA`.
 pub fn t4_field(r: &Row, size: usize, field: &str) -> Option<String> {
     let v = r.at[size].ok()?;
-    #[allow(clippy::cast_precision_loss)]
     Some(match field {
         "KAPPA" => v.kappa.to_string(),
         "W" => v.w.to_string(),

@@ -34,7 +34,7 @@ use keyword_pir_erased::{
 };
 use keyword_pir_recipe::{FAST_PROFILE_REFUSAL, PirKind, Profile, ResolvedRecipe};
 use keyword_pir_registry::{
-    AdapterExpr, AdapterShape, Code, ParamMap, Registry, code_for_missing, shape_code,
+    AdapterShape, Code, ExprNode, ParamMap, Registry, code_for_missing, shape_code,
 };
 use std::fmt;
 
@@ -312,11 +312,7 @@ fn lane_placement(id: &str, p: &ParamMap, s: DynLaneStructure, f: u32) -> Res<Dy
 
 /// Evaluate `expr` through the registry's entries. `above` is the compiler directly above and its input shape (it
 /// selects a leaf's lane twin, D99).
-fn eval(
-    reg: &Registry,
-    expr: &AdapterExpr,
-    above: Option<(&str, AdapterShape)>,
-) -> Res<AdapterValue> {
+fn eval(reg: &Registry, expr: &ExprNode, above: Option<(&str, AdapterShape)>) -> Res<AdapterValue> {
     let Some(inner) = &expr.inner else {
         let mut e = reg
             .adapter(&expr.id)
@@ -344,7 +340,7 @@ fn eval(
             DynAdapterAny::Linear(l) => AdapterValue::Linear(l),
             DynAdapterAny::Lane(s) => {
                 let f = match p.int("f") {
-                    None => 64,
+                    None => keyword_pir_compose::laneplace::DEFAULT_F,
                     Some(f) => u32::try_from(f)
                         .map_err(|_| Error::invalid(format!("fingerprint width f = {f}")))?,
                 };
@@ -382,7 +378,7 @@ fn eval(
 ///
 /// # Errors
 /// [`AssembleError`] with the matrix code when a compiler's requirement is not met, or an invalid parameter.
-pub fn assemble_adapter(reg: &Registry, expr: &AdapterExpr) -> Res<AdapterValue> {
+pub fn assemble_adapter(reg: &Registry, expr: &ExprNode) -> Res<AdapterValue> {
     eval(reg, expr, None)
 }
 
@@ -411,7 +407,7 @@ pub fn assemble(
     reg: &Registry,
     kind: ConstructionKind,
     pir: DynPir,
-    expr: &AdapterExpr,
+    expr: &ExprNode,
 ) -> Res<Box<dyn ErasedKeywordPir>> {
     let v = eval(reg, expr, None)?;
     let who = construction_id(kind);

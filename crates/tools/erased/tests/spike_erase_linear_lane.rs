@@ -97,7 +97,7 @@ fn erased_lane_structure_equals_typed_through_the_placer() {
     assert_eq!(typed.min_rows(), erased.min_rows());
     assert_eq!(typed.name(), erased.name());
 
-    let keys: Vec<[u8; 8]> = (0..10u64).map(|i| i.to_le_bytes()).collect();
+    let keys: Vec<[u8; 8]> = (0..10u64).map(u64::to_le_bytes).collect();
     for k in &keys {
         assert_eq!(typed.lane_hash(&pt, k, 3), erased.lane_hash(&pe, k, 3));
     }

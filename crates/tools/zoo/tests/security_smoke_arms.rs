@@ -16,21 +16,19 @@ use common::{absent, key, store};
 use keyword_pir_bff::Bff;
 use keyword_pir_bins::HashBins;
 use keyword_pir_compose::{GenericReduction, HomomorphicReduction, Interleave, PartiteReduction};
-use keyword_pir_core::rand_core::SeedableRng;
 use keyword_pir_core::*;
 use keyword_pir_lwe::{Frodo, FrodoPir, LweScheme};
-use keyword_pir_testkit::MockPir;
+use keyword_pir_testkit::data::rng;
 use keyword_pir_testkit::smoke::*;
-use rand_chacha::ChaCha20Rng;
+use keyword_pir_testkit::{MockPir, Tier};
 use std::hint::black_box;
 
 const M: usize = 300;
 const VALUE_BYTES: usize = 8;
-/// Mutations of `Public` and of `Answer` per arm.
-const ROUNDS: u32 = 400;
-
-fn rng(seed: u64) -> ChaCha20Rng {
-    ChaCha20Rng::seed_from_u64(seed)
+/// Mutations of `Public` and of `Answer` per arm: 400 at the Small and Heavy tiers, 100 by default (each mutated
+/// `Public` runs `client_init` and up to four queries, which is most of the cost of a Sigma_part or Sigma_hom arm).
+fn rounds() -> u32 {
+    Tier::from_env().pick(100, 400, 400)
 }
 
 fn built<K: KeywordPir>(k: &K) -> KeywordSetup<K> {
@@ -46,10 +44,22 @@ fn words_of(bytes: &[u8]) -> Vec<u32> {
         .collect()
 }
 
+/// Rounds and sample size of the distinguisher on the real LWE arms. The default tier runs a small game, so the
+/// property is checked on every pull request in a second or two; the Small and Heavy tiers (`KWPIR_TESTKIT_PROFILE`)
+/// run the full one (6 rounds of 1500 samples, about 8 s per arm in the test profile). The seeds are the same: the
+/// small game draws a prefix of the large one's samples, and the assertion (no rejection at alpha = 1e-6) is the same.
+fn real_game() -> (u32, usize) {
+    Tier::from_env().pick((3, 300), (6, 1500), (6, 1500))
+}
+
+/// The same game with the full configuration, for the control over `MockPir` (its selector in the clear is flagged
+/// at any size; the control keeps the full one so its margin does not shrink).
+const FULL_GAME: (u32, usize) = (6, 1500);
+
 /// The queries of the key `which` (0 or 1) of `keys`, as words without the leading count word.
-fn game<K: KeywordPir>(k: &K, keys: [Vec<u8>; 2]) -> Advantage {
+fn game<K: KeywordPir>(k: &K, keys: &[Vec<u8>; 2], (trials, n): (u32, usize)) -> Advantage {
     let mut s = built(k);
-    advantage(6, 1500, &mut |which, tag| {
+    advantage(trials, n, &mut |which, tag| {
         let (q, _) = k
             .query(&s.public, &mut s.client, &keys[which], &mut rng(tag))
             .expect("query");
@@ -62,7 +72,7 @@ fn indistinguishable<K: KeywordPir>(name: &str, k: &K) {
         ("two present keys", [key(3), key(211)]),
         ("a present and an absent key", [key(3), absent(0)]),
     ] {
-        let adv = game(k, keys);
+        let adv = game(k, &keys, real_game());
         assert_eq!(
             (adv.alt_rejects, adv.null_rejects),
             (0, 0),
@@ -150,7 +160,7 @@ fn client_path_hardening<K: KeywordPir>(name: &str, k: &K) {
         })
         .collect();
     let h =
-        wire_hardening::<K::Public, _>(name, &mut rng(20), &s.public.to_bytes(), ROUNDS, |pp| {
+        wire_hardening::<K::Public, _>(name, &mut rng(20), &s.public.to_bytes(), rounds(), |pp| {
             black_box(k.cost(pp).ok());
             black_box(k.bounds(pp).ok());
             if k.client_init(pp).is_err() {
@@ -173,7 +183,7 @@ fn client_path_hardening<K: KeywordPir>(name: &str, k: &K) {
             );
         });
     assert!(h.rejected > 0, "{name}: {h:?}");
-    wire_hardening::<K::Answer, _>(name, &mut rng(21), &honest[0].to_bytes(), ROUNDS, |a| {
+    wire_hardening::<K::Answer, _>(name, &mut rng(21), &honest[0].to_bytes(), rounds(), |a| {
         let mut client = k.client_init(&s.public).unwrap();
         let (_, st) = k
             .query(&s.public, &mut client, &keys[0], &mut rng(5))
@@ -234,21 +244,24 @@ fn the_distinguisher_flags_the_arms_over_mockpir() {
             "Sigma_gen",
             game(
                 &GenericReduction::new(MockPir::new(8), bins()),
-                [key(3), key(211)],
+                &[key(3), key(211)],
+                FULL_GAME,
             ),
         ),
         (
             "Sigma_part",
             game(
                 &PartiteReduction::new(MockPir::new(8), bff()),
-                [key(3), key(211)],
+                &[key(3), key(211)],
+                FULL_GAME,
             ),
         ),
         (
             "Sigma_hom",
             game(
                 &HomomorphicReduction::new(MockPir::new(8), bff()).expect("hom"),
-                [key(3), key(211)],
+                &[key(3), key(211)],
+                FULL_GAME,
             ),
         ),
     ] {

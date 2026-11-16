@@ -66,6 +66,7 @@ impl ToyCuckoo {
 
     /// The same adapter with one deliberate bug.
     #[doc(hidden)]
+    #[must_use]
     pub fn with_flaw(mut self, flaw: CuckooFlaw) -> Self {
         self.flaw = Some(flaw);
         self

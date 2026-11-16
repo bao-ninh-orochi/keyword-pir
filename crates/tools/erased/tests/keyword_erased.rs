@@ -1,5 +1,4 @@
 //! `Erase<K>`: the keyword-level erased object returns the typed construction's bytes.
-#![allow(clippy::unit_arg)]
 mod common;
 use common::*;
 use keyword_pir_core::rand_core::SeedableRng;

@@ -1,5 +1,4 @@
 //! Theorem 2 (`thm:partite`, Sigma_part): one PIR instance per partition, on `N_j` cells.
-#![allow(clippy::err_expect)]
 mod support;
 use keyword_pir_compose::*;
 use keyword_pir_core::*;
@@ -204,7 +203,7 @@ fn partite_reduction_with_a_wrong_part_count_is_an_error() {
             self.0.geometry(pp)
         }
         fn locate(&self, pp: &Self::Public, k: &[u8], o: &mut Vec<Probe>) {
-            self.0.locate(pp, k, o)
+            self.0.locate(pp, k, o);
         }
         fn decode(&self, pp: &Self::Public, k: &[u8], c: &[&[u16]]) -> Option<Vec<u8>> {
             self.0.decode(pp, k, c)
@@ -221,8 +220,7 @@ fn partite_reduction_with_a_wrong_part_count_is_an_error() {
     let kv = store(40, "odd");
     let e = red
         .setup(&kv, &mut BuildCtx::new(Seed::from_u64(1)), &mut rng(1))
-        .err()
-        .expect("must fail");
+        .expect_err("must fail");
     assert_eq!(e.kind(), ErrorKind::Invariant);
 }
 

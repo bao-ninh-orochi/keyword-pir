@@ -83,6 +83,7 @@ impl ToyRibbonLane {
     }
 
     /// The same structure with band width `beta` in `2..=32`.
+    #[must_use]
     pub fn with_beta(mut self, beta: u32) -> Self {
         self.beta = beta.clamp(2, 32);
         self
@@ -90,6 +91,7 @@ impl ToyRibbonLane {
 
     /// The same structure with one deliberate bug.
     #[doc(hidden)]
+    #[must_use]
     pub fn with_flaw(mut self, f: LaneFlaw) -> Self {
         self.flaw = Some(f);
         self
@@ -349,6 +351,7 @@ impl ToyLaneStruct {
 
     /// The same structure with one deliberate bug.
     #[doc(hidden)]
+    #[must_use]
     pub fn with_flaw(mut self, f: LaneFlaw) -> Self {
         self.flaw = Some(f);
         self

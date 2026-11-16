@@ -1,5 +1,5 @@
 // PORTED-FROM: LanePIR crates/lanepir-bench/src/error.rs @ 13b6a5a4cc3f17970893baf998638be9bd0509ad (Apache-2.0)
-// Changed: the config variants become recipe variants; added SizeMismatch, PinDrift (exit 3), Unpinned for recipes, ContractViolation, Schema, Recipe and CsvTruncated; `exit_code` maps an error to the process exit code of the subcommands (09, S4 section 4).
+// Changed: the config variants become recipe variants; added SizeMismatch, PinDrift (exit 3), Unpinned for recipes, ContractViolation, Schema, Recipe and CsvTruncated; `exit_code` maps an error to the process exit code of the subcommands (`docs/bench.md`).
 
 //! `BenchError`, this crate's hand-rolled error type: CSV I/O, recipe lookup, pins and pre-flight-guard failures.
 //!

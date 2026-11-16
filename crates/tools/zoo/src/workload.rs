@@ -6,6 +6,7 @@
 //! seed, i)`. A recipe's master seed alone therefore determines the whole workload, and any value is
 //! readable without holding the store.
 
+use keyword_pir_core::num::u64_of;
 use keyword_pir_core::{Error, KvSource, Result, Seed};
 use keyword_pir_hash::Xof;
 
@@ -20,12 +21,15 @@ pub struct SyntheticKv {
     value_bytes: usize,
 }
 
+/// The seed label of the synthetic values: a store of seed `s` draws them from `s.derive(VALUES_LABEL)`.
+pub const VALUES_LABEL: &str = "bench/values";
+
 impl SyntheticKv {
-    /// A store of `m` pairs whose values come from `seed.derive("bench/values")`.
+    /// A store of `m` pairs whose values come from `seed.derive(VALUES_LABEL)`.
     #[must_use]
     pub fn new(seed: &Seed, m: usize, value_bytes: usize) -> Self {
         Self {
-            seed: *seed.derive("bench/values").as_bytes(),
+            seed: *seed.derive(VALUES_LABEL).as_bytes(),
             m,
             value_bytes,
         }
@@ -77,7 +81,7 @@ impl MaterializedKv {
         values.resize(total, 0);
         if kv.value_bytes > 0 {
             for (i, out) in values.chunks_exact_mut(kv.value_bytes).enumerate() {
-                let i = u64::try_from(i).unwrap_or(u64::MAX);
+                let i = u64_of(i);
                 Xof::new(VALUE_DOMAIN, &kv.seed, i, b"").read(out);
             }
         }
@@ -121,7 +125,7 @@ impl KvSource for SyntheticKv {
             return Err(oob(index, self.m));
         }
         out.clear();
-        out.extend_from_slice(&key_bytes(u64::try_from(index).unwrap_or(u64::MAX)));
+        out.extend_from_slice(&key_bytes(u64_of(index)));
         Ok(())
     }
 
@@ -132,7 +136,7 @@ impl KvSource for SyntheticKv {
         if out.len() != self.value_bytes {
             return Err(Error::invalid("value buffer length"));
         }
-        let i = u64::try_from(index).unwrap_or(u64::MAX);
+        let i = u64_of(index);
         Xof::new(VALUE_DOMAIN, &self.seed, i, b"").read(out);
         Ok(())
     }
@@ -152,7 +156,7 @@ impl KvSource for MaterializedKv {
             return Err(oob(index, self.m));
         }
         out.clear();
-        out.extend_from_slice(&key_bytes(u64::try_from(index).unwrap_or(u64::MAX)));
+        out.extend_from_slice(&key_bytes(u64_of(index)));
         Ok(())
     }
 
@@ -172,8 +176,8 @@ impl KvSource for MaterializedKv {
 fn oob(index: usize, len: usize) -> Error {
     Error::IndexOutOfRange {
         what: "kv index",
-        index: u64::try_from(index).unwrap_or(u64::MAX),
-        bound: u64::try_from(len).unwrap_or(u64::MAX),
+        index: u64_of(index),
+        bound: u64_of(len),
     }
 }
 

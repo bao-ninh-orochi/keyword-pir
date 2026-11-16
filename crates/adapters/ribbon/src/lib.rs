@@ -9,7 +9,6 @@
 //!
 //! Hash labels (protocol constants, D77): [`BAND_LABEL`], [`PUBLIC_LANE_LABEL`],
 //! [`FREE_ROWS_LABEL`], [`FINGERPRINT_LABEL`], [`ATTEMPT_LABEL`], [`SOLVE_LABEL`].
-#![warn(missing_debug_implementations)]
 
 pub mod adapter;
 pub mod band;
@@ -17,6 +16,8 @@ pub mod error;
 pub mod lane;
 pub mod lanes;
 pub mod solve;
+// Verbatim port (`ported.lock`): `word.rs` is not edited, so the two lints it trips are allowed here.
+#[allow(clippy::return_self_not_must_use, clippy::explicit_iter_loop)]
 pub mod word;
 
 pub use adapter::{

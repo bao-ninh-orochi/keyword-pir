@@ -11,10 +11,6 @@ use std::sync::Arc;
 
 const VALUE: usize = 16;
 
-/// The independent re-derivation of the failure terms of Theorems 1-4 from component values.
-pub type BoundsExpect<'a, K> =
-    Option<&'a dyn Fn(&<K as KeywordPir>::Public, &Bounds) -> core::result::Result<(), String>>;
-
 /// A built keyword PIR and its store.
 pub struct KwInst<K: KeywordPir> {
     /// The store.
@@ -366,8 +362,8 @@ pub fn plan_vs_built<K: KeywordPir>(kp: &K, k: &Knobs) -> Check {
 /// KW3 (generic half): the structural factors of Theorems 1-4 for the construction kind: `eps` factors
 /// `d, d, d, 1`; the Q-budget clauses (`d (Q+1) - 1 <= Q_Pi` for Theorem 1, `Q <= Q_Pi` for Theorems 2-4);
 /// the overhead counts (`Encode` 1, `Locate` `Q+2`, `Pi.Setup` and `Pi.Query` `d-1` for Theorems 2 and 3).
-/// `expect` is the independent re-derivation of the failure terms from component values, written by the caller.
-pub fn bounds_formula<K: KeywordPir>(kp: &K, k: &Knobs, expect: BoundsExpect<'_, K>) -> Check {
+/// The numeric re-derivation of the failure terms from component values is compose's `bounds_formula.rs`.
+pub fn bounds_formula<K: KeywordPir>(kp: &K, k: &Knobs) -> Check {
     const PROP: &str = "bounds_formula";
     let inst = kp_try!(
         k,
@@ -442,14 +438,6 @@ pub fn bounds_formula<K: KeywordPir>(kp: &K, k: &Knobs, expect: BoundsExpect<'_,
         ) == (1, 2, want_setup, want_setup),
         "overhead counts {o:?}"
     );
-    if let Some(e) = expect {
-        e(&inst.pp, &b).map_err(|m| k.fail(FailureKind::KwBounds, PROP, 1, m))?;
-    } else {
-        k.note_skip(
-            PROP,
-            "no `expect` hook: the independent numeric re-derivation of the failure terms is not checked",
-        );
-    }
     PASS
 }
 

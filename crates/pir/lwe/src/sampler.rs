@@ -451,7 +451,7 @@ mod tests {
         let mut rng = ChaCha20Rng::from_seed([0xABu8; 32]);
         let mut dst = vec![0u32; n];
         sample_uniform_zq_into(&mut rng, &mut dst);
-        let mean: f64 = dst.iter().map(|&x| x as f64).sum::<f64>() / n as f64;
+        let mean: f64 = dst.iter().map(|&x| f64::from(x)).sum::<f64>() / n as f64;
         let expected = (1u64 << 31) as f64;
         let sigma_mean = (1u64 << 32) as f64 / 12.0_f64.sqrt() / (n as f64).sqrt();
         assert!(
@@ -469,7 +469,7 @@ mod tests {
         let mut dst = vec![0u32; n];
         sample_discrete_gaussian_into(&mut rng, sigma, &mut dst);
 
-        let signed: Vec<f64> = dst.iter().map(|&x| (x as i32) as f64).collect();
+        let signed: Vec<f64> = dst.iter().map(|&x| f64::from(x as i32)).collect();
         let mean: f64 = signed.iter().sum::<f64>() / n as f64;
         let var: f64 = signed.iter().map(|&x| (x - mean).powi(2)).sum::<f64>() / n as f64;
 
@@ -504,7 +504,7 @@ mod tests {
             max_abs = max_abs.max(x.abs());
         }
         assert!(
-            (max_abs as f64) > 3.0 * sigma,
+            f64::from(max_abs) > 3.0 * sigma,
             "max |x| = {max_abs} never exceeded 3*sigma = {}",
             3.0 * sigma
         );
@@ -554,7 +554,7 @@ mod tests {
         let mut sum = 0.0f64;
         let mut sum_sq = 0.0f64;
         for &raw in &dst {
-            let x = (raw as i32) as i64;
+            let x = i64::from(raw as i32);
             counts[idx(x)] += 1;
             sum += x as f64;
             sum_sq += (x as f64) * (x as f64);
@@ -633,8 +633,8 @@ mod tests {
                     x.abs() <= t,
                     "sigma={sigma}: sample {x} exceeds tail cut t={t}"
                 );
-                sum += x as f64;
-                sum_sq += (x as f64) * (x as f64);
+                sum += f64::from(x);
+                sum_sq += f64::from(x) * f64::from(x);
             }
             let mean = sum / n as f64;
             let var = sum_sq / n as f64 - mean * mean;

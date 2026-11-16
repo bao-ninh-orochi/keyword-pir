@@ -6,6 +6,7 @@ use keyword_pir_registry::{EntryMeta, Maturity, ParamSpec, Registry};
 use serde_json::{Value, json};
 
 /// One catalogue entry, flattened for listing.
+#[derive(Debug)]
 pub struct Row {
     /// `pirs`, `adapters`, `compilers` or `constructions`.
     pub kind: Kind,
@@ -151,6 +152,7 @@ fn params_json(specs: &[ParamSpec]) -> Value {
 }
 
 /// One entry with its facts as `(label, value)` lines and its parameter specs.
+#[derive(Debug)]
 pub struct Facts {
     /// The entry.
     pub row: Row,
@@ -329,6 +331,7 @@ pub fn show(ctx: &Ctx, a: &ShowArgs) -> CmdResult {
 }
 
 /// A recipe's row in the zoo listing.
+#[derive(Debug)]
 pub struct ZooRow {
     /// Base id.
     pub id: String,

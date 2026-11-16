@@ -1,5 +1,5 @@
 //! Columns shared by the CSV rows of `answer`, `setup` and `params`: the configuration of a resolved recipe, the
-//! cost columns of a cost report and its bounds (09 section 5).
+//! cost columns of a cost report and its bounds (`docs/bench.md`).
 
 use keyword_pir_core::{BoundLabel, Bounds, CostReport};
 use keyword_pir_recipe::{AdapterExpr, DeltaTarget, ResolvedRecipe};

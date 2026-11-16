@@ -1,4 +1,4 @@
-//! The drift table: the native rows against the authors' code (design 09 section 10).
+//! The drift table: the native rows against the authors' code (`docs/paper-numbers.md`, "Baselines and the drift table").
 //!
 //! It is a validation step, not a table of the paper: the paper compares its own
 //! implementations only, and the report's tables always print native rows. The real
@@ -180,7 +180,6 @@ impl External {
     /// smaller runs, and the last row of a size must not be one of them (F-OPS-19).
     pub fn vals(&self, kind: ExtKind, value_bytes: u32, keys: u64) -> Option<Vals> {
         let bits = f64::from(value_bytes) * 8.0;
-        #[allow(clippy::cast_precision_loss)] // key counts are far below 2^53
         let keys = keys as f64;
         match kind {
             ExtKind::Ikpir(backend, arity, bucket) => {

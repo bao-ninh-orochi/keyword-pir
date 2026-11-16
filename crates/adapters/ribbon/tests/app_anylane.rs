@@ -47,7 +47,7 @@ fn closed_lanes_fill_to_at_least_98_5_percent_at_test_scale() {
         let (fills, lanes) = closed_lane_fills(rho, m, seed);
         assert!(fills.len() >= 16, "{} closed lanes", fills.len());
         let mean = fills.iter().sum::<f64>() / fills.len() as f64;
-        let min = fills.iter().cloned().fold(1.0, f64::min);
+        let min = fills.iter().copied().fold(1.0, f64::min);
         assert!(
             mean >= 0.985,
             "rho {rho} m {m}: mean closed-lane fill {mean}"

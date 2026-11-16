@@ -1,5 +1,4 @@
 //! The alignment rules A1-A3 of Sigma_hom on a packing mock PIR, and the golden `Misaligned` text.
-#![allow(clippy::err_expect)]
 mod support;
 use keyword_pir_compose::*;
 use keyword_pir_core::*;
@@ -15,9 +14,7 @@ const GOLDEN: &str = "Misaligned: the PIR returns several cells per answer recor
 #[test]
 fn a1_new_rejects_a_packing_pir_with_the_golden_text() {
     let packing = MockPir::new(8).with_lanes(4);
-    let e = HomomorphicReduction::new(packing, Interleave::new(ToyBff::default()))
-        .err()
-        .expect("A1");
+    let e = HomomorphicReduction::new(packing, Interleave::new(ToyBff::default())).expect_err("A1");
     assert_eq!(e.kind(), ErrorKind::Misaligned);
     assert_eq!(e.to_string(), GOLDEN);
     assert_eq!(MISALIGNED_TEXT, GOLDEN);
@@ -25,8 +22,7 @@ fn a1_new_rejects_a_packing_pir_with_the_golden_text() {
     // The typed `ibff-hom-s` case: Sigma_hom over a SimplePIR-shaped PIR with a plain Interleave(BFF).
     let simple_like = MockPir::new(9).with_lanes(69);
     let e = HomomorphicReduction::new(simple_like, Interleave::new(ToyBff::new(4, 32)))
-        .err()
-        .expect("ibff-hom-s");
+        .expect_err("ibff-hom-s");
     assert_eq!(e.to_string(), GOLDEN);
 }
 
@@ -45,8 +41,7 @@ fn a2_setup_checks_the_built_instance() {
     let kv = store(100, "a2");
     let e = red
         .setup(&kv, &mut BuildCtx::new(Seed::from_u64(1)), &mut rng(1))
-        .err()
-        .expect("A2");
+        .expect_err("A2");
     assert_eq!(e.kind(), ErrorKind::Misaligned);
     assert_eq!(e.to_string(), GOLDEN);
 }
@@ -90,7 +85,6 @@ fn unsupported_pirs_fail_new_with_unsupported() {
         MockPir::new(8).with_flaw(Flaw::LyingAvailable),
         Interleave::new(ToyBff::default()),
     )
-    .err()
-    .expect("additive_available is an error");
+    .expect_err("additive_available is an error");
     assert_eq!(e.kind(), ErrorKind::Unsupported);
 }

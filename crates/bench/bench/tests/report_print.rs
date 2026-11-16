@@ -1,4 +1,4 @@
-//! The print rules of design 09 section 8 (D40), golden-tested on every example
+//! The print rules of `docs/paper-numbers.md` (D40), golden-tested on every example
 //! the paper prints.
 
 use keyword_pir_bench::report::print;

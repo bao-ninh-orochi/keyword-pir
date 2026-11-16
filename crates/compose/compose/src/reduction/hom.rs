@@ -106,18 +106,28 @@ impl<Q> std::fmt::Debug for HomomorphicState<Q> {
     }
 }
 
+/// What [`HomomorphicReduction::inputs`] assembles into the component inputs of the cost and bound models.
+struct InputParts {
+    origin: CostOrigin,
+    store: StoreShape,
+    ap: AdapterPlan,
+    instances: Vec<Plan>,
+    sum: SumInputs,
+    padding: u64,
+    w: u32,
+}
+
 impl<P: AdditivePir, A: Adapter + Partite + Mergeable> HomomorphicReduction<P, A> {
-    #[allow(clippy::too_many_arguments)]
-    fn inputs(
-        &self,
-        origin: CostOrigin,
-        store: StoreShape,
-        ap: AdapterPlan,
-        instances: Vec<Plan>,
-        sum: SumInputs,
-        padding: u64,
-        w: u32,
-    ) -> ComponentInputs {
+    fn inputs(&self, parts: InputParts) -> ComponentInputs {
+        let InputParts {
+            origin,
+            store,
+            ap,
+            instances,
+            sum,
+            padding,
+            w,
+        } = parts;
         ComponentInputs {
             kind: ConstructionKind::Homomorphic,
             origin,
@@ -155,15 +165,15 @@ impl<P: AdditivePir, A: Adapter + Partite + Mergeable> HomomorphicReduction<P, A
         } else {
             0
         };
-        Ok(self.inputs(
-            CostOrigin::Built,
+        Ok(self.inputs(InputParts {
+            origin: CostOrigin::Built,
             store,
             ap,
             instances,
             sum,
             padding,
-            codec.width(),
-        ))
+            w: codec.width(),
+        }))
     }
 }
 
@@ -211,15 +221,15 @@ impl<P: AdditivePir, A: Adapter + Partite + Mergeable> KeywordPir for Homomorphi
             alt: self.pir.plan_sum_alt(&shapes)?,
         };
         let basis = ap.basis;
-        let i = self.inputs(
-            CostOrigin::Planned { shape_basis: basis },
-            *store,
+        let i = self.inputs(InputParts {
+            origin: CostOrigin::Planned { shape_basis: basis },
+            store: *store,
             ap,
             instances,
             sum,
             padding,
-            codec.width(),
-        );
+            w: codec.width(),
+        });
         Ok(KeywordPlan {
             cost: compose_costs(&i)?,
             bounds: compose_bounds(&i)?,

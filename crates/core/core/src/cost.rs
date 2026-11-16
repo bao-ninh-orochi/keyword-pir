@@ -126,7 +126,6 @@ pub struct Drift {
 }
 
 // u64 -> f64 rounds above 2^53 bytes (9 PB); irrelevant for reporting columns.
-#[allow(clippy::cast_precision_loss)]
 fn f(x: u64) -> f64 {
     x as f64
 }

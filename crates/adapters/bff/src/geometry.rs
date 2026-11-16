@@ -154,7 +154,6 @@ impl BffGeometry {
 }
 
 /// A non-negative finite `f64` as `u32`, saturating (the callers have range-checked it).
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn f64_to_u32_saturating(x: f64) -> u32 {
     x as u32
 }

@@ -1032,6 +1032,37 @@ record rules that the round's code states, and D137 lists what the round leaves 
   a file `docs/ai-disclosure.md` (the paper's acknowledgment carries the AI-use disclosure, and this repository has none).
   Each is a separate issue where one was filed, and none changes a published output.
 
+- **D138 (L, 2026-11-16) — Derived-seed labels are named constants.** The labels the reductions share are the constants
+  of `keyword_pir_core::seed::labels` (`ADAPTER`, `PIR`, `PART`) and of `compose::laneplace`; every other label is a
+  constant of its crate (`MATRIX_SEED_LABEL`, the adapters', `keyword_pir_zoo::workload::VALUES_LABEL`,
+  `keyword_pir_bench::instance::RNG_LABEL`). Their values are protocol constants and never change: they enter the derived
+  seeds, hence every pin, golden and recipe-independent KAT. D12 stands: the registry of labels is open (a plugin names its
+  own), and no test checks that two crates never choose the same label.
+- **D139 (L, 2026-11-16) — The second bound form is typed at the PIR trait and mapped by name at `PirBounds`.**
+  `AdditivePir::plan_sum_alt` and `log2_correctness_sum_alt` return `(BoundLabel, Log2Prob)`, so a PIR cannot report a form
+  that has no label. `BoundForm.label` of a `PirBounds` stays a name (it also carries `bernstein` and `gaussian`, the two
+  paper forms) and `compose_bounds` maps it with `BoundLabel::from_name`, refusing a name that denotes no label with
+  `Error::Invariant`, never relabelling it. Every shipped value, `describe()` string and CSV value is unchanged.
+- **D140 (L, 2026-11-16) — Proptest blocks use a fixed seed.** Every `proptest!` block outside the verbatim files of a
+  `ported.lock` sets `rng_algorithm: ChaCha`, `rng_seed: Fixed(..)` and `failure_persistence: None` (a per-file `fixed(cases)`),
+  so a CI run draws the same cases as a local run and a failure reproduces. The seed is changed only on purpose, like every
+  statistical-test seed (`CLAUDE.md` section 7). The verbatim files `lwe/src/kernel/matvec.rs` and `ribbon/src/word.rs` keep
+  the library default.
+- **D141 (L, 2026-11-16) — `run.json` carries a `runs` list; two more `non_contract` reasons.** Schema-v1 CSVs record
+  nothing new (D129); the sidecar `run.json` gains `runs`, one record per run (variant, table, hash, scale, `contract`,
+  `non_contract`, provenance, the thread verdict, the build facts, and for an LWE answer run `kernel_rows_per_pass` and
+  `kernel_omega`). Two values join the `non_contract` column next to `threads`, `dev` and `fast`: `build` (a binary not
+  built as the measurement contract says: `RUSTFLAGS` or `CARGO_PROFILE_*` outside the lint flags) and
+  `no-security-claim` (an LWE parameter set whose PIR states no security claim, for a row that is not `insecure`). A paper
+  build and a paper recipe carry neither.
+- **D142 (L, 2026-11-16) — Lints.** The workspace lint table holds the curated set listed in `CONTRIBUTING.md` section
+  "Lints" (not the whole `clippy::pedantic` group) and `missing_debug_implementations`. A public type that holds a secret has
+  a redacting `Debug`. An `#[allow(clippy::..)]` stays only for a lint of the set (or of the default groups), with a one-line
+  reason, or at file level in a verbatim port.
+- **D143 (L, 2026-11-16) — The per-PR CI check runs the all-features tests only.** The default-feature test run moves to the
+  weekly Small job (D134); the default-feature clippy run stays per PR. Tests whose assertion is statistical or scale-driven
+  take their expensive configuration from the Small tier (`Tier::pick`) and keep a small instance in the default tier.
+
 *Notes 2026-11-13 on earlier entries (their text is not rewritten):*
 
 - **D30:** "Only Prop. 4 is proven in the paper" now reads Proposition 5 (`prop:anylane`) in the final paper, see D136.

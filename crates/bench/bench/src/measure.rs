@@ -1,5 +1,5 @@
 // PORTED-FROM: LanePIR crates/lanepir-bench/src/measure.rs @ 13b6a5a4cc3f17970893baf998638be9bd0509ad (Apache-2.0)
-// Changed: crate paths and error type; `criterion_contract` returns `Measured` (statistics, contract flag, reasons and a `ContractToken` that only this module can mint, D37); the contract-vs-measurement warning threshold is 2 percent (09 section 2); `measure_sequential` and the qps statistics are dropped; integer narrowing uses `try_from` and a new test module checks the D40 constants and the token.
+// Changed: crate paths and error type; `criterion_contract` returns `Measured` (statistics, contract flag, reasons and a `ContractToken` that only this module can mint, D37); the contract-vs-measurement warning threshold is 2 percent (`docs/bench.md`); `measure_sequential` and the qps statistics are dropped; integer narrowing uses `try_from` and a new test module checks the D40 constants and the token.
 
 //! The Criterion measurement contract ([`crate::measure::criterion_contract`],
 //! [`crate::measure::ContractStats`]) shared with the RisePIR (IKPIR), KPIR-index and
@@ -323,7 +323,6 @@ pub fn reduce_contract_samples(
 /// (never across a `body()` call), a panic inside `body` unwinds past this
 /// function without ever reaching that lock. A panic inside `body` itself
 /// propagates as usual.
-#[allow(clippy::significant_drop_tightening)] // group borrows `c`; naming both first is the documented IKPIR/KPIR-index workaround for this lint's false positive on an inline `Criterion::default()...benchmark_group(...)` chain.
 pub fn criterion_contract<F>(
     label: &str,
     knobs: &ContractKnobs,
@@ -348,7 +347,6 @@ where
 ///
 /// # Panics
 /// As [`criterion_contract`].
-#[allow(clippy::significant_drop_tightening)]
 pub fn criterion_contract_watched<F>(
     label: &str,
     knobs: &ContractKnobs,
@@ -380,7 +378,6 @@ where
                 let dt = t0.elapsed();
                 watch.after(cpu0, dt);
                 // ns per iteration: both operands are far below 2^53 (documented f64 casts).
-                #[allow(clippy::cast_precision_loss)]
                 let ns_per_iter = ns_f64(dt.as_nanos()) / iters as f64;
                 samples
                     .lock()
@@ -417,7 +414,7 @@ where
     })
 }
 
-/// The reasons (in 09 section 2 spelling) for which `knobs` differ from the contract.
+/// The reasons (in the spelling of `docs/bench.md`) for which `knobs` differ from the contract.
 #[must_use]
 pub fn knob_reasons(knobs: &ContractKnobs) -> Vec<&'static str> {
     let d = ContractKnobs::default();
@@ -662,7 +659,6 @@ impl Stats {
 }
 
 /// Nanoseconds as `f64` (a documented lossy cast: a batch is far below 2^53 ns).
-#[allow(clippy::cast_precision_loss)]
 fn ns_f64(ns: u128) -> f64 {
     ns as f64
 }

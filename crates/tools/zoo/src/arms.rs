@@ -111,7 +111,7 @@ fn probe_adapter<A: Adapter>(
 ) -> Result<ShapeProbe> {
     let store = store_shape(kv)?;
     let codec = PayloadCodec::new(a.fingerprint_bits(), store.value_bytes, space)?;
-    let mut child = ctx.child("adapter");
+    let mut child = ctx.child(keyword_pir_core::seed::labels::ADAPTER);
     let enc = a.encode(kv, &codec, &mut child)?;
     ctx.absorb(child, None);
     let (geo, built) = (a.geometry(&enc.public), a.codec(&enc.public));
@@ -119,7 +119,6 @@ fn probe_adapter<A: Adapter>(
     let slots = u64::from(geo.cell_width / built.width().max(1)).max(1);
     let n_cells = geo.total_cells();
     // m and N are far below 2^53: the ratio is exact to f64 precision (as in compose).
-    #[allow(clippy::cast_precision_loss)]
     let expansion = n_cells.saturating_mul(slots) as f64 / store.m.max(1) as f64;
     Ok(ShapeProbe {
         n_cells,
@@ -145,13 +144,12 @@ fn probe_linear<L: LinearAdapter>(
 ) -> Result<ShapeProbe> {
     let store = store_shape(kv)?;
     let codec = PayloadCodec::new(l.fingerprint_bits(), store.value_bytes, space)?;
-    let mut child = ctx.child("adapter");
+    let mut child = ctx.child(keyword_pir_core::seed::labels::ADAPTER);
     let enc = l.encode(kv, &codec, &mut child)?;
     ctx.absorb(child, None);
     let (g, built) = (l.geometry(&enc.public), l.codec(&enc.public));
     let plan = l.plan(store, &codec);
     let n_cells = u64::from(g.rows) * u64::from(g.lanes);
-    #[allow(clippy::cast_precision_loss)]
     let expansion = n_cells as f64 / store.m.max(1) as f64;
     Ok(ShapeProbe {
         n_cells,
@@ -216,6 +214,12 @@ pub struct AggProbe<'a> {
     pub prepare: Box<dyn FnMut() -> Result<Box<dyn Any + Send>> + 'a>,
     /// Consumes one prepared input.
     pub run: Box<dyn FnMut(Box<dyn Any + Send>) -> Result<usize> + 'a>,
+}
+
+impl std::fmt::Debug for AggProbe<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AggProbe").finish_non_exhaustive()
+    }
 }
 
 impl<P: IndexPir, A: Adapter> BenchKeyword for GenericReduction<P, A> {
@@ -529,11 +533,11 @@ mod mock {
 
 macro_rules! typed_arms {
     ($( $(#[$m:meta])* ($cons:ident, $pir:ident, $chain:literal, $insecure:literal) => $make:expr ;)*) => {
-        /// Every arm key, in table order (the order of `agents/kpir/prep/s9-recipes-zoo.md` section (c)).
+        /// Every arm key, in table order (the order of the shipped recipes).
         pub const ARMS: &[ArmKey] = &[
             $( $(#[$m])* ArmKey {
-                construction: stringify_cons!($cons),
-                pir: stringify_pir!($pir),
+                construction: keyword_pir_recipe::Construction::$cons.as_str(),
+                pir: keyword_pir_recipe::PirKind::$pir.as_str(),
                 chain: $chain,
                 insecure: $insecure,
             }, )*
@@ -573,33 +577,6 @@ macro_rules! typed_arms {
             )*
             None
         }
-    };
-}
-
-macro_rules! stringify_cons {
-    (Generic) => {
-        "generic"
-    };
-    (Partite) => {
-        "partite"
-    };
-    (Homomorphic) => {
-        "homomorphic"
-    };
-    (Linear) => {
-        "linear"
-    };
-}
-
-macro_rules! stringify_pir {
-    (Frodo) => {
-        "frodo"
-    };
-    (Simple) => {
-        "simple"
-    };
-    (Mock) => {
-        "mock"
     };
 }
 

@@ -330,6 +330,5 @@ pub fn parse_count(s: &str) -> Result<u64, String> {
         return Err(format!("`{s}` is not a whole number between 1 and 10^15"));
     }
     // A whole float in range: the cast is exact.
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     Ok(x as u64)
 }

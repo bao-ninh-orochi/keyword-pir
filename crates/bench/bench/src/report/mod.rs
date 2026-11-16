@@ -1,4 +1,4 @@
-//! The report generator (design 09 sections 8 to 10, `docs/paper-numbers.md`).
+//! The report generator (`docs/paper-numbers.md`).
 //!
 //! It turns the bench CSVs into everything the evaluation of the paper needs:
 //! `tables.tex` (the bodies of Tables II, III and IV), `setup.tex` (Table V and the

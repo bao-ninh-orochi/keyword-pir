@@ -18,7 +18,7 @@ use rand_chacha::ChaCha20Rng;
 use sha2::{Digest, Sha256};
 
 use crate::analytic::memory_estimate;
-use crate::csv::{Kind, RowBuilder};
+use crate::csv::{Kind, RowBuilder, RowSource};
 use crate::env::{BuildInfo, RunMeta, SetupMode};
 use crate::error::BenchError;
 use crate::guard::{self, ThreadVerdict};
@@ -29,12 +29,80 @@ use crate::rows::{self, RunFlags};
 use crate::workload::{MaterializedKv, SyntheticKv, absent_key_bytes, key_bytes};
 use keyword_pir_recipe::result::Bench;
 
-/// The pool of the Answer bench: 64 pre-built keyword queries, cycled (09 section 2).
+/// The pool of the Answer bench: 64 pre-built keyword queries, cycled (`docs/bench.md`).
 pub const POOL_SIZE: usize = 64;
 /// Present keys of the self-check (D40).
 pub const SELFCHECK_PRESENT: usize = 16;
 /// Absent keys of the self-check (D40).
 pub const SELFCHECK_ABSENT: usize = 16;
+/// How far a pinned `rho` or `lanes` may sit from the plan's model and still count as consistent with it
+/// (relative, 5 percent): the model fits the shape, the pin records what was built.
+const PIN_MODEL_TOLERANCE: f64 = 0.05;
+/// How many present and how many absent keys a self-check runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SelfCheckKeys {
+    /// Present keys (at least 1 for a check that decodes something).
+    pub present: usize,
+    /// Absent keys.
+    pub absent: usize,
+}
+
+impl SelfCheckKeys {
+    /// The constants of D40, used by every paper run.
+    pub const PAPER: Self = Self {
+        present: SELFCHECK_PRESENT,
+        absent: SELFCHECK_ABSENT,
+    };
+    /// The check after a Setup trial: small, because it repeats for every trial that asks for one.
+    pub const SETUP: Self = Self {
+        present: 4,
+        absent: 4,
+    };
+}
+
+/// When a Setup run verifies the instance end to end (`--selfcheck`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SelfCheckMode {
+    /// After the last trial only.
+    Last,
+    /// After every trial.
+    Every,
+    /// Never.
+    Never,
+}
+
+impl SelfCheckMode {
+    /// The mode of a `--selfcheck` value; an unknown word is `last`, the default (clap restricts the values).
+    #[must_use]
+    pub fn from_arg(s: &str) -> Self {
+        match s {
+            "every" => Self::Every,
+            "none" => Self::Never,
+            _ => Self::Last,
+        }
+    }
+
+    /// The text the `selfcheck` column and the flag carry.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Last => "last",
+            Self::Every => "every",
+            Self::Never => "none",
+        }
+    }
+
+    /// True when `trial` (1-based) of `trials` is verified.
+    #[must_use]
+    pub fn checks(self, trial: u32, trials: u32) -> bool {
+        match self {
+            Self::Last => trial == trials,
+            Self::Every => true,
+            Self::Never => false,
+        }
+    }
+}
+
 /// Warm-up and sample count of the aggregation measurement (`measure_pooled`).
 const AGG_WARMUP: u32 = 10;
 const AGG_REPS: u32 = 100;
@@ -56,12 +124,15 @@ pub fn hex(digest: &[u8]) -> String {
     s
 }
 
+/// The seed label of the harness RNG (the untimed preamble and the pool); the parity check uses it too.
+pub const RNG_LABEL: &str = "bench/rng";
+
 /// The RNG of the untimed preamble and of the pool: derived from the recipe's seed, which is public. A client's
 /// query randomness must be fresh and secret (`SECURITY.md`; the paper's coins), and this one is neither: it is a
 /// reproducibility choice of a measurement harness, so that two runs build the same queries and the digests and
 /// pins can be compared. It is never a client RNG, and nothing here is a privacy claim (F-SEC-03).
 fn rng_of(r: &ResolvedRecipe) -> ChaCha20Rng {
-    ChaCha20Rng::from_seed(*r.seed.derive("bench/rng").as_bytes())
+    ChaCha20Rng::from_seed(*r.seed.derive(RNG_LABEL).as_bytes())
 }
 
 fn store_of(r: &ResolvedRecipe) -> Result<(StoreShape, SyntheticKv), BenchError> {
@@ -85,6 +156,16 @@ fn spaced(t: usize, n: usize, m: usize) -> usize {
     (t.saturating_mul((m / n.max(1)).max(1))).min(m.saturating_sub(1))
 }
 
+/// What a self-check runs against: the scheme, the public, the server's database, the store the values come from
+/// and the cost report the message sizes are checked against.
+struct SelfCheckTarget<'a, K: BenchKeyword> {
+    k: &'a K,
+    pp: &'a K::Public,
+    db: &'a K::ServerDb,
+    kv: &'a SyntheticKv,
+    built: &'a keyword_pir_core::CostReport,
+}
+
 /// Query, answer and recover `n_present` present and `n_absent` absent keys end to end, and check the payload
 /// size of every query and of every answer, the absent ones too, against the built cost report (D51). Returns the
 /// number of messages whose size was checked (`2 * (n_present + n_absent)`).
@@ -93,18 +174,23 @@ fn spaced(t: usize, n: usize, m: usize) -> usize {
 /// [`BenchError::InvalidArgs`] for `n_present = 0` (nothing would be decoded or sized);
 /// [`BenchError::SelfCheckFailed`] for a wrong value; [`BenchError::SizeMismatch`] for a message whose size is
 /// not the planned one.
-#[allow(clippy::too_many_arguments)]
 fn self_check<K: BenchKeyword>(
-    k: &K,
-    pp: &K::Public,
+    target: &SelfCheckTarget<'_, K>,
     cpriv: &mut K::ClientPriv,
-    db: &K::ServerDb,
-    kv: &SyntheticKv,
     rng: &mut ChaCha20Rng,
-    n_present: usize,
-    n_absent: usize,
-    built: &keyword_pir_core::CostReport,
+    keys: SelfCheckKeys,
 ) -> Result<usize, BenchError> {
+    let SelfCheckTarget {
+        k,
+        pp,
+        db,
+        kv,
+        built,
+    } = *target;
+    let SelfCheckKeys {
+        present: n_present,
+        absent: n_absent,
+    } = keys;
     if n_present == 0 {
         return Err(BenchError::InvalidArgs {
             what: "the self-check needs at least one present key".into(),
@@ -263,7 +349,7 @@ pub struct AnswerSpec {
     /// Overrides the caller applied (`seed`, `selfcheck-keys`, `allow-unpinned`, ...), for `non_contract`.
     pub overrides: Vec<&'static str>,
     /// Present and absent keys of the self-check.
-    pub selfcheck: (usize, usize),
+    pub selfcheck: SelfCheckKeys,
     /// Pins to verify after setup; `None` when the recipe is not pinned at this scale.
     pub pins: Option<PinTable>,
     /// True if the pins live in the recipe file (the recipe as written, at the paper scale): a missing pin then
@@ -280,6 +366,7 @@ pub struct AnswerSpec {
 }
 
 /// The result of one answer run: the row, the proof for the sink, and the facts for the pin cache.
+#[derive(Debug)]
 pub struct AnswerOutcome {
     /// The finished row (all 77 columns).
     pub row: RowBuilder,
@@ -311,6 +398,7 @@ fn kernel_arm(arm: &ArmInfo, built: &keyword_pir_core::CostReport) -> Option<(u3
 }
 
 /// The visitor of the `answer` bench.
+#[derive(Debug)]
 pub struct AnswerVisitor {
     /// The run's specification.
     pub spec: AnswerSpec,
@@ -350,9 +438,21 @@ impl KeywordVisitor for AnswerVisitor {
             false
         };
 
-        let (n_present, n_absent) = spec.selfcheck;
+        let SelfCheckKeys {
+            present: n_present,
+            absent: n_absent,
+        } = spec.selfcheck;
         self_check(
-            &k, &pp, &mut cpriv, &db, &kv, &mut rng, n_present, n_absent, &built,
+            &SelfCheckTarget {
+                k: &k,
+                pp: &pp,
+                db: &db,
+                kv: &kv,
+                built: &built,
+            },
+            &mut cpriv,
+            &mut rng,
+            spec.selfcheck,
         )?;
         let public_bytes = pp.payload_len() as u64;
         check_public_size(&built, public_bytes)?;
@@ -455,14 +555,12 @@ impl KeywordVisitor for AnswerVisitor {
         };
         row.provenance(
             &spec.meta,
-            r.base_id(),
-            &r.variant,
-            &r.hash(),
-            &spec.table,
-            mode,
-            r.profile.as_str(),
-            arm.path(),
-            arm.insecure,
+            &RowSource {
+                recipe: r,
+                arm,
+                table: &spec.table,
+                setup_mode: mode,
+            },
         )?;
         rows::fill_config(
             &mut row,
@@ -579,13 +677,14 @@ pub struct SetupSpec {
     /// Memory ceiling in GiB.
     pub max_mem_gb: f64,
     /// Verify end to end after the last trial (`last`), after every trial (`every`) or never (`none`).
-    pub selfcheck: &'static str,
+    pub selfcheck: SelfCheckMode,
     /// Compare the CPU time of each timed Setup with its wall time and mark a trial that used more than one
     /// thread can with the reason `threads` (off in unit tests, whose siblings share the process).
     pub check_threads: bool,
 }
 
 /// The result of one setup run: the rows, the pinned facts, and what the sidecar records about it.
+#[derive(Debug)]
 pub struct SetupOutcome {
     /// One row per trial.
     pub rows: Vec<RowBuilder>,
@@ -610,6 +709,7 @@ fn combine_verdicts(v: &[ThreadVerdict]) -> ThreadVerdict {
 }
 
 /// The visitor of the `setup` bench.
+#[derive(Debug)]
 pub struct SetupVisitor {
     /// The run's specification.
     pub spec: SetupSpec,
@@ -663,7 +763,7 @@ impl KeywordVisitor for SetupVisitor {
         let mut other_s = Vec::new();
         let mut verdicts = Vec::new();
         for trial in 1..=spec.trials {
-            // Reference setup: one thread, no parallel twin (09 section 6).
+            // Reference setup: one thread, no parallel twin (`docs/bench.md`).
             let mut ctx = BuildCtx::new(r.seed.clone()).with_threads(1);
             let mut rng = rng_of(r);
             let mut watch = guard::CpuWatch::new(spec.check_threads);
@@ -697,12 +797,20 @@ impl KeywordVisitor for SetupVisitor {
                 // D119 for setup rows too: no row of an instance that misses its target is written.
                 rows::check_delta_target(r, &bounds)?;
             }
-            let check_now =
-                spec.selfcheck == "every" || (spec.selfcheck == "last" && trial == spec.trials);
+            let check_now = spec.selfcheck.checks(trial, spec.trials);
             let mut cpriv = s.client;
             if check_now {
                 self_check(
-                    &k, &s.public, &mut cpriv, &s.server, &kv, &mut rng, 4, 4, &built,
+                    &SelfCheckTarget {
+                        k: &k,
+                        pp: &s.public,
+                        db: &s.server,
+                        kv: &kv,
+                        built: &built,
+                    },
+                    &mut cpriv,
+                    &mut rng,
+                    SelfCheckKeys::SETUP,
                 )?;
             }
             let mut trial_overrides = overrides.clone();
@@ -728,14 +836,12 @@ impl KeywordVisitor for SetupVisitor {
             let mut row = RowBuilder::new(Kind::Bench(Bench::Setup));
             row.provenance(
                 &spec.meta,
-                r.base_id(),
-                &r.variant,
-                &r.hash(),
-                &spec.table,
-                SetupMode::Reference,
-                r.profile.as_str(),
-                arm.path(),
-                arm.insecure,
+                &RowSource {
+                    recipe: r,
+                    arm,
+                    table: &spec.table,
+                    setup_mode: SetupMode::Reference,
+                },
             )?;
             rows::fill_config(
                 &mut row,
@@ -760,7 +866,7 @@ impl KeywordVisitor for SetupVisitor {
             row.set("db_digest", &db_digest)?;
             row.set("hint_digest", hint_digest)?;
             row.set("attempts", s.report.attempts)?;
-            row.set("selfcheck", spec.selfcheck)?;
+            row.set("selfcheck", spec.selfcheck.as_str())?;
             rows_out.push(row);
             facts_out = Some(facts);
         }
@@ -781,6 +887,7 @@ impl KeywordVisitor for SetupVisitor {
 // ---------------------------------------------------------------------------------------------------------
 
 /// The visitor of `pins`: the adapter alone, no PIR.
+#[derive(Debug)]
 pub struct ProbeVisitor;
 
 impl KeywordVisitor for ProbeVisitor {
@@ -794,6 +901,7 @@ impl KeywordVisitor for ProbeVisitor {
 }
 
 /// The visitor of `params`: plans only, nothing is allocated and no Setup runs.
+#[derive(Debug)]
 pub struct ParamsVisitor {
     /// Run-level provenance.
     pub meta: RunMeta,
@@ -815,14 +923,12 @@ impl KeywordVisitor for ParamsVisitor {
         let mut row = RowBuilder::new(Kind::Bench(Bench::Params));
         row.provenance(
             &self.meta,
-            r.base_id(),
-            &r.variant,
-            &r.hash(),
-            &self.table,
-            SetupMode::None,
-            r.profile.as_str(),
-            arm.path(),
-            arm.insecure,
+            &RowSource {
+                recipe: r,
+                arm,
+                table: &self.table,
+                setup_mode: SetupMode::None,
+            },
         )?;
         // `contract = 1` on a params row means "analytic, exact".
         let reasons: Vec<&'static str> = if arm.insecure {
@@ -876,7 +982,7 @@ impl KeywordVisitor for ParamsVisitor {
                 let near = |pinned: Option<i64>, model: Option<u32>| match (pinned, model) {
                     (Some(a), Some(b)) => {
                         let (a, b) = (a as f64, f64::from(b));
-                        (a - b).abs() <= 0.05 * a.abs().max(1.0)
+                        (a - b).abs() <= PIN_MODEL_TOLERANCE * a.abs().max(1.0)
                     }
                     _ => true,
                 };
@@ -1051,7 +1157,16 @@ mod tests {
             let mut cpriv = s.client;
             let mut run = |present: usize, absent: usize, c: &keyword_pir_core::CostReport| {
                 self_check(
-                    &k, &s.public, &mut cpriv, &s.server, &kv, &mut rng, present, absent, c,
+                    &SelfCheckTarget {
+                        k: &k,
+                        pp: &s.public,
+                        db: &s.server,
+                        kv: &kv,
+                        built: c,
+                    },
+                    &mut cpriv,
+                    &mut rng,
+                    SelfCheckKeys { present, absent },
                 )
             };
             let sized = run(2, 3, &built)?;

@@ -50,7 +50,7 @@
 #   --dry-run          Print the steps and the commands and run nothing.
 #
 # Steps (canonical order) and expected wall clock on the paper machine
-# (n2d-standard-8, AMD EPYC 7B12; design 09 section 11):
+# (n2d-standard-8, AMD EPYC 7B12; `REPRODUCIBILITY.md`):
 #   machine     seconds                    toolchain  checks, release build
 #   pins        write missing pins, verify the rest (exit 3 on drift);
 #               the author's first run of the paper recipes takes about 1 h

@@ -63,16 +63,19 @@ impl AdapterCaps {
     }
 
     /// Flag union, usable in `const` context.
+    #[must_use]
     pub const fn union(self, o: AdapterCaps) -> AdapterCaps {
         AdapterCaps(self.0 | o.0)
     }
 
     /// Flags of `self` that `o` does not have.
+    #[must_use]
     pub const fn difference(self, o: AdapterCaps) -> AdapterCaps {
         AdapterCaps(self.0 & !o.0)
     }
 
     /// Flags that both have.
+    #[must_use]
     pub const fn intersection(self, o: AdapterCaps) -> AdapterCaps {
         AdapterCaps(self.0 & o.0)
     }
@@ -127,6 +130,16 @@ pub struct ErasedEncoded {
     pub private: PrivateBox,
     /// Attempts and counters.
     pub report: EncodeReport,
+}
+
+impl std::fmt::Debug for ErasedEncoded {
+    /// The public and the report; the database and the server-only data are not printed.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ErasedEncoded")
+            .field("public", &self.public)
+            .field("report", &self.report)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Generic-free twin of [`Adapter`] and the marker methods.
@@ -248,6 +261,16 @@ pub struct AdapterBuilder<A: Adapter> {
     merge: Option<MergeVt<A>>,
 }
 
+impl<A: Adapter> std::fmt::Debug for AdapterBuilder<A> {
+    /// The adapter's name and the capabilities declared so far.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AdapterBuilder")
+            .field("adapter", &self.a.name())
+            .field("caps", &self.caps)
+            .finish_non_exhaustive()
+    }
+}
+
 /// Erase a typed adapter. Declare its marker capabilities on the returned builder, then `.finish()`.
 #[must_use]
 pub fn erase_adapter<A: Adapter>(a: A) -> AdapterBuilder<A> {
@@ -280,7 +303,7 @@ impl<A: Adapter> AdapterBuilder<A> {
         A: Windowed,
     {
         self.caps = self.caps | AdapterCaps::WINDOWED;
-        self.window = Some(|a, pp| a.window(pp));
+        self.window = Some(keyword_pir_core::Windowed::window);
         self
     }
 
@@ -301,7 +324,7 @@ impl<A: Adapter> AdapterBuilder<A> {
         A: PickDecode,
     {
         self.caps = self.caps | AdapterCaps::PICK_DECODE;
-        self.pick = Some(|a, pp| a.candidate_slots(pp));
+        self.pick = Some(keyword_pir_core::PickDecode::candidate_slots);
         self
     }
 

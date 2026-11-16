@@ -16,7 +16,6 @@
 //! `4 * 2^18` slots at `m = 10^6` (expansion `1.0486`); `FromNumItems` doubles that (`2.10`).
 //!
 //! The update paths of the source (delete, update, mutation log) are not ported.
-#![warn(missing_debug_implementations)]
 use keyword_pir_core::ct::ct_eq_u64_mask;
 use keyword_pir_core::num::u64_of;
 use keyword_pir_core::{

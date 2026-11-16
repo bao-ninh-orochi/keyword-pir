@@ -1,5 +1,5 @@
 //! `kernel_parity`: the typed Sigma_lane `answer` against the PIR's own `answer` on the same matrix, within 3
-//! percent (09 section 3). A manual gate for the author's machine: it is never run in CI or by `--dev`.
+//! percent (`docs/bench.md`). A manual gate for the author's machine: it is never run in CI or by `--dev`.
 //!
 //! `cargo bench -p keyword-pir-bench --bench kernel_parity -- --recipe lanepir-f@256`
 

@@ -1,23 +1,17 @@
 //! Failure paths of the erased layer: a value of another type where a typed one is expected is `Mismatch`, never
 //! a panic (D33a). Covers foreign states, partials, messages, items and bound publics at the PIR, adapter,
 //! linear-adapter, lane and keyword level, a lying `additive_available`, and the checks of `bind`.
-#![allow(clippy::unit_arg)]
 mod common;
 use common::*;
 use keyword_pir_core::lane::LaneStructure;
-use keyword_pir_core::rand_core::SeedableRng;
 use keyword_pir_core::*;
 use keyword_pir_erased::{
     ClientBox, DynLaneStructure, DynLinearAdapter, DynPir, DynPublic, Erase, ErasedKeywordPir,
     LaneBox, Msg, PartialBox, StateBox, erase, erase_adapter,
 };
+use keyword_pir_testkit::data::rng;
 use keyword_pir_testkit::mock::{Flaw, MockPir};
 use keyword_pir_testkit::toys::ToyRibbonLane;
-use rand_chacha::ChaCha20Rng;
-
-fn rng(s: u64) -> ChaCha20Rng {
-    ChaCha20Rng::seed_from_u64(s)
-}
 
 fn dynpir() -> DynPir {
     erase(pir(2)).additive().linear().finish()

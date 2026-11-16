@@ -1,8 +1,8 @@
 // PORTED-FROM: LanePIR crates/lanepir-bench/src/placement_study/lanes_study.rs @ 13b6a5a4cc3f17970893baf998638be9bd0509ad (Apache-2.0)
-// Changed: merged with `placement_study/engine.rs` (key hashing) and `csv_rows.rs`; the study runs `core::lane::Placer` over `keyword_pir_ribbon::RibbonLanes<W>` (items and the hash lane come from the structure, seeded by `Seed::from_u64`), the policy of the any-lane variant is `PlacementPolicy::AnyLane { eta, l0: 0 }`, rows are built by column name for `expansion.csv` (09 section 5) and the `lanes` list, seeds, eta, beta and jobs come from the command line; the search (`robust_min`, WINDOW 6, MAX_ROUNDS 12) is unchanged.
+// Changed: merged with `placement_study/engine.rs` (key hashing) and `csv_rows.rs`; the study runs `core::lane::Placer` over `keyword_pir_ribbon::RibbonLanes<W>` (items and the hash lane come from the structure, seeded by `Seed::from_u64`), the policy of the any-lane variant is `PlacementPolicy::AnyLane { eta, l0: 0 }`, rows are built by column name for `expansion.csv` (`docs/bench.md`) and the `lanes` list, seeds, eta, beta and jobs come from the command line; the search (`robust_min`, WINDOW 6, MAX_ROUNDS 12) is unchanged.
 
 //! `expand`: the smallest expansion `e = L_used * rho / m` at which every key is placed, as a function of the lane
-//! count `L`, for the any-lane layout (Construction 2) and the hash-lane layout (09 section 7, Fig. expansion).
+//! count `L`, for the any-lane Ribbon layout and the hash-lane layout (`docs/math/fig-expansion.md`).
 //!
 //! # Procedure
 //!
@@ -31,6 +31,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use keyword_pir_core::Seed;
 use keyword_pir_core::lane::{LaneStructure, Offer, Placement, PlacementPolicy, Placer};
+use keyword_pir_core::num::{sat_u32, u64_of};
 use keyword_pir_recipe::ResolvedRecipe;
 use keyword_pir_recipe::result::Bench;
 use keyword_pir_ribbon::{BandWord, RibbonLanes, U256};
@@ -44,7 +45,7 @@ use crate::workload::key_bytes;
 pub const WINDOW: u32 = 6;
 /// Bracket-moving rounds before the search gives up on stability.
 pub const MAX_ROUNDS: u32 = 12;
-/// The paper's lane grid (09 section 7: 33 and 66 are the lane counts of the shipped shapes).
+/// The paper's lane grid (`docs/math/fig-expansion.md`: 33 and 66 are the lane counts of the shipped shapes).
 pub const LANES: [u32; 8] = [1, 2, 4, 8, 16, 33, 66, 128];
 
 /// Which placement layout a run uses.
@@ -52,7 +53,7 @@ pub const LANES: [u32; 8] = [1, 2, 4, 8, 16, 33, 66, 128];
 pub enum Variant {
     /// `Single`: the `L = 1` reference.
     Single,
-    /// Construction 2, the server's choice.
+    /// The any-lane Ribbon, the server's choice.
     Any,
     /// A public keyed hash picks the lane, no bump.
     Hash,
@@ -155,7 +156,6 @@ pub struct Search {
 
 fn grow(p: u32) -> u32 {
     // +1 percent; f64 is exact for every rho of this study (below 2^31).
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let g = (f64::from(p) * 1.01).ceil() as u32;
     g.max(p.saturating_add(1))
 }
@@ -254,10 +254,6 @@ fn core_err(what: &str, e: &keyword_pir_core::Error) -> BenchError {
     BenchError::core(what, e)
 }
 
-fn saturating_u32(x: u64) -> u32 {
-    u32::try_from(x).unwrap_or(u32::MAX)
-}
-
 /// The key hashing and placement of one study seed over the structure `RibbonLanes<W>`.
 struct Run<W: BandWord> {
     s: RibbonLanes<W>,
@@ -293,7 +289,7 @@ impl<W: BandWord> Run<W> {
     /// Place `m` keys at `rho`; `None` as soon as the run is infeasible (an unplaced key, or more than `L`
     /// lanes opened), else the finished placement.
     fn place(&self, rho: u32) -> Result<Option<Placement>, BenchError> {
-        let max_lanes = saturating_u32(self.m).saturating_add(1).max(self.lanes);
+        let max_lanes = sat_u32(self.m).saturating_add(1).max(self.lanes);
         let mut placer = Placer::new(&self.s, self.policy, rho, max_lanes)
             .map_err(|e| core_err("Placer::new", &e))?;
         for i in 0..self.m {
@@ -305,7 +301,7 @@ impl<W: BandWord> Run<W> {
                 0
             };
             let offer = placer
-                .offer(&self.s, &item, saturating_u32(i), lane)
+                .offer(&self.s, &item, sat_u32(i), lane)
                 .map_err(|e| core_err("Placer::offer", &e))?;
             let over = match offer {
                 Offer::Unplaced { .. } => true,
@@ -339,13 +335,8 @@ impl<W: BandWord> Run<W> {
             Variant::Hash => self.hash_loads().into_iter().max().unwrap_or(0),
             _ => self.m.div_ceil(l),
         };
-        let lo = saturating_u32(per_lane.max(u64::from(beta)) - 1);
+        let lo = sat_u32(per_lane.max(u64::from(beta)) - 1);
         // 1 / 0.97 of the per-lane load as the first guess (f64 is exact for these magnitudes).
-        #[allow(
-            clippy::cast_precision_loss,
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss
-        )]
         let hi0 = ((per_lane as f64 / 0.97).ceil() as u32).max(beta);
         let search = robust_min(lo, hi0, |rho| Ok(self.place(rho)?.is_some()))?;
         let placement = self
@@ -355,8 +346,7 @@ impl<W: BandWord> Run<W> {
             })?;
         let wall_s = t0.elapsed().as_secs_f64();
         let rho = search.rho;
-        let lanes_used = saturating_u32(placement.lanes.len() as u64);
-        #[allow(clippy::cast_precision_loss)]
+        let lanes_used = sat_u32(u64_of(placement.lanes.len()));
         let loads: Vec<f64> = placement
             .lanes
             .iter()
@@ -364,7 +354,6 @@ impl<W: BandWord> Run<W> {
             .collect();
         let max = loads.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         let min = loads.iter().copied().fold(f64::INFINITY, f64::min);
-        #[allow(clippy::cast_precision_loss)]
         let (expansion, steps) = (
             f64::from(lanes_used) * f64::from(rho) / self.m as f64,
             placement.stats.accepted_steps as f64 / self.m as f64,

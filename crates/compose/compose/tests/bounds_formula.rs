@@ -111,7 +111,7 @@ fn inputs(kind: ConstructionKind, d: u32, dpi: f64, dr: f64, xi: f64) -> Compone
             .collect(),
         sum: Some(SumInputs {
             delta_hom: lp(dpi * 2.5),
-            alt: Some(("subgaussian", lp(dpi / 3.0))),
+            alt: Some((BoundLabel::SubGaussian, lp(dpi / 3.0))),
         }),
         padding_cells: 0,
     }
@@ -215,6 +215,17 @@ fn grid_matches_the_independent_formulas() {
     }
 }
 
+/// #112: the name a PIR's `PirBounds` reports for its second form is mapped to its `BoundLabel`; a name that
+/// denotes none is refused, never relabelled.
+#[test]
+fn an_unknown_alt_form_name_is_refused() {
+    let dpi = 2f64.powi(-12);
+    let mut i = inputs(ConstructionKind::Generic, 3, dpi, 0.0, 2f64.powi(-32));
+    assert!(compose_bounds(&i).is_ok());
+    i.instances[0].bounds.alt.as_mut().unwrap().label = "mystery";
+    assert!(compose_bounds(&i).is_err());
+}
+
 #[test]
 fn alt_forms_are_composed_like_the_paper_forms() {
     let dpi = 2f64.powi(-12);
@@ -316,7 +327,7 @@ fn byte_columns_follow_the_formulas_of_section_6_2() {
             }
         );
         assert_eq!(c.adapter_seed_bytes, 64 + 8);
-        assert_eq!(c.instances as u64, n);
+        assert_eq!(u64::from(c.instances), n);
         assert!(
             c.origin
                 == CostOrigin::Planned {

@@ -27,7 +27,11 @@ impl KeywordVisitor for Both {
         let mat = MaterializedKv::from_synthetic(&syn)?;
         let build = |kv: &dyn KvSource, threads: usize| -> Result<Built, BenchError> {
             let mut ctx = BuildCtx::new(r.seed.clone()).with_threads(threads);
-            let mut rng = ChaCha20Rng::from_seed(*r.seed.derive("bench/rng").as_bytes());
+            let mut rng = ChaCha20Rng::from_seed(
+                *r.seed
+                    .derive(keyword_pir_bench::instance::RNG_LABEL)
+                    .as_bytes(),
+            );
             let s = k.setup(kv, &mut ctx, &mut rng)?;
             let probe = k.probe_shape(kv, &mut BuildCtx::new(r.seed.clone()))?;
             Ok((

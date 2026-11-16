@@ -17,7 +17,6 @@
 //! After the build every key's position error is checked to be at most `eps + 1`, and the
 //! build reseeds on a violation (f64 key collisions, D79). Stores with fewer than `d` keys
 //! are rejected.
-#![warn(missing_debug_implementations)]
 use keyword_pir_core::ct::ct_eq_u64_mask;
 use keyword_pir_core::num::u64_of;
 use keyword_pir_core::{
@@ -413,7 +412,6 @@ struct Ranked {
 impl Pla {
     /// Digests, sort, learn the map, verify. `None` asks for a reseed: equal digests, or a key
     /// whose estimate is more than `eps + 1` off (an f64 key collision), or a degenerate map.
-    #[allow(clippy::type_complexity)]
     fn fit(
         &self,
         kv: &dyn KvSource,

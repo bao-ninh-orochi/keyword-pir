@@ -10,6 +10,7 @@ use crate::explain::group;
 use crate::target::{is_insecure, resolve_variant};
 use crate::{CmdResult, Ctx, Failure, Output, exit, provenance};
 use keyword_pir_catalogue::{AdapterValue, assemble_adapter, assemble_recipe, to_registry_expr};
+use keyword_pir_core::num::{sat_u32, u64_of};
 use keyword_pir_core::rand_core::SeedableRng;
 use keyword_pir_core::{
     Bounds, BuildCtx, ConstructionKind, CostReport, KeywordPir, KeywordPlan, KvSource,
@@ -47,6 +48,15 @@ pub struct Built<S: Scheme + ?Sized> {
     pub db: S::Db,
     /// The phases of Setup.
     pub report: SetupReport,
+}
+
+impl<S: Scheme + ?Sized> std::fmt::Debug for Built<S> {
+    /// The phase report only: the public, the client secret and the database are not printed.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Built")
+            .field("report", &self.report)
+            .finish_non_exhaustive()
+    }
 }
 
 /// A keyword PIR, typed or erased.
@@ -130,6 +140,13 @@ pub trait Scheme {
 /// A typed construction.
 pub struct Typed<K>(pub K);
 
+impl<K: KeywordPir> std::fmt::Debug for Typed<K> {
+    /// The construction's name only.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Typed").field(&self.0.name()).finish()
+    }
+}
+
 impl<K: KeywordPir> Scheme for Typed<K> {
     type Pp = K::Public;
     type Cp = K::ClientPriv;
@@ -200,6 +217,13 @@ impl<K: KeywordPir> Scheme for Typed<K> {
 
 /// An erased construction (the `dyn` path).
 pub struct Dyn(pub Box<dyn ErasedKeywordPir>);
+
+impl std::fmt::Debug for Dyn {
+    /// The construction's name only.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Dyn").field(&self.0.name()).finish()
+    }
+}
 
 impl Scheme for Dyn {
     type Pp = DynPublic;
@@ -317,6 +341,7 @@ pub fn parse_key(s: &str) -> Result<Vec<u8>, Failure> {
 // ---------------------------------------------------------------------------------------------------------
 
 /// Everything `run` observed.
+#[derive(Debug)]
 pub struct RunReport {
     /// `typed` or `dyn`.
     pub path: &'static str,
@@ -347,6 +372,7 @@ pub struct RunReport {
 }
 
 /// What a job returns.
+#[derive(Debug)]
 pub enum Done {
     /// A `run`.
     Run(Box<RunReport>),
@@ -355,6 +381,7 @@ pub enum Done {
 }
 
 /// What to do with a scheme.
+#[derive(Debug)]
 pub enum Job<'a> {
     /// Check `keys` present and `keys` absent keys.
     Run {
@@ -419,7 +446,7 @@ fn run_checks<S: Scheme>(
 ) -> Result<RunReport, Failure> {
     let m = r.store.m;
     // A store of m pairs has m distinct present keys: more would repeat the last one and still report success.
-    let present_keys = keys.min(u32::try_from(m).unwrap_or(u32::MAX));
+    let present_keys = keys.min(sat_u32(m));
     let vb = r.store.value_bytes.unwrap_or(0);
     let shape = StoreShape { m, value_bytes: vb };
     let plan = s.plan(&shape)?;
@@ -447,7 +474,7 @@ fn run_checks<S: Scheme>(
         answer_ns: Vec::new(),
         query_ns: Vec::new(),
         recover_ns: Vec::new(),
-        wire: (0, 0, u64::try_from(b.pp.payload_len()).unwrap_or(u64::MAX)),
+        wire: (0, 0, u64_of(b.pp.payload_len())),
     };
     // Phases in the order they first ran.
     let mut seen = Vec::new();
@@ -504,8 +531,8 @@ fn one_lookup<S: Scheme>(
     rep.recover_ns.push(nanos(&sw));
     Ok(Lookup {
         value: got,
-        query_bytes: u64::try_from(q.payload_len()).unwrap_or(u64::MAX),
-        answer_bytes: u64::try_from(a.payload_len()).unwrap_or(u64::MAX),
+        query_bytes: u64_of(q.payload_len()),
+        answer_bytes: u64_of(a.payload_len()),
     })
 }
 
@@ -656,7 +683,6 @@ pub fn failed_checks(
 
 fn secs(ns: u64) -> String {
     // Nanosecond counts of a run are far below 2^53.
-    #[allow(clippy::cast_precision_loss)]
     let s = ns as f64 / 1e9;
     format!("{s:.3} s")
 }
@@ -666,7 +692,6 @@ fn mean_ms(v: &[u64]) -> f64 {
         return 0.0;
     }
     // See `secs`.
-    #[allow(clippy::cast_precision_loss)]
     let m = v.iter().sum::<u64>() as f64 / v.len() as f64 / 1e6;
     m
 }
@@ -675,9 +700,7 @@ fn stats(v: &[u64]) -> (f64, f64, f64, f64) {
     if v.is_empty() {
         return (0.0, 0.0, 0.0, 0.0);
     }
-    #[allow(clippy::cast_precision_loss)]
     let xs: Vec<f64> = v.iter().map(|x| *x as f64).collect();
-    #[allow(clippy::cast_precision_loss)]
     let n = xs.len() as f64;
     let mean = xs.iter().sum::<f64>() / n;
     let var = xs.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / n;
@@ -772,7 +795,6 @@ fn sidecar(
         .collect();
     let (mean, min, max, sd) = stats(&rep.answer_ns);
     // Nanosecond counts of a run are far below 2^53.
-    #[allow(clippy::cast_precision_loss)]
     let measurement_s = rep.answer_ns.iter().sum::<u64>() as f64 / 1e9;
     ResultSidecar {
         schema: RESULT_SCHEMA.to_string(),
@@ -1053,7 +1075,7 @@ fn adapter_tree(
         AdapterValue::Probe(a) => {
             use keyword_pir_core::Adapter;
             let codec = PayloadCodec::new(a.fingerprint_bits(), vb, space)?;
-            let mut child = ctx.child("adapter");
+            let mut child = ctx.child(keyword_pir_core::seed::labels::ADAPTER);
             let enc = a.erased().encode(store, &codec, &mut child)?;
             let geo = a.erased().geometry(&enc.public)?;
             let mut probes = Vec::new();
@@ -1090,7 +1112,7 @@ fn adapter_tree(
         AdapterValue::Linear(l) => {
             use keyword_pir_core::LinearAdapter;
             let codec = PayloadCodec::new(l.fingerprint_bits(), vb, space)?;
-            let mut child = ctx.child("adapter");
+            let mut child = ctx.child(keyword_pir_core::seed::labels::ADAPTER);
             let enc = l.erased().encode(store, &codec, &mut child)?;
             let g = l.erased().geometry(&enc.public)?;
             let q = l.erased().locate(&enc.public, key)?;

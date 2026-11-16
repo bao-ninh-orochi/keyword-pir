@@ -48,7 +48,6 @@
 //! `plan.map_bytes` models the serialized size as `bits_per_key * m / 8` (2.12 for PHast, 2.16 for FMPHGO;
 //! `PlanBasis::Model`); after a build [`MphfPublic::map_bytes`] is the measured size. The compose cost report of
 //! a built instance still takes the plan's modelled size (D96).
-#![warn(missing_debug_implementations)]
 use keyword_pir_core::ct::ct_eq_u64_mask;
 use keyword_pir_core::num::{u64_of, usize_of};
 use keyword_pir_core::wire::take;

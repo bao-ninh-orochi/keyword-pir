@@ -1,4 +1,4 @@
-//! The value of every ID from the selected data (design 09 section 9).
+//! The value of every ID from the selected data (`docs/paper-numbers.md`).
 //!
 //! [`compute`] returns, for each ID it can compute, the printed text in plain
 //! digits (no LaTeX), formatted by [`super::print`] so that it is directly
@@ -18,6 +18,7 @@ use super::select::{Cell, Selection};
 use std::collections::BTreeMap;
 
 /// Everything the values are computed from.
+#[derive(Debug)]
 pub struct Ctx<'a> {
     /// The selected answer rows.
     pub sel: &'a Selection,
@@ -573,7 +574,6 @@ fn sota(c: &Ctx<'_>, out: &mut Out) {
     put(out, "MAP-KPI", model::map_kb(c.m).map(print::size));
     if let (Some(a), Some(b)) = (c.v("LANE-S", 1), c.v("INDEX-S", 1)) {
         put(out, "ROWS-S1K", Some(format!("{}, {}", a.rho, b.rho)));
-        #[allow(clippy::cast_precision_loss)]
         put(
             out,
             "QRY-LONGER",
@@ -581,7 +581,6 @@ fn sota(c: &Ctx<'_>, out: &mut Out) {
         );
     }
     // The client multiplies s*A and s*H: n * (rho + omega) per query; the layout over LanePIR-F.
-    #[allow(clippy::cast_precision_loss)]
     let n_rows = |id: &str| c.v(id, 0).map(|v| (v.rho + v.omega) as f64);
     put(
         out,
@@ -590,7 +589,6 @@ fn sota(c: &Ctx<'_>, out: &mut Out) {
     );
 }
 
-#[allow(clippy::too_many_lines)]
 fn expansion(c: &Ctx<'_>, out: &mut Out) {
     for r in &c.exp.rows {
         let tag = match r.variant.as_str() {
@@ -622,7 +620,6 @@ fn expansion(c: &Ctx<'_>, out: &mut Out) {
     );
     // The study records its own m; without it the analytic range is not computed.
     if c.exp.m > 0 {
-        #[allow(clippy::cast_precision_loss)]
         let m = c.exp.m as f64;
         let h = |l: f64| 1.0 + (2.0 * l * l.ln() / m).sqrt();
         put(
@@ -669,7 +666,6 @@ fn appb(c: &Ctx<'_>, out: &mut Out) {
     );
     let m = c.appb.iter().find_map(|r| r.f("m"));
     if let (Some(m), false) = (m, counts.is_empty()) {
-        #[allow(clippy::cast_precision_loss)]
         let mean = counts.iter().sum::<f64>() / counts.len() as f64;
         put(
             out,

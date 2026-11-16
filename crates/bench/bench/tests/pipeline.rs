@@ -5,8 +5,9 @@ mod support;
 use keyword_pir_bench::cli::{Select, SetupArgs};
 use keyword_pir_bench::csv::Kind;
 use keyword_pir_bench::error::BenchError;
+use keyword_pir_bench::instance::SelfCheckKeys;
 use keyword_pir_bench::measure::ContractKnobs;
-use keyword_pir_bench::run;
+use keyword_pir_bench::run::{self, AnswerOptions};
 use keyword_pir_core::MISALIGNED_TEXT;
 use keyword_pir_recipe::result::{self, Bench};
 use support::*;
@@ -23,12 +24,14 @@ fn answer_tiny(dir: &std::path::Path, recipe: &str, m: u64) -> Result<(), BenchE
     run::answer_with(
         &common(dir, m),
         recipe,
-        tiny_knobs(),
-        None,
-        (16, 16),
-        Vec::new(),
-        false,
-        false,
+        AnswerOptions {
+            knobs: tiny_knobs(),
+            seed: None,
+            selfcheck: SelfCheckKeys::PAPER,
+            overrides: Vec::new(),
+            dry_run: false,
+            require_single_thread: false,
+        },
     )
 }
 
@@ -154,12 +157,14 @@ fn a_seed_override_has_its_own_pins_and_never_poisons_the_default_ones() {
         run::answer_with(
             &common(dir, 1_500),
             "dev-s",
-            tiny_knobs(),
-            Some(7),
-            (16, 16),
-            vec!["seed"],
-            false,
-            false,
+            AnswerOptions {
+                knobs: tiny_knobs(),
+                seed: Some(7),
+                selfcheck: SelfCheckKeys::PAPER,
+                overrides: vec!["seed"],
+                dry_run: false,
+                require_single_thread: false,
+            },
         )
     };
     seeded(dir.path()).unwrap();
@@ -276,12 +281,14 @@ fn bad_criterion_knobs_are_refused_before_any_setup() {
         let err = run::answer_with(
             &common(dir.path(), 1_500),
             "dev-s",
-            knobs,
-            None,
-            (16, 16),
-            Vec::new(),
-            false,
-            false,
+            AnswerOptions {
+                knobs,
+                seed: None,
+                selfcheck: SelfCheckKeys::PAPER,
+                overrides: Vec::new(),
+                dry_run: false,
+                require_single_thread: false,
+            },
         )
         .unwrap_err();
         assert!(
@@ -303,12 +310,17 @@ fn a_self_check_without_a_present_key_is_refused_before_any_setup() {
     let err = run::answer_with(
         &common(dir.path(), 1_500),
         "dev-s",
-        tiny_knobs(),
-        None,
-        (0, 0),
-        vec!["selfcheck-keys"],
-        false,
-        false,
+        AnswerOptions {
+            knobs: tiny_knobs(),
+            seed: None,
+            selfcheck: SelfCheckKeys {
+                present: 0,
+                absent: 0,
+            },
+            overrides: vec!["selfcheck-keys"],
+            dry_run: false,
+            require_single_thread: false,
+        },
     )
     .unwrap_err();
     assert!(
@@ -439,12 +451,14 @@ fn a_paper_scale_recipe_without_pins_is_refused_before_any_work() {
     let err = run::answer_with(
         &c,
         "lanepir-s@256",
-        tiny_knobs(),
-        None,
-        (16, 16),
-        Vec::new(),
-        true,
-        false,
+        AnswerOptions {
+            knobs: tiny_knobs(),
+            seed: None,
+            selfcheck: SelfCheckKeys::PAPER,
+            overrides: Vec::new(),
+            dry_run: true,
+            require_single_thread: false,
+        },
     )
     .unwrap_err();
     assert!(matches!(err, BenchError::Unpinned { .. }), "{err}");
@@ -624,12 +638,14 @@ fn default_knobs_on_a_dev_recipe_are_not_a_contract_row() {
     run::answer_with(
         &common(dir.path(), 1_500),
         "dev-s",
-        ContractKnobs::default(),
-        None,
-        (16, 16),
-        Vec::new(),
-        false,
-        false,
+        AnswerOptions {
+            knobs: ContractKnobs::default(),
+            seed: None,
+            selfcheck: SelfCheckKeys::PAPER,
+            overrides: Vec::new(),
+            dry_run: false,
+            require_single_thread: false,
+        },
     )
     .unwrap();
     let (h, rows) = read_csv(&dir.path().join("answer.csv"));

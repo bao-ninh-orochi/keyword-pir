@@ -54,11 +54,6 @@ fn product(factors: &[u64], what: &'static str) -> Result<u64> {
 
 fn ceil_sqrt(n: u64) -> u64 {
     // n is a cell count far below 2^53 in every use; the float root is corrected below.
-    #[allow(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        clippy::cast_precision_loss
-    )]
     let mut r = (n as f64).sqrt() as u64;
     while r.saturating_mul(r) < n {
         r += 1;

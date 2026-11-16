@@ -125,7 +125,6 @@ impl Value {
         match self {
             // Larger integers lose precision by design; only used for policy arguments which are validated to
             // small ranges.
-            #[allow(clippy::cast_precision_loss)]
             Value::Int(i) => Some(*i as f64),
             Value::Float(x) => Some(*x),
             _ => None,
@@ -1171,7 +1170,6 @@ fn check_param(id: &IdDef, def: &ParamDef, pm: &Param) -> Result<(), ExprError> 
 fn canonical_number(v: Value) -> Value {
     match v {
         // 2^53: every smaller whole float is an exact `i64`.
-        #[allow(clippy::cast_possible_truncation)]
         Value::Float(x)
             if x.is_finite() && x.fract() == 0.0 && x.abs() < 9_007_199_254_740_992.0 =>
         {

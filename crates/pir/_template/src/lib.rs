@@ -22,7 +22,6 @@
 //! A real plugin derives every seed through a label constant and `Seed::derive`; this template derives one
 //! public salt, `ctx.seed().derive("template-pir/salt")`, only so that the public parameters depend on the seed
 //! (law I3 checks that another seed gives another `Public`).
-#![warn(missing_debug_implementations)]
 use keyword_pir_core::num::u64_of;
 use keyword_pir_core::rand_core::CryptoRng;
 use keyword_pir_core::{

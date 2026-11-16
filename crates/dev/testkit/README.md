@@ -12,7 +12,7 @@ adapter_conformance!(bff3, Bff::new(3, 64), small_f = Bff::new(3, 8));
 
 Each macro expands to `mod <suite>` of `#[test]` functions, one per property; each calls a generic check
 `checks::<area>::<property>(&X, &Knobs) -> Result<(), Failure>`. Options after the constructor are
-`key = value` pairs (`small_f`, `mismatch`, `hand_sum`, `digest`, `expect`, `counters`, and the knobs `cap`,
+`key = value` pairs (`small_f`, `mismatch`, `hand_sum`, `digest`, `counters`, and the knobs `cap`,
 `skip`, `stateful`, `exact_xi`, `empty_store_ok`, `kappa`, `value_len`, `min_store`, `max_support`,
 `plan_tolerance`, `column_tolerance = [(column, tol)]`). `plan_tolerance` bounds every byte column of the
 keyword-level `plan_vs_built`; `column_tolerance` holds a named column (`query_bytes`, `answer_bytes`,
@@ -21,9 +21,8 @@ modelled `rho`). `exact_xi` adds the two-sided law (absent-key rate within `[xi/
 suites whose `xi` is exact (the toys, and the `*_k9` instances of SCF, PLA, HashBins and Mphf; BFF's two-sided check is
 `cor_bff_merge.rs`; the Ribbon and lane-placement suites check `xi` as an upper bound only); `kappa` and `value_len` move an
 adapter or keyword suite off the default `kappa = 8`, 16-byte values (the toys and the `*_k9` instances run at 9 and
-32; `expect`, the independent numeric half of `bounds_formula`, is set by no suite: compose's `bounds_formula.rs`
-carries that re-derivation); `max_support` is the declared support bound of a
-linear adapter's query. Knobs that no suite set (`seedless`, `secret_free`, `d_max`) were removed. A check that
+32); `max_support` is the declared support bound of a
+linear adapter's query. Knobs that no suite set (`seedless`, `secret_free`, `d_max`, `expect`) were removed; the independent numeric half of `bounds_formula` is compose's `bounds_formula.rs`. A check that
 has nothing to measure under its options calls `Knobs::note_skip`, which prints `[testkit] SKIP <suite>/<property>:
 <reason>` and counts it (`Knobs::skipped`); `cargo test` shows the line for a passing test only under
 `--nocapture`.

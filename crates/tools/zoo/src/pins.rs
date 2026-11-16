@@ -7,8 +7,8 @@ use keyword_pir_recipe::{PinTable, PinValue};
 
 use crate::arms::ShapeProbe;
 
-/// Pin keys that can be computed, in the order they are written.
-pub const PIN_KEYS: [&str; 5] = ["n_cells", "rho", "lanes", "map_bytes", "expansion"];
+/// Pin keys that can be computed, in the order they are written: the recipe crate's list.
+pub use keyword_pir_recipe::pins::PIN_KEYS;
 
 /// The relative tolerance of a float pin.
 const FLOAT_TOL: f64 = 1e-9;

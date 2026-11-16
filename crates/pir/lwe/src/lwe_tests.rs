@@ -48,7 +48,7 @@ const POLICIES: [ShapePolicy; 5] = [
     ShapePolicy::Fixed { rows: 6, lanes: 7 },
 ];
 
-fn round_trip<S: LweScheme>(base: LwePir<S>) {
+fn round_trip<S: LweScheme>(base: &LwePir<S>) {
     for policy in POLICIES {
         let pir = base.clone().with_shape(policy);
         let (n_cells, w) = (37u64, 5u32);
@@ -84,12 +84,12 @@ fn round_trip<S: LweScheme>(base: LwePir<S>) {
 
 #[test]
 fn round_trip_every_policy_frodo() {
-    round_trip(FrodoPir::tiny());
+    round_trip(&FrodoPir::tiny());
 }
 
 #[test]
 fn round_trip_every_policy_simple() {
-    round_trip(SimplePir::tiny());
+    round_trip(&SimplePir::tiny());
 }
 
 /// F-LWEA-01: a `Fixed` shape with slack rows is built as planned (`plan == plan_for`), and every
@@ -248,7 +248,7 @@ fn naive_xdb(db: &CellMatrix, x: &[u32], p: u64) -> Vec<u16> {
         .collect()
 }
 
-fn linear<S: LweScheme>(pir: LwePir<S>) {
+fn linear<S: LweScheme>(pir: &LwePir<S>) {
     let (rows, lanes, w) = (23u32, 3u32, 4u32);
     let sp = space(8);
     let data: Vec<u16> = (0..u64::from(rows * lanes * w))
@@ -309,12 +309,12 @@ fn linear<S: LweScheme>(pir: LwePir<S>) {
 
 #[test]
 fn query_vectors_match_naive_frodo() {
-    linear(FrodoPir::tiny());
+    linear(&FrodoPir::tiny());
 }
 
 #[test]
 fn query_vectors_match_naive_simple() {
-    linear(SimplePir::tiny());
+    linear(&SimplePir::tiny());
 }
 
 #[test]
@@ -390,7 +390,7 @@ fn aggregate_and_recover_sum_with_unequal_row_counts() {
             pir.plan_sum(&shapes).unwrap()
         );
         let alt = pir.log2_correctness_sum_alt(&pps).unwrap().unwrap();
-        assert_eq!(alt.0, "subgaussian");
+        assert_eq!(alt.0, keyword_pir_core::BoundLabel::SubGaussian);
         // R4: the planned alt form (from the shapes) is the built one (from the Publics).
         assert_eq!(
             pir.plan_sum_alt(&shapes).unwrap(),
@@ -498,7 +498,7 @@ fn warm_path_round_trips_on_every_lane() {
                 .unwrap();
             let (q, st) = pir.query_prepared(&s.public, prep, i).unwrap();
             let ans = pir.answer(&s.public, &s.server, &q).unwrap();
-            let got = pir.recover_prepared(&s.public, st, &ans).unwrap();
+            let got = pir.recover_prepared(&s.public, &st, &ans).unwrap();
             let want = db
                 .cell(i)
                 .map_or_else(|| vec![0u16; w as usize], <[u16]>::to_vec);
@@ -536,7 +536,7 @@ fn prepared_queries_are_bound_to_their_instance() {
     let prep = pir.prepare(&a.public, &mut a.client, &mut rng(2)).unwrap();
     let (q, st) = pir.query_prepared(&a.public, prep, 3).unwrap();
     let ans = pir.answer(&a.public, &a.server, &q).unwrap();
-    let e = err_of(pir.recover_prepared(&b.public, st, &ans));
+    let e = err_of(pir.recover_prepared(&b.public, &st, &ans));
     assert_eq!(e.kind(), ErrorKind::Mismatch);
 }
 
@@ -1020,7 +1020,7 @@ fn threads_answering_one_server_state_get_the_serial_answers() {
     assert_sync::<crate::LweDb>();
     assert_sync::<LwePublic>();
 
-    fn check<S: LweScheme>(pir: LwePir<S>) {
+    fn check<S: LweScheme>(pir: &LwePir<S>) {
         let db = cells(8, 60, 4, 21);
         let mut s = pir.setup(db, &mut ctx(41), &mut rng(41)).unwrap();
         let queries: Vec<_> = (0..24u64)
@@ -1056,10 +1056,10 @@ fn threads_answering_one_server_state_get_the_serial_answers() {
             }
         });
     }
-    check(FrodoPir::tiny());
-    check(SimplePir::tiny());
+    check(&FrodoPir::tiny());
+    check(&SimplePir::tiny());
     #[cfg(feature = "fast-kernel")]
-    check(FrodoPir::tiny().with_kernel(KernelProfile::Fast).unwrap());
+    check(&FrodoPir::tiny().with_kernel(KernelProfile::Fast).unwrap());
 }
 
 /// SHA-256 (hex) of a byte string.
@@ -1178,7 +1178,7 @@ fn tall_table_through_plan() {
         .unwrap();
     assert_eq!(plan.bounds.paper.label, "bernstein");
     assert_eq!(plan.bounds.alt.unwrap().label, "subgaussian");
-    assert_eq!(plan.arrangement.rows as u64, n);
+    assert_eq!(u64::from(plan.arrangement.rows), n);
 }
 
 /// The paper's tall row (`chalamet-f@1024`: `rho = N = 1 130 496`, `w = 914`, `kappa = 9`) on the

@@ -9,7 +9,7 @@
 //! ```
 //!
 //! After the constructor, options are `key = value` pairs: constructor options (`small_f`, `mismatch`,
-//! `hand_sum`, `digest`, `inner`, `counters`, `expect`), and knobs (`cap = Tier::Small`, `skip = [(property,
+//! `hand_sum`, `digest`, `inner`, `counters`), and knobs (`cap = Tier::Small`, `skip = [(property,
 //! reason)]`, `stateful = n`, `exact_xi`, `empty_store_ok`, `kappa`, `value_len`, `min_store`, `max_support`,
 //! `plan_tolerance`, `column_tolerance = [(column, tolerance)]`). Skips are printed. The tier comes from `KWPIR_TESTKIT_PROFILE`.
 
@@ -130,18 +130,6 @@ macro_rules! __kp_counters {
     ($r:expr;) => { None };
     ($r:expr; counters = $v:expr $(, $($rest:tt)*)?) => { Some($crate::checks::keyword::apply($r, $v)) };
     ($r:expr; $o:ident = $v:expr $(, $($rest:tt)*)?) => { $crate::__kp_counters!($r; $($($rest)*)?) };
-}
-
-#[doc(hidden)]
-#[macro_export]
-macro_rules! __kp_bounds {
-    ($r:expr, $k:expr;) => { $crate::checks::keyword::bounds_formula($r, $k, None) };
-    ($r:expr, $k:expr; expect = $v:expr $(, $($rest:tt)*)?) => {
-        $crate::checks::keyword::bounds_formula($r, $k, Some(&$v))
-    };
-    ($r:expr, $k:expr; $o:ident = $v:expr $(, $($rest:tt)*)?) => {
-        $crate::__kp_bounds!($r, $k; $($($rest)*)?)
-    };
 }
 
 /// Emit the W2 test iff `sum_decode = true` is among the options.
@@ -430,7 +418,7 @@ macro_rules! compiler_conformance {
 }
 
 /// The laws of a keyword PIR (any of the four reductions): `e2e`, `costs_match_wire` (option `counters = |r|
-/// r.pir().counters()`), `plan_vs_built`, `bounds_formula` (option `expect = |pp, bounds| Ok(())`),
+/// r.pir().counters()`), `plan_vs_built`, `bounds_formula`,
 /// `transcript_deterministic`, `setup_is_pure` (S1), `query_shape_independent`, `client_from_bytes`,
 /// `absent_never_panics`. The reductions come from `keyword-pir-compose`, so the suites live in compose's tests.
 #[macro_export]
@@ -446,7 +434,7 @@ macro_rules! keyword_pir_conformance {
                 $crate::checks::keyword::costs_match_wire(&r, &k, c)
             });
             $crate::__kp_case!([$($($opts)*)?], plan_vs_built, |k| $crate::checks::keyword::plan_vs_built(&$ctor, &k));
-            $crate::__kp_case!([$($($opts)*)?], bounds_formula, |k| $crate::__kp_bounds!(&$ctor, &k; $($($opts)*)?));
+            $crate::__kp_case!([$($($opts)*)?], bounds_formula, |k| $crate::checks::keyword::bounds_formula(&$ctor, &k));
             $crate::__kp_case!([$($($opts)*)?], transcript_deterministic, |k| $crate::checks::keyword::transcript_deterministic(&$ctor, &k));
             $crate::__kp_case!([$($($opts)*)?], setup_is_pure, |k| $crate::checks::keyword::setup_is_pure(&$ctor, &k));
             $crate::__kp_case!([$($($opts)*)?], query_shape_independent, |k| $crate::checks::keyword::query_shape_independent(&$ctor, &k));

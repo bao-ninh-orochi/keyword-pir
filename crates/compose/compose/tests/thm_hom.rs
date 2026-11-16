@@ -1,7 +1,6 @@
 //! Theorem 3 (`thm:hom`, Sigma_hom): one answer, key-free `Agg`, the bounds `delta_R + delta_hom`, and the
 //! rejection of the Ribbon (not `Mergeable`, D26; compile-fail case CF2). The alignment rules A1-A3 are in
 //! `alignment_rules.rs`.
-#![allow(clippy::err_expect)]
 mod support;
 use keyword_pir_compose::*;
 use keyword_pir_core::*;
@@ -166,9 +165,8 @@ fn an_index_only_pir_is_not_accepted_at_run_time_either() {
     // CF3 is the compile-time half. MockIndexOnly has no additive_available, so the capability simply is not
     // there; the erased layer reports Unsupported through additive_available() (D58).
     let pir = MockPir::new(8).with_flaw(keyword_pir_testkit::mock::Flaw::LyingAvailable);
-    let e = HomomorphicReduction::new(pir, Interleave::new(ToyBff::default()))
-        .err()
-        .expect("must fail");
+    let e =
+        HomomorphicReduction::new(pir, Interleave::new(ToyBff::default())).expect_err("must fail");
     assert_eq!(e.kind(), ErrorKind::Unsupported);
 }
 
