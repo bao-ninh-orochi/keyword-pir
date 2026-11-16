@@ -48,6 +48,7 @@
 //! `plan.map_bytes` models the serialized size as `bits_per_key * m / 8` (2.12 for PHast, 2.16 for FMPHGO;
 //! `PlanBasis::Model`); after a build [`MphfPublic::map_bytes`] is the measured size. The compose cost report of
 //! a built instance still takes the plan's modelled size (D96).
+#![warn(missing_debug_implementations)]
 use keyword_pir_core::ct::ct_eq_u64_mask;
 use keyword_pir_core::wire::take;
 use keyword_pir_core::{
@@ -83,6 +84,8 @@ const FIXED_BYTES: usize = 1 + 8 + 32 + 16;
 const SLACK_BYTES: u64 = 1024;
 const MAX_BYTES_PER_KEY: u64 = 2;
 
+/// Label of the seed of build attempt `a` (`ctx.seed().derive_indexed(ATTEMPT, a)`).
+const ATTEMPT: &str = "mphf/attempt";
 const DIGEST: &str = "mphf/digest";
 const FINGERPRINT: &str = "mphf/fingerprint";
 
@@ -445,9 +448,7 @@ impl Adapter for Mphf {
         ctx.phase("place", || check_distinct(kv))?;
 
         for attempt in 0..MAX_ATTEMPTS {
-            let seed: Seed = ctx
-                .seed()
-                .derive_indexed("mphf/attempt", u64::from(attempt));
+            let seed: Seed = ctx.seed().derive_indexed(ATTEMPT, u64::from(attempt));
             let fp_seed = seed.derive(FINGERPRINT);
             let digests = ctx.phase("place", || -> Result<Vec<u64>> {
                 let mut key = Vec::new();

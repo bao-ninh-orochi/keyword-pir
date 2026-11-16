@@ -29,6 +29,16 @@ pub struct KwInst<K: KeywordPir> {
     pub report: SetupReport,
 }
 
+/// Prints the store and the report; `pp`, `cpriv` and `DB~` are not printed.
+impl<K: KeywordPir> std::fmt::Debug for KwInst<K> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("KwInst")
+            .field("kv", &self.kv)
+            .field("report", &self.report)
+            .finish_non_exhaustive()
+    }
+}
+
 /// `Setup` on a synthetic store of `m` pairs with a fixed build seed and setup rng.
 pub fn setup<K: KeywordPir>(kp: &K, tag: &str, m: usize, seed: u64) -> Result<KwInst<K>> {
     setup_with(kp, tag, m, seed, seed, 1)

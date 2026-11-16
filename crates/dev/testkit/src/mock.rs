@@ -31,6 +31,8 @@ pub const INSECURE: bool = true;
 
 /// Header bytes of [`MockPublic`] (five `u32`, two `u64`).
 const HEADER_BYTES: u64 = 36;
+/// Label of the public salt seed (`ctx.seed().derive(SALT_LABEL)`).
+const SALT_LABEL: &str = "mock/salt";
 
 /// How recovery errors are injected.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1016,7 +1018,7 @@ impl LinearAnswerPir for MockPir {
             "mock matrix",
             u64::from(db.rows()).saturating_mul(db.omega()),
         )?;
-        let salt_seed = ctx.seed().derive("mock/salt");
+        let salt_seed = ctx.seed().derive(SALT_LABEL);
         let mut salt = u64::from_le_bytes(salt_seed.as_bytes()[..8].try_into().unwrap_or([0; 8]));
         if self.has(Flaw::ImpureSetup) {
             salt = rng.next_u64();

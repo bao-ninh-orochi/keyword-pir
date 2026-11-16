@@ -36,6 +36,7 @@
 //! `b_max` is a property of the built instance, so [`Adapter::cell_width`] (which sees only the codec) returns the
 //! width of one slot, `w`. The width of a cell is `geometry(pp).cell_width = b_max * w`; `plan` models `b_max`
 //! before the build (`PlanBasis::Model`) and `bounds`/`geometry` are exact after it.
+#![warn(missing_debug_implementations)]
 use keyword_pir_core::ct::ct_eq_u64_mask;
 use keyword_pir_core::{
     Adapter, AdapterBounds, AdapterPlan, Basis, BuildCtx, CellArray, EncodeReport, Encoded, Error,
@@ -51,6 +52,8 @@ pub const MAX_MEAN_LOAD: f64 = 1_048_576.0;
 
 /// Bytes of the wire form of [`BinsPublic`]: seed 32, `n_bins` 8, `b_max` 4, codec 16.
 const PUBLIC_BYTES: usize = 32 + 8 + 4 + 16;
+/// Label of the public seed (`ctx.seed().derive(SEED)`).
+const SEED: &str = "bins";
 /// Domain of the position hash.
 const POSITION: &str = "bins/position";
 /// Label of the fingerprint seed.
@@ -272,7 +275,7 @@ impl Adapter for HashBins {
         let n_bins = self.n_bins(m64);
         // `n_bins >= 1` by its definition; validated once here so the per-key hash has no error case.
         let bin_range = NonZeroU64::new(n_bins).ok_or(Error::invariant("bin count"))?;
-        let seed = ctx.seed().derive("bins");
+        let seed = ctx.seed().derive(SEED);
         let fp_seed = seed.derive(FINGERPRINT);
         let w = codec.width() as usize;
         // Every working array of the placement phase is sized from `m` and `n_bins`: refuse before allocating.

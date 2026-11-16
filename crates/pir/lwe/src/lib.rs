@@ -1,4 +1,5 @@
 #![doc = include_str!("../README.md")]
+#![warn(missing_debug_implementations)]
 
 // `Limits::DEFAULT` admits 2^31-word (8 GiB) buffers and the allocation and shape arithmetic assumes
 // a 64-bit `usize`: on a 32-bit target `vec![0u32; len]` with `len > 2^29` would panic with a

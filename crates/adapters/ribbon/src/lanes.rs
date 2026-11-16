@@ -224,7 +224,7 @@ mod tests {
         let seed = Seed::from_u64(7);
         let p = RibbonLanes::<u64>::new().derive_public(&seed);
         assert_eq!(p.beta, 64);
-        assert_eq!(&p.band_seed, seed.derive("ribbon/band").as_bytes());
+        assert_eq!(&p.band_seed, seed.derive(BAND_LABEL).as_bytes());
         assert_eq!(RibbonLanes::<U256>::new().min_rows(), 256);
         assert_eq!(RibbonLanes::<u128>::new().name(), "ribbon{beta=128}");
     }

@@ -27,6 +27,7 @@
 //! fn needs_partite<A: Partite>() {}
 //! fn not_partite<A: Adapter>() { needs_partite::<A>() }
 //! ```
+#![warn(missing_debug_implementations)]
 
 pub mod adapter;
 pub mod bounds;
@@ -57,7 +58,7 @@ pub use cells::{
     PlainSpace, Probe, QueryVector, RelaxedDb,
 };
 pub use codec::PayloadCodec;
-pub use cost::{CostOrigin, CostReport, Drift, DriftClass, RelativeCost, Table2Row, Table3Row};
+pub use cost::{CostOrigin, CostReport, Drift, DriftClass, Table2Row};
 pub use ctx::{BuildCtx, PhaseRecord, Stopwatch};
 pub use error::{Error, ErrorKind, MISALIGNED_TEXT, Result};
 pub use keyword::{KeywordPir, KeywordPlan, KeywordSetup, Note, NoteLevel};

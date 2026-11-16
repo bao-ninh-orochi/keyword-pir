@@ -156,8 +156,7 @@ fn duplicate_keys_are_rejected() {
             &codec(32, 2, 9),
             &mut BuildCtx::new(Seed::from_u64(1)),
         )
-        .err()
-        .expect("duplicate key");
+        .expect_err("duplicate key");
     assert_eq!(err.kind(), ErrorKind::InvalidParams);
 }
 

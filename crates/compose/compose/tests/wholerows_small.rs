@@ -90,7 +90,7 @@ fn the_matrix_limit_is_exact_in_words() {
     let matrix = u64::from(e.db.rows()) * u64::from(e.db.lanes()) * w;
     let need = (matrix + inner_cells * w).div_ceil(2);
     assert!(build(need).is_ok());
-    let err = build(need - 1).err().expect("one word less is refused");
+    let err = build(need - 1).expect_err("one word less is refused");
     assert!(
         matches!(
             err,

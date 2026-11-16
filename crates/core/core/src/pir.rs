@@ -20,6 +20,13 @@ pub struct PirSetup<P: IndexPir + ?Sized> {
     pub server: P::ServerDb,
 }
 
+/// Prints nothing but the type name: `cpriv` is the client's secret material and `pp`/`DB~` have no `Debug` bound.
+impl<P: IndexPir + ?Sized> std::fmt::Debug for PirSetup<P> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PirSetup").finish_non_exhaustive()
+    }
+}
+
 /// A PIR over an array of cells (paper Def. 1).
 ///
 /// Laws I1-I9 are enforced by `index_pir_conformance!` in the testkit.

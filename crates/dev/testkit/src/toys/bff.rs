@@ -4,6 +4,12 @@ use super::*;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+/// Seed labels of the toy (open registry, D12): fingerprint and attempt; `HIDDEN_LABEL` is the seed the
+/// `HiddenState` flaw wrongly reads instead of the one in `pp`.
+const FP_LABEL: &str = "toy-bff/fp";
+const ATTEMPT_LABEL: &str = "toy-bff/attempt";
+const HIDDEN_LABEL: &str = "hidden";
+
 /// Deliberate bugs of [`ToyBff`] for the negative controls. Not part of the stable API.
 #[doc(hidden)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,12 +109,6 @@ impl ToyBff {
         }
     }
 
-    /// The same filter with another fingerprint width.
-    pub fn with_f(mut self, f: u32) -> Self {
-        self.f = f;
-        self
-    }
-
     /// The same filter with one deliberate bug.
     #[doc(hidden)]
     pub fn with_flaw(mut self, flaw: BffFlaw) -> Self {
@@ -170,7 +170,7 @@ wire_struct!(BffPublic {
 
 impl BffPublic {
     fn fp_seed(&self) -> [u8; 32] {
-        *Seed::from_bytes(self.seed).derive("toy-bff/fp").as_bytes()
+        *Seed::from_bytes(self.seed).derive(FP_LABEL).as_bytes()
     }
 
     fn fp(&self, key: &[u8], sloppy: bool) -> u64 {
@@ -305,7 +305,7 @@ impl Adapter for ToyBff {
                 } else {
                     0
                 };
-            let seed = base.derive_indexed("toy-bff/attempt", tag);
+            let seed = base.derive_indexed(ATTEMPT_LABEL, tag);
             let pp = BffPublic {
                 codec: *codec,
                 seed: *seed.as_bytes(),
@@ -394,7 +394,7 @@ impl Adapter for ToyBff {
             if h > 0 {
                 let mut q = pp.clone();
                 q.seed = *Seed::from_bytes(pp.seed)
-                    .derive_indexed("hidden", h)
+                    .derive_indexed(HIDDEN_LABEL, h)
                     .as_bytes();
                 pos = q.positions(key);
             }

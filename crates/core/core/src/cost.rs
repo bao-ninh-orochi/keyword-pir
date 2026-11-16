@@ -98,32 +98,6 @@ pub struct Table2Row {
     pub hint_mb: f64,
 }
 
-/// The communication columns of paper Table III (`tab:eval-full`) and the client map the table caption quotes.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Table3Row {
-    /// Query kB.
-    pub query_kb: f64,
-    /// Answer kB.
-    pub answer_kb: f64,
-    /// Hint MB.
-    pub hint_mb: f64,
-    /// Client map in kB, printed as an integer (D40).
-    pub map_kb: u64,
-    /// Expansion `e`.
-    pub e: f64,
-}
-
-/// `sim/cost.py`'s relative columns against an ideal.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct RelativeCost {
-    /// Cells processed relative to the ideal.
-    pub compute: f64,
-    /// Query plus answer bytes relative to the ideal.
-    pub comm: f64,
-    /// Hint bytes relative to the ideal.
-    pub hint: f64,
-}
-
 /// How exactly a planned column is expected to match the built one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -151,25 +125,10 @@ pub struct Drift {
     pub class: DriftClass,
 }
 
-fn ratio(a: f64, b: f64) -> f64 {
-    if b == 0.0 {
-        if a == 0.0 { 1.0 } else { f64::INFINITY }
-    } else {
-        a / b
-    }
-}
-
 // u64 -> f64 rounds above 2^53 bytes (9 PB); irrelevant for reporting columns.
 #[allow(clippy::cast_precision_loss)]
 fn f(x: u64) -> f64 {
     x as f64
-}
-
-/// Bytes to whole kB (1 kB = 1000 B), ties to even: the same integer the report printer shows for the map
-/// (`{:.0}` of the kB value, D40).
-fn round_kb(bytes: u64) -> u64 {
-    let (q, r) = (bytes / 1000, bytes % 1000);
-    q + u64::from(r > 500 || (r == 500 && q % 2 == 1))
 }
 
 impl CostReport {
@@ -184,18 +143,6 @@ impl CostReport {
             query_kb: f(self.query_bytes) / 1e3,
             answer_kb: f(self.answer_bytes) / 1e3,
             hint_mb: f(self.hint_bytes) / 1e6,
-        }
-    }
-
-    /// The Table III view.
-    #[must_use]
-    pub fn table3_row(&self) -> Table3Row {
-        Table3Row {
-            query_kb: f(self.query_bytes) / 1e3,
-            answer_kb: f(self.answer_bytes) / 1e3,
-            hint_mb: f(self.hint_bytes) / 1e6,
-            map_kb: round_kb(self.client_map_bytes),
-            e: self.expansion,
         }
     }
 
@@ -216,19 +163,6 @@ impl CostReport {
         let rho = (f(self.query_bytes) / 4.0 / f(u64::from(self.queries))).round();
         let omega = (f(self.answer_bytes) / 4.0 / f(u64::from(self.answers))).round();
         Some(f(u64::from(self.queries)) * rho * omega)
-    }
-
-    /// Ratios against an ideal report (`sim/cost.py`): compute is cells processed, comm is query plus answer.
-    #[must_use]
-    pub fn relative(&self, ideal: &CostReport) -> RelativeCost {
-        RelativeCost {
-            compute: ratio(f(self.answer_cells), f(ideal.answer_cells)),
-            comm: ratio(
-                f(self.query_bytes.saturating_add(self.answer_bytes)),
-                f(ideal.query_bytes.saturating_add(ideal.answer_bytes)),
-            ),
-            hint: ratio(f(self.hint_bytes), f(ideal.hint_bytes)),
-        }
     }
 
     /// Compare this (planned) report with the built one, column by column. Byte columns are `Exact` (payload bytes
@@ -337,21 +271,6 @@ mod tests {
         assert_eq!((t2.query_kb * 10.0).round() / 10.0, 61.1);
         assert_eq!((t2.answer_kb * 10.0).round() / 10.0, 62.0);
         assert_eq!((t2.hint_mb * 10.0).round() / 10.0, 79.1);
-        assert_eq!(r.table3_row().map_kb, 0);
-        // the map rounds like the report printer: 310.6 kB prints "311", and ties go to even
-        for (bytes, kb) in [
-            (310_600, 311),
-            (310_499, 310),
-            (310_500, 310),
-            (311_500, 312),
-            (u64::MAX, 18_446_744_073_709_552),
-        ] {
-            let m = CostReport {
-                client_map_bytes: bytes,
-                ..lanepir_s()
-            };
-            assert_eq!(m.table3_row().map_kb, kb, "{bytes}");
-        }
         // 256 B values at kappa = 9 need w = 235 elements (1024 B would need 918)
         assert_eq!(
             PayloadCodec::new(64, 256, PlainSpace::pow2(9).unwrap())
@@ -359,15 +278,6 @@ mod tests {
                 .width(),
             r.w
         );
-        // absurd byte counts saturate instead of overflowing
-        let huge = CostReport {
-            query_bytes: u64::MAX,
-            answer_bytes: u64::MAX,
-            ..lanepir_s()
-        };
-        assert!(huge.relative(&r).comm.is_finite());
-        let rel = r.relative(&r);
-        assert_eq!((rel.compute, rel.comm, rel.hint), (1.0, 1.0, 1.0));
         assert!(r.drift(&r).iter().all(|d| d.rel == 0.0));
     }
 }

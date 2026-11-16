@@ -6,6 +6,11 @@ use keyword_pir_core::lane::{Insertion, LaneStructure};
 use keyword_pir_core::rand_core::{Rng, SeedableRng};
 use rand_chacha::ChaCha20Rng;
 
+/// Seed labels of the toy lane structures (open registry, D12): the public band seed and the free rows of each.
+const RIBBON_BAND_LABEL: &str = "toy-ribbon/band";
+const RIBBON_FREE_LABEL: &str = "toy-ribbon/free";
+const STRUCT_FREE_LABEL: &str = "toy-lane-struct/free";
+
 /// Default band width `beta` of [`ToyRibbonLane`] (the width the lane tests and pins assume).
 const BETA: u32 = 8;
 
@@ -128,7 +133,7 @@ impl LaneStructure for ToyRibbonLane {
 
     fn derive_public(&self, seed: &Seed) -> RibPublic {
         RibPublic {
-            seed: *seed.derive("toy-ribbon/band").as_bytes(),
+            seed: *seed.derive(RIBBON_BAND_LABEL).as_bytes(),
             beta: self.beta,
         }
     }
@@ -249,7 +254,7 @@ impl LaneStructure for ToyRibbonLane {
             pivots[at] = b;
         }
         let mut x = vec![0u16; total];
-        let mut rng = seed.derive("toy-ribbon/free").expand::<ChaCha20Rng>();
+        let mut rng = seed.derive(RIBBON_FREE_LABEL).expand::<ChaCha20Rng>();
         for r in (0..rho).filter(|&r| pivots[r] == 0) {
             for v in &mut x[r * w..(r + 1) * w] {
                 *v = u16::try_from(rng.next_u64() & u64::from(mask)).unwrap_or(0);
@@ -447,7 +452,7 @@ impl LaneStructure for ToyLaneStruct {
             taken[r] = true;
             recs.write_record(i, &mut x[r * w..(r + 1) * w]);
         }
-        let mut rng = seed.derive("toy-lane-struct/free").expand::<ChaCha20Rng>();
+        let mut rng = seed.derive(STRUCT_FREE_LABEL).expand::<ChaCha20Rng>();
         for r in (0..rho).filter(|&r| !taken[r]) {
             for v in &mut x[r * w..(r + 1) * w] {
                 *v = u16::try_from(rng.next_u64() & u64::from(mask)).unwrap_or(0);

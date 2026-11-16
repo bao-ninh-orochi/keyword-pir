@@ -22,6 +22,7 @@
 //! A real plugin derives every seed through a label constant and `Seed::derive`; this template derives one
 //! public salt, `ctx.seed().derive("template-pir/salt")`, only so that the public parameters depend on the seed
 //! (law I3 checks that another seed gives another `Public`).
+#![warn(missing_debug_implementations)]
 use keyword_pir_core::rand_core::CryptoRng;
 use keyword_pir_core::{
     BoundForm, Caps, CellArray, DbShape, Error, IndexPir, Limits, Log2Prob, MatrixShape, PirBounds,
@@ -101,6 +102,9 @@ impl TemplatePir {
         }
     }
 }
+
+/// Label of the public salt seed (`ctx.seed().derive(SALT)`).
+const SALT: &str = "template-pir/salt";
 
 /// Payload bytes of [`TemplatePublic`]: cells 8, width 4, kappa 4, salt 8.
 const PUBLIC_BYTES: u64 = 24;
@@ -190,7 +194,7 @@ impl IndexPir for TemplatePir {
         _rng: &mut R,
     ) -> Result<PirSetup<Self>> {
         self.checked(db.space(), db.len(), db.width())?;
-        let salt_seed = ctx.seed().derive("template-pir/salt");
+        let salt_seed = ctx.seed().derive(SALT);
         let salt = u64::from_le_bytes(salt_seed.as_bytes()[..8].try_into().unwrap_or([0; 8]));
         let public = TemplatePublic {
             cells: db.len(),

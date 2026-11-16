@@ -6,6 +6,11 @@
 use super::*;
 use keyword_pir_core::lane::{Insertion, LaneStructure};
 
+/// Seed labels of the toy (open registry, D12): fingerprint, attempt, free rows.
+const FP_LABEL: &str = "toy-ribbon/fp";
+const ATTEMPT_LABEL: &str = "toy-ribbon/attempt";
+const FREE_LABEL: &str = "toy-ribbon/free";
+
 /// Band width of [`ToyRibbon`]: the number of probes of a key.
 const BETA: u32 = 32;
 
@@ -89,9 +94,7 @@ impl RibbonPublic {
     }
 
     fn fp(&self, key: &[u8]) -> u64 {
-        let s = *Seed::from_bytes(self.seed)
-            .derive("toy-ribbon/fp")
-            .as_bytes();
+        let s = *Seed::from_bytes(self.seed).derive(FP_LABEL).as_bytes();
         fp_of(&s, key, self.codec.fp_bits())
     }
 }
@@ -131,12 +134,8 @@ impl Adapter for ToyRibbon {
         )?;
         let structure = structure();
         for attempt in 0..256u32 {
-            let seed = ctx
-                .seed()
-                .derive_indexed("toy-ribbon/attempt", u64::from(attempt));
-            let free = ctx
-                .seed()
-                .derive_indexed("toy-ribbon/free", u64::from(attempt));
+            let seed = ctx.seed().derive_indexed(ATTEMPT_LABEL, u64::from(attempt));
+            let free = ctx.seed().derive_indexed(FREE_LABEL, u64::from(attempt));
             let pp = RibbonPublic {
                 codec: *codec,
                 seed: *seed.as_bytes(),

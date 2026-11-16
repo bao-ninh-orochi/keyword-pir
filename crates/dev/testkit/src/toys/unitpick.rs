@@ -4,6 +4,10 @@
 //! cell whose fingerprint matches. It makes `WholeRows` testable with pick decoding before PLA exists.
 use super::*;
 
+/// Seed labels of the toy (open registry, D12): fingerprint and attempt.
+const FP_LABEL: &str = "toy-unitpick/fp";
+const ATTEMPT_LABEL: &str = "toy-unitpick/attempt";
+
 /// Toy piecewise-linear-approximation adapter.
 #[derive(Clone, Debug)]
 pub struct ToyUnitPick {
@@ -62,9 +66,7 @@ impl UnitPickPublic {
     }
 
     fn fp(&self, key: &[u8]) -> u64 {
-        let s = *Seed::from_bytes(self.seed)
-            .derive("toy-unitpick/fp")
-            .as_bytes();
+        let s = *Seed::from_bytes(self.seed).derive(FP_LABEL).as_bytes();
         fp_nonzero(&s, key, self.codec.fp_bits())
     }
 
@@ -119,9 +121,7 @@ impl Adapter for ToyUnitPick {
             m.saturating_mul(u64::from(codec.width())),
         )?;
         for attempt in 0..256u32 {
-            let seed = ctx
-                .seed()
-                .derive_indexed("toy-unitpick/attempt", u64::from(attempt));
+            let seed = ctx.seed().derive_indexed(ATTEMPT_LABEL, u64::from(attempt));
             let mut pp = UnitPickPublic {
                 codec: *codec,
                 seed: *seed.as_bytes(),

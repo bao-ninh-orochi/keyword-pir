@@ -108,6 +108,24 @@ impl LaneRecords for Recs {
     }
 }
 
+/// The label of the seed of placement attempt `a` (`ctx.seed().derive_indexed(ATTEMPT_LABEL, a)`). A protocol constant:
+/// every derived lane map, fingerprint seed and solve depends on it (pinned by `tests/lane_encode_pin.rs`).
+pub const ATTEMPT_LABEL: &str = "lane/attempt";
+/// The label of the fingerprint seed under an attempt seed (`attempt.derive(FINGERPRINT_LABEL)`).
+pub const FINGERPRINT_LABEL: &str = "lane/fp";
+/// The label of the root of the free-row seeds (`ctx.seed().derive(FREE_ROWS_LABEL)`); private to the server.
+pub const FREE_ROWS_LABEL: &str = "lane/free";
+/// The label of the free-row seed of lane `mu` under the free-row root (`root.derive_indexed(LANE_LABEL, mu)`).
+pub const LANE_LABEL: &str = "lane";
+
+/// The fingerprint width `f` of the constructors `any_lane`, `hash_lane`, `first_fit` and `single`: the full 64-bit
+/// fingerprint of the paper's configurations (it enters `Public` through the codec, so it is a protocol constant).
+pub const DEFAULT_F: u32 = 64;
+
+/// The fill a lane is modelled to reach when the rho policy does not state one (`plan` only): the paper's 0.99 (D94),
+/// the same value as the recipes' `fit_square(0.99)`.
+const MODEL_FILL: f64 = 0.99;
+
 /// Placement attempts by default: the first under the build seed's derived attempt-0 seed, then eight reseeds.
 pub const DEFAULT_MAX_ATTEMPTS: u32 = 9;
 
@@ -211,22 +229,32 @@ impl<S: LaneStructure> LanePlacement<S> {
 
     /// The server picks the lane: offer to the `eta` newest lanes, open one if none accepts (`f = 64`).
     pub fn any_lane(structure: S, eta: u32, l0: u32, rho: RhoPolicy) -> Result<Self> {
-        Self::new(structure, PlacementPolicy::AnyLane { eta, l0 }, rho, 64)
+        Self::new(
+            structure,
+            PlacementPolicy::AnyLane { eta, l0 },
+            rho,
+            DEFAULT_F,
+        )
     }
 
     /// The lane is a public hash of the key (`f = 64`).
     pub fn hash_lane(structure: S, lanes: u32, rho: RhoPolicy) -> Result<Self> {
-        Self::new(structure, PlacementPolicy::HashLane { lanes }, rho, 64)
+        Self::new(
+            structure,
+            PlacementPolicy::HashLane { lanes },
+            rho,
+            DEFAULT_F,
+        )
     }
 
     /// Ascending first fit, optionally capped (`f = 64`).
     pub fn first_fit(structure: S, cap: Option<u32>, rho: RhoPolicy) -> Result<Self> {
-        Self::new(structure, PlacementPolicy::FirstFit { cap }, rho, 64)
+        Self::new(structure, PlacementPolicy::FirstFit { cap }, rho, DEFAULT_F)
     }
 
     /// Plain Ribbon: one lane (`f = 64`).
     pub fn single(structure: S, rho: RhoPolicy) -> Result<Self> {
-        Self::new(structure, PlacementPolicy::Single, rho, 64)
+        Self::new(structure, PlacementPolicy::Single, rho, DEFAULT_F)
     }
 
     /// Another fingerprint width.
@@ -303,10 +331,10 @@ impl<S: LaneStructure> LanePlacement<S> {
         let min = self.structure.min_rows();
         let mf = m.max(1) as f64;
         let target = lane_target(&self.policy);
-        // The fill a lane reaches: the fit's own target for `fit_square`, else the paper's 0.99 (D94).
+        // The fill a lane reaches: the fit's own target for `fit_square`, else [`MODEL_FILL`] (D94).
         let fill = match self.rho {
             RhoPolicy::FitSquare { fill } => fill,
-            _ => 0.99,
+            _ => MODEL_FILL,
         };
         let rho = match self.rho {
             RhoPolicy::Explicit(r) => r,
@@ -446,8 +474,8 @@ impl<S: LaneStructure> LinearAdapter for LanePlacement<S> {
             attempts: 0,
         };
         for reseed in 0..self.max_attempts {
-            let seed = ctx.seed().derive_indexed("lane/attempt", u64::from(reseed));
-            let fp_seed = seed.derive("lane/fp");
+            let seed = ctx.seed().derive_indexed(ATTEMPT_LABEL, u64::from(reseed));
+            let fp_seed = seed.derive(FINGERPRINT_LABEL);
             let pp_s = self.structure.derive_public(&seed);
             let public_lanes: Vec<u32> = match self.policy {
                 PlacementPolicy::HashLane { lanes } => keys
@@ -563,7 +591,7 @@ impl<S: LaneStructure> LinearAdapter for LanePlacement<S> {
                 let fp = fingerprint_with(fp_seed.as_bytes(), &keys[i], self.f);
                 codec.encode(fp, &value, chunk)?;
             }
-            let free_root = ctx.seed().derive("lane/free");
+            let free_root = ctx.seed().derive(FREE_ROWS_LABEL);
             let wz = w as usize;
             let solve_lane = |mu: usize| -> Result<Vec<u16>> {
                 let ids = &placement.lanes[mu];
@@ -578,7 +606,7 @@ impl<S: LaneStructure> LinearAdapter for LanePlacement<S> {
                     rho,
                     &its,
                     &recs,
-                    &free_root.derive_indexed("lane", mu as u64),
+                    &free_root.derive_indexed(LANE_LABEL, mu as u64),
                 )
             };
             let n_lanes = placement.lanes.len();

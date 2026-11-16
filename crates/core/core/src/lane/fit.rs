@@ -14,7 +14,7 @@
 //!   trusted, not probed. Only `hi` (grown until feasible) and the bisection midpoints reach the
 //!   oracle.
 //! - **Every oracle call is recorded**, in evaluation order, in [`FitResult::candidates`].
-//! - **Bounded termination regardless of monotonicity.** The growth loop runs at most 16 times,
+//! - **Bounded termination regardless of monotonicity.** The growth loop runs at most 16 times (`FIT_MAX_GROWTHS`),
 //!   the bisection at most `ceil(log2(hi - lo))` times, and `target_load_no_bump` at most
 //!   `max_retries` times; a non-monotone oracle can only make the returned rho fail to be a true
 //!   boundary.
@@ -125,6 +125,14 @@ fn grow_by_factor(x: u32, factor: f64) -> u32 {
     u64_to_u32_saturating(f64_to_u64_saturating(grown)).max(x.saturating_add(1))
 }
 
+/// `hi` of [`fit_square`] starts at `ceil(m / (FIT_HI_INFLATION * L*))`: LanePIR's deliberate inflation of the lane
+/// budget, so that the first probe is very likely feasible (the value is the reference implementation's).
+const FIT_HI_INFLATION: f64 = 0.97;
+/// The factor by which [`fit_square`] grows `hi` while the first probe is infeasible (LanePIR's, as above).
+const FIT_GROWTH: f64 = 1.01;
+/// The most growths of `hi` in [`fit_square`]; together with [`FIT_GROWTH`] this bounds the loop.
+const FIT_MAX_GROWTHS: u32 = 16;
+
 /// `L* = max(1, round(sqrt(m / (fill * record_cells))))`, the lane budget [`fit_square`] aims at (it narrows it to
 /// `u32` by saturation). Total: a non-positive or non-finite `fill` gives 1 (the fit itself rejects such a `fill`).
 #[must_use]
@@ -201,9 +209,9 @@ pub fn fit_square<E>(
         .max(u64::from(min_rows - 1));
     let mut lo = u64_to_u32_saturating(lo_u64);
 
-    // hi = max(ceil(m / (0.97 * L*)), min_rows): deliberately inflated so it is very likely
+    // hi = max(ceil(m / (FIT_HI_INFLATION * L*)), min_rows): deliberately inflated so it is very likely
     // feasible on the first try. Derived from `target_lanes`, so there is exactly one L* in play.
-    let hi_f = (to_f64(m) / (0.97 * f64::from(target_lanes))).ceil();
+    let hi_f = (to_f64(m) / (FIT_HI_INFLATION * f64::from(target_lanes))).ceil();
     let mut hi = u64_to_u32_saturating(f64_to_u64_saturating(hi_f)).max(min_rows);
 
     // Keep the search well formed: never let `hi - lo` underflow.
@@ -213,8 +221,8 @@ pub fn fit_square<E>(
 
     let mut hi_lanes = probe(hi, &mut candidates)?;
     let mut grown = 0u32;
-    while hi_lanes > target_lanes && grown < 16 {
-        hi = grow_by_factor(hi, 1.01);
+    while hi_lanes > target_lanes && grown < FIT_MAX_GROWTHS {
+        hi = grow_by_factor(hi, FIT_GROWTH);
         hi_lanes = probe(hi, &mut candidates)?;
         grown += 1;
     }

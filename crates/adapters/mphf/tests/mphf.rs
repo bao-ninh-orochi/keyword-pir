@@ -172,8 +172,7 @@ fn duplicate_keys_are_rejected() {
                 &codec(32, 2, 9),
                 &mut BuildCtx::new(Seed::from_u64(1)),
             )
-            .err()
-            .expect("duplicate key");
+            .expect_err("duplicate key");
         assert_eq!(err.kind(), ErrorKind::InvalidParams);
     }
 }
@@ -488,8 +487,7 @@ fn limits_are_checked_before_the_duplicate_set() {
             });
             let err = a
                 .encode(&Dup, &codec(8, 1, 9), &mut ctx)
-                .err()
-                .expect("refused");
+                .expect_err("refused");
             assert_eq!(err.kind(), ErrorKind::TooLarge, "max {max}: {err}");
             assert!(ctx.phases().is_empty(), "{:?}", ctx.phases());
         }

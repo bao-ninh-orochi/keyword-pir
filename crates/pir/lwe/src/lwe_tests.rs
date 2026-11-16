@@ -334,7 +334,10 @@ fn aggregate_and_recover_sum_with_unequal_row_counts() {
         let parent = ctx(50);
         let (mut publics, mut clients, mut servers) = (Vec::new(), Vec::new(), Vec::new());
         for (j, db) in dbs.iter().enumerate() {
-            let mut c = parent.child_indexed("part", u32::try_from(j).unwrap());
+            let mut c = parent.child_indexed(
+                keyword_pir_core::seed::labels::PART,
+                u32::try_from(j).unwrap(),
+            );
             let s = pir.setup(db.clone(), &mut c, &mut rng(0)).unwrap();
             publics.push(s.public);
             clients.push(s.client);

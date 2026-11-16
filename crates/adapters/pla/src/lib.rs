@@ -17,6 +17,7 @@
 //! After the build every key's position error is checked to be at most `eps + 1`, and the
 //! build reseeds on a violation (f64 key collisions, D79). Stores with fewer than `d` keys
 //! are rejected.
+#![warn(missing_debug_implementations)]
 use keyword_pir_core::ct::ct_eq_u64_mask;
 use keyword_pir_core::{
     Adapter, AdapterBounds, AdapterPlan, Basis, BuildCtx, CellArray, EncodeReport, Encoded, Error,

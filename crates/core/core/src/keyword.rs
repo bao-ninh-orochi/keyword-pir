@@ -51,6 +51,15 @@ pub struct KeywordSetup<K: KeywordPir + ?Sized> {
     pub report: SetupReport,
 }
 
+/// Prints the report only: `cpriv` is the client's secret material and `pp`/`DB~` have no `Debug` bound.
+impl<K: KeywordPir + ?Sized> std::fmt::Debug for KeywordSetup<K> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("KeywordSetup")
+            .field("report", &self.report)
+            .finish_non_exhaustive()
+    }
+}
+
 /// A keyword PIR (paper Figs. 2, 3 and 5; Sigma_hom is the shaded lines of Fig. 3). Implemented by the four reduction types of `keyword-pir-compose`.
 ///
 /// The laws (round trip, `None` for absent keys within a Clopper-Pearson bound, plan equals built costs on payload

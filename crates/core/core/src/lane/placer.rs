@@ -175,6 +175,19 @@ pub struct Placer<S: LaneStructure> {
     stats: PlacementStats,
 }
 
+/// Prints the policy, the sizes and the statistics; the lanes and the item ids are not printed.
+impl<S: LaneStructure> std::fmt::Debug for Placer<S> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Placer")
+            .field("policy", &self.policy)
+            .field("rho", &self.rho)
+            .field("max_lanes", &self.max_lanes)
+            .field("lanes", &self.lanes.len())
+            .field("stats", &self.stats)
+            .finish_non_exhaustive()
+    }
+}
+
 fn lane_index(i: usize) -> Result<u32> {
     u32::try_from(i).map_err(|_| Error::invariant("lane index exceeds u32"))
 }
