@@ -1,10 +1,11 @@
 //! Phase-1 tests of `Mphf`: cells are fetched directly from the encoded `RelaxedDb`, with no PIR and no testkit
 //! macros. Every test runs for both algorithms.
 use keyword_pir_core::{
-    Adapter, BuildCtx, ErrorKind, KvSource, Mergeable, Partite, PayloadCodec, PickDecode,
-    PlainSpace, Probe, Seed, StoreShape, SumDecode, UnitWindowed, VecKv, Windowed, Wire,
+    Adapter, BuildCtx, ErrorKind, KvSource, Mergeable, Partite, PickDecode, Probe, Seed,
+    StoreShape, SumDecode, UnitWindowed, VecKv, Windowed, Wire,
 };
 use keyword_pir_mphf::{Mphf, MphfAlgo, MphfPublic};
+use keyword_pir_testkit::data::codec;
 
 const ALGOS: [MphfAlgo; 2] = [MphfAlgo::Phast, MphfAlgo::Fmph];
 
@@ -25,10 +26,6 @@ fn value(i: u64, len: usize) -> Vec<u8> {
 
 fn store(m: u64, len: usize) -> VecKv {
     VecKv::new(len, (0..m).map(|i| (key(i), value(i, len))).collect()).unwrap()
-}
-
-fn codec(f: u32, len: u32, kappa: u32) -> PayloadCodec {
-    PayloadCodec::new(f, len, PlainSpace::pow2(kappa).unwrap()).unwrap()
 }
 
 fn fetch(a: &Mphf, enc: &keyword_pir_core::Encoded<Mphf>, k: &[u8]) -> Option<Vec<u8>> {

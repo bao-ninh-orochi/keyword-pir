@@ -23,13 +23,10 @@ use keyword_pir_ribbon::lane::Lane;
 use keyword_pir_ribbon::lanes::RibbonLanes;
 use keyword_pir_ribbon::solve::{FreeRows, SliceRecords, solve_lane, verify_lane};
 use keyword_pir_ribbon::word::{BandWord, U256};
+use keyword_pir_testkit::data::rng_from_byte as rng;
 use rand::RngExt;
 use rand_chacha::ChaCha20Rng;
 use std::collections::HashMap;
-
-fn rng(seed: u8) -> ChaCha20Rng {
-    ChaCha20Rng::from_seed([seed; 32])
-}
 
 fn space(kappa: u32) -> PlainSpace {
     PlainSpace::pow2(kappa).unwrap()

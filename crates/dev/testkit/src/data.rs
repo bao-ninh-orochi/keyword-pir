@@ -1,7 +1,34 @@
 //! Test data and naive reference computations shared by the checks.
-use keyword_pir_core::rand_core::Rng;
-use keyword_pir_core::{CellArray, CellMatrix, PlainSpace, QueryVector, Result};
+use keyword_pir_core::rand_core::{Rng, SeedableRng};
+use keyword_pir_core::{CellArray, CellMatrix, PayloadCodec, PlainSpace, QueryVector, Result};
+use rand_chacha::ChaCha20Rng;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+
+/// The test RNG of a `u64` seed: `ChaCha20Rng::seed_from_u64(seed)`.
+#[must_use]
+pub fn rng(seed: u64) -> ChaCha20Rng {
+    ChaCha20Rng::seed_from_u64(seed)
+}
+
+/// The test RNG of a one-byte tag: `ChaCha20Rng::from_seed([tag; 32])`.
+#[must_use]
+pub fn rng_from_byte(tag: u8) -> ChaCha20Rng {
+    ChaCha20Rng::from_seed([tag; 32])
+}
+
+/// A payload codec of `f` fingerprint bits and `value_bytes`-byte values over `Z_{2^kappa}`, for tests.
+///
+/// # Panics
+/// On parameters the codec rejects (`kappa` outside `1..=16`, `f` outside `1..=64`, ...): a test bug.
+#[must_use]
+pub fn codec(f: u32, value_bytes: u32, kappa: u32) -> PayloadCodec {
+    PayloadCodec::new(
+        f,
+        value_bytes,
+        PlainSpace::pow2(kappa).expect("kappa in 1..=16"),
+    )
+    .expect("codec parameters")
+}
 
 /// A uniform value in `0..n` (`n > 0`); the modulo bias is irrelevant for test data.
 pub fn below<R: Rng + ?Sized>(rng: &mut R, n: u64) -> u64 {

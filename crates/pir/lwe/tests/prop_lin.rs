@@ -10,17 +10,13 @@ use keyword_pir_core::{
     BuildCtx, CellMatrix, IndexPir, LinearAnswerPir, PlainSpace, QueryVector, Seed,
 };
 use keyword_pir_lwe::{Centering, FrodoPir, LwePir, LweScheme, SimplePir};
-use rand_chacha::ChaCha20Rng;
-use rand_core::{Rng, SeedableRng};
+use keyword_pir_testkit::data::rng_from_byte as rng;
+use rand_core::Rng;
 
 const KAPPA: u32 = 8;
 
 /// (rho, lanes, w) for the shapes rho x omega.
 const SHAPES: [(u32, u32, u32); 5] = [(1, 1, 1), (1, 7, 1), (7, 1, 1), (64, 8, 8), (100, 3, 11)];
-
-fn rng(x: u8) -> ChaCha20Rng {
-    ChaCha20Rng::from_seed([x; 32])
-}
 
 fn naive(m: &CellMatrix, x: &[u32]) -> Vec<u16> {
     let omega = usize::try_from(m.omega()).unwrap();

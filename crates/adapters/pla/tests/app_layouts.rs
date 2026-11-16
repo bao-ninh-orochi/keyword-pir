@@ -4,10 +4,7 @@
 use keyword_pir_compose::{RowShape, WholeRows};
 use keyword_pir_core::*;
 use keyword_pir_pla::Pla;
-
-fn codec(f: u32, vb: u32, kappa: u32) -> PayloadCodec {
-    PayloadCodec::new(f, vb, PlainSpace::pow2(kappa).unwrap()).unwrap()
-}
+use keyword_pir_testkit::data::codec;
 
 fn wr(eps: u32, shape: RowShape, slack: u32) -> WholeRows<Pla> {
     WholeRows::new(Pla::new(eps, 32).unwrap(), shape, slack).unwrap()

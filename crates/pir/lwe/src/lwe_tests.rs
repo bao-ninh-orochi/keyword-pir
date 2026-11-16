@@ -7,15 +7,11 @@ use keyword_pir_core::{
     AdditivePir, Alignment, AlignmentHint, BuildCtx, CellArray, CellMatrix, DbShape, Error,
     ErrorKind, IndexPir, LinearAnswerPir, PlainSpace, Profile, QueryVector, Seed, Wire,
 };
-use rand_chacha::ChaCha20Rng;
-use rand_core::{Rng, SeedableRng};
+use keyword_pir_testkit::data::rng_from_byte as rng;
+use rand_core::Rng;
 
 use crate::scheme::{Frodo, LweScheme, Simple};
 use crate::{FrodoPir, KernelProfile, LwePir, LwePublic, ShapePolicy, SimplePir};
-
-fn rng(x: u8) -> ChaCha20Rng {
-    ChaCha20Rng::from_seed([x; 32])
-}
 
 fn space(kappa: u32) -> PlainSpace {
     PlainSpace::pow2(kappa).unwrap()
