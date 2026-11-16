@@ -94,3 +94,30 @@ fn server_databases_print_their_type_only() {
             && l.starts_with("LinearServerDb")
     );
 }
+
+/// #174: the keyword copy and the key-derived position of a client state are held in a wiping type, so a change to
+/// a plain `Vec<u8>` or `u64` stops compiling. (Memory cannot be inspected after a drop in safe Rust; the type is
+/// the checkable part of the policy in `SECURITY.md`.)
+#[test]
+fn client_states_hold_their_secrets_in_wiping_types() {
+    let g = GenericState {
+        key: key(),
+        states: vec![Loud("")],
+    };
+    let p = PartiteState {
+        key: key(),
+        states: vec![Loud("")],
+    };
+    let h = HomomorphicState {
+        key: key(),
+        states: vec![Loud("")],
+        first_pos: Zeroizing::new(1),
+    };
+    let l = LinearState {
+        key: key(),
+        state: Loud(""),
+    };
+    let keys: [&Zeroizing<Vec<u8>>; 4] = [&g.key, &p.key, &h.key, &l.key];
+    let pos: &Zeroizing<u64> = &h.first_pos;
+    assert_eq!((keys.len(), **pos), (4, 1));
+}

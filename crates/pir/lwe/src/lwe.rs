@@ -225,13 +225,22 @@ impl<S: LweScheme> LwePir<S> {
         self
     }
 
-    /// Replace the LWE dimension. Not validated here: a dimension of zero or beyond the supported range is refused
-    /// with [`Error::InvalidParams`] by the first plan, setup or `client_init` that uses it, before anything is
-    /// allocated.
+    /// Replace the LWE dimension. The builder stays infallible (the zoo and the catalogue chain it): a dimension of
+    /// zero or beyond the supported range is refused with [`Error::InvalidParams`] by the first plan, setup or
+    /// `client_init` that uses it, before anything is allocated, or earlier by [`LwePir::validate`].
     #[must_use]
     pub fn with_lwe_dim(mut self, lwe_dim: u32) -> Self {
         self.cfg.lwe_dim = lwe_dim;
         self
+    }
+
+    /// Check the configuration now instead of at the first plan or setup: the LWE dimension and the plaintext space.
+    ///
+    /// # Errors
+    /// [`Error::InvalidParams`] for an LWE dimension of zero or above the supported maximum, or a plaintext space
+    /// outside the supported range.
+    pub fn validate(&self) -> Result<()> {
+        self.lwe_params().map(|_| ())
     }
 
     /// Replace the centering; the bounds follow it.

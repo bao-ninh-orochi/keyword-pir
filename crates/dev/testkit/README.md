@@ -79,7 +79,10 @@ of one half of a multi-part check (`trips_with`) also names the half it trips, s
 it. Every property has a control, including `index_pir::state_single_use` (`Flaw::RecoverUsesLastQuery` on a
 packing mock), `additive::sizes_match` (`Flaw::AggregateLenLiar`), the linear-adapter `config_mismatch` and the
 keyword `client_from_bytes` (both in compose's controls). The halves of `wire_laws` have one `Wire` type each.
-Still without a control: the Public round-trip half of the linear-adapter `deterministic`.
-`adapter::access_count_constant` is not implemented (a plain `&[u16]` cannot count reads; sketch in
+The Public round-trip half of the linear-adapter `deterministic` has its control in compose
+(`ForgetsOnTheWire`, `linear_deterministic_catches_a_public_that_forgets_on_the_wire`), so no property is without one
+(the D96 `map_bytes` hook is not built, D137, so it has nothing to control).
+`adapter::access_count_constant` is not implemented: `Adapter::decode` takes `cells: &[&[u16]]`, a plain slice
+cannot count reads, and a counting view needs a different `decode` signature on every adapter (sketch in
 `checks/adapter.rs`, review #208). The compose controls (compiler mutants, reduction mutants, `KwMutant`) are in
 `crates/compose/compose/tests/negative_controls.rs`.

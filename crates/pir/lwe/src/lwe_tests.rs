@@ -961,6 +961,17 @@ fn flavors_defaults_info_and_alignment() {
         bad.plan(&shape).unwrap_err().kind(),
         ErrorKind::InvalidParams
     );
+    // ... or at once, through `validate` (the builder itself stays infallible).
+    assert_eq!(bad.validate().unwrap_err().kind(), ErrorKind::InvalidParams);
+    assert_eq!(
+        f.clone()
+            .with_lwe_dim(u32::MAX)
+            .validate()
+            .unwrap_err()
+            .kind(),
+        ErrorKind::InvalidParams
+    );
+    f.validate().unwrap();
     // The fast kernel is gated by the cargo feature.
     let fast = f.clone().with_kernel(KernelProfile::Fast);
     assert_eq!(fast.is_ok(), cfg!(feature = "fast-kernel"));

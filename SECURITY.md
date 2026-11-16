@@ -58,7 +58,12 @@ user data.
   leaks.
 - The LWE client wipes its secret, the negated secret, `s^T H`, the pre-rounding
   vector and the decoded vector on drop and prints none of them or the queried
-  lane. The keyword copies held by the compose reductions' states are not wiped.
+  lane. The four reductions' client states hold the keyword copy and the key-derived
+  position of Sigma_hom in `Zeroizing` and wipe them on drop, and every `Debug` of a
+  state prints neither (`crates/compose/compose/tests/debug_redacted.rs` pins the types
+  and the output). What the caller owns is not wiped: the keyword it passes in, the
+  cells `recover` returns and a `Seed`. The testkit's `MockPir` is insecure by design
+  (`INSECURE`) and the template PIR's state is a plain cell index: neither wipes anything.
 - The MPHF adapter evaluates server-supplied bytes with `ph`, whose evaluators use
   `unsafe` unchecked reads that are sound only for a self-consistent stream. The
   adapter validates the bytes first and evaluates inside `catch_unwind`, which
