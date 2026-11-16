@@ -1,0 +1,7 @@
+variant,lanes,seeds,m,e_mean,commit,machine_class,date
+any-lane,4,5,1048576,1.014679,bf4e3d6+9bd0e46,Apple M1 8 cores 16 GB (rustc 1.85.0 release),2026-11-16
+hash-lane,4,5,1048576,1.038117,bf4e3d6+9bd0e46,Apple M1 8 cores 16 GB (rustc 1.85.0 release),2026-11-16
+any-lane,16,5,1048576,1.009976,bf4e3d6+9bd0e46,Apple M1 8 cores 16 GB (rustc 1.85.0 release),2026-11-16
+hash-lane,16,5,1048576,1.035284,bf4e3d6+9bd0e46,Apple M1 8 cores 16 GB (rustc 1.85.0 release),2026-11-16
+any-lane,66,5,1048576,1.009283,bf4e3d6+9bd0e46,Apple M1 8 cores 16 GB (rustc 1.85.0 release),2026-11-16
+hash-lane,66,5,1048576,1.042403,bf4e3d6+9bd0e46,Apple M1 8 cores 16 GB (rustc 1.85.0 release),2026-11-16

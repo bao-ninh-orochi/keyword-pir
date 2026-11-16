@@ -9,7 +9,7 @@ title = "LanePIR on FrodoPIR"
 construction = "linear"
 tables = ["II", "III", "setup"]
 paper = "Table II (tab:steps), Sigma_lane; Tables III-V (App. E); setup: Table V (tab:eval-setup)"
-tags = ["paper", "table2", "table3", "setup", "tall"]
+tags = ["paper", "table2", "table3", "setup", "tall", "aws-run"]
 [pir]
 id = "frodo"
 kappa = 10

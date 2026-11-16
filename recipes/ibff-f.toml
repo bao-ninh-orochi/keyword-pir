@@ -9,7 +9,7 @@ title = "Interleaved BFF on FrodoPIR"
 construction = "partite"
 tables = ["II"]
 paper = "Table II (tab:steps), Sigma_part; Tables III-V (App. E)"
-tags = ["paper", "table2", "tall"]
+tags = ["paper", "table2", "tall", "aws-run"]
 [pir]
 id = "frodo"
 kappa = 9

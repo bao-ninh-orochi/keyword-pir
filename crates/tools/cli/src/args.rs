@@ -1,4 +1,4 @@
-//! The command line of `07` section 5, as clap derive types.
+//! The command line (`docs/cli.md`), as clap derive types.
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
 /// `keyword-pir`: compose, check and plan keyword PIRs.
@@ -117,6 +117,13 @@ pub struct ZooArgs {
     /// Print JSON
     #[arg(long)]
     pub json: bool,
+    /// Print the variant ids of the selected recipes, one per line, and nothing else (for scripts)
+    #[arg(long, conflicts_with = "json")]
+    pub variants: bool,
+    /// With `--variants`: drop the variants whose BFF/SCF arity is another number (a variant without an arity
+    /// axis stays)
+    #[arg(long, requires = "variants", value_name = "D")]
+    pub arity: Option<u32>,
 }
 
 /// The output formats of `matrix`.

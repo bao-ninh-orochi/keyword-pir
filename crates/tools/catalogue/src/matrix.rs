@@ -6,10 +6,10 @@
 //! finds the zoo recipe `lanepir-f` and the cell of `simple` finds `lanepir-s` for one row.
 use crate::convert::parse_resolved;
 use keyword_pir_core::{ConstructionKind, Result};
-use keyword_pir_recipe::Flavor;
-use keyword_pir_registry::{AdapterExpr, Registry, Verdict};
+use keyword_pir_recipe::{Construction, Flavor};
+use keyword_pir_registry::{AdapterExpr, Registry, Verdict, WhyNot};
 
-/// The rows of the matrix: every adapter expression of the zoo, the excerpt of `07` section 1.4, and the
+/// The rows of the matrix: every adapter expression of the zoo, the excerpt that `docs/compat-matrix.md` prints, and the
 /// expressions that show a refusal (`E-TAU`, `E-UNSERVABLE`).
 pub const ROWS: &[&str] = &[
     "bff{arity=3}",
@@ -50,13 +50,7 @@ pub const PIRS: [&str; 2] = ["frodo", "simple"];
 /// The id of a construction as recipes and the CLI spell it.
 #[must_use]
 pub fn construction_id(k: ConstructionKind) -> &'static str {
-    match k {
-        ConstructionKind::Generic => "generic",
-        ConstructionKind::Partite => "partite",
-        ConstructionKind::Homomorphic => "homomorphic",
-        ConstructionKind::Linear => "linear",
-        _ => "construction",
-    }
+    Construction::from_kind(k).map_or("construction", Construction::as_str)
 }
 
 /// The construction with this id.
@@ -98,4 +92,26 @@ pub fn cell(
     let (_, expr) = resolve_row(row, pir)?;
     let v = reg.evaluate(kind, pir, &expr, m)?;
     Ok((expr, v))
+}
+
+/// `Registry::why_not` for a PIR of the catalogue: the adapter suggestions are written out for the PIR's flavor
+/// (`auto` of `l0` and `rho` of `anylane` is 0 and `fit_square(0.99)` for simple, 4 and `target_load(..)` for
+/// frodo), so a suggestion that is a zoo triple is spelled like it and shows `ok (recipe)`, not `ok*`.
+///
+/// # Errors
+/// [`keyword_pir_core::Error::InvalidParams`] for an unknown PIR, and the errors of [`Registry::why_not`].
+pub fn why_not(
+    reg: &Registry,
+    kind: ConstructionKind,
+    pir: &str,
+    expr: &AdapterExpr,
+    m: u64,
+    limit: usize,
+) -> Result<WhyNot> {
+    let flavor = flavor_of(pir)
+        .ok_or_else(|| keyword_pir_core::Error::invalid(format!("unknown PIR `{pir}`")))?;
+    let canon = |e: &AdapterExpr| {
+        parse_resolved(&e.to_string(), flavor).map_or_else(|_| e.clone(), |(_, reg)| reg)
+    };
+    reg.why_not_with(kind, pir, expr, m, limit, &canon)
 }

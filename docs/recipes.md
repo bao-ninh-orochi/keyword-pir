@@ -65,7 +65,11 @@ Tags: `paper` obliges a typed zoo arm and is the bench's default selection, so t
 non-sweep recipes tagged `paper` are the 13 schemes of Table II of the final paper
 (`tab:steps`); a recipe that is not a paper row says so in its `paper` text and carries
 no `paper` tag (`chalamet-f`, `liang-mphf-*`, `hashlane-ribbon-*`). The `table2` and
-`table3` tags still partition the bench's report into the draft's two tables.
+`table3` tags still partition the bench's report into the draft's two tables. The `aws-run` tag names the
+13 recipes of the AWS paper run (`results/aws-20261011`); `scripts/cloud/run-set.sh` takes its 26 answer variants
+(and the 13 per size of the setup sets) from `keyword-pir zoo --tag aws-run --variants --arity 3` instead of a list
+of its own, and a test ties that output to the archived `run-set.done` files. Tags are not hashed, so adding one
+never changes a recipe hash.
 
 ## Resolution
 

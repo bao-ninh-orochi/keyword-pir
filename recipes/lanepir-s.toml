@@ -9,7 +9,7 @@ title = "LanePIR on SimplePIR"
 construction = "linear"
 tables = ["II", "III", "setup"]
 paper = "Table II (tab:steps), Sigma_lane; Tables III-V (App. E); setup: Table V (tab:eval-setup)"
-tags = ["paper", "table2", "table3", "setup", "square"]
+tags = ["paper", "table2", "table3", "setup", "square", "aws-run"]
 [pir]
 id = "simple"
 kappa = 9

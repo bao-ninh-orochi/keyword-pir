@@ -1,7 +1,7 @@
 # Same composition as chalamet-layout-f with f=32 (the authors' fingerprint), D48.
 # Not a row of the final paper: its baselines use f = 64 for every adapter, and only the layout (chalamet-layout-f) appears. Kept for the drift pair
-# CHAL-F (09 sec 10) against the authors' code, and tagged table3 for the bench's report. IDs: T3-CHAL-F-*.
-# Drift pair CHAL-F (09 sec 10): the authors' code is the external twin.
+# CHAL-F (`docs/bench.md`, "drift") against the authors' code, and tagged table3 for the bench's report. IDs: T3-CHAL-F-*.
+# Drift pair CHAL-F (`docs/bench.md`): the authors' code is the external twin.
 schema = "keyword-pir/recipe/v1"
 [recipe]
 id = "chalamet-f"

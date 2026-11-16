@@ -9,7 +9,7 @@ title = "RisePIR (d-ary SCF) on SimplePIR"
 construction = "partite"
 tables = ["III"]
 paper = "Table II (tab:steps), RisePIR; Tables III-V (App. E)"
-tags = ["paper", "table3", "square"]
+tags = ["paper", "table3", "square", "aws-run"]
 [pir]
 id = "simple"
 kappa = 9

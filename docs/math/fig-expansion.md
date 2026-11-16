@@ -41,17 +41,33 @@ lane by a public hash, so the fullest lane (balls into bins, spread about `sqrt(
   configuration, `beta = 128`, `eta = 4`, `l0 = 0`, at `m = 2^14`, `L` in 4 and 16, three seeds: the chosen lane keeps
   `e` at most 1.02 and the hashed lane needs at least 0.01 more) and its `#[ignore]` variant
   `paper_configuration_chosen_lane_is_near_one_and_hashed_lane_is_worse` (`m = 2^20`, `L` in 4, 16 and 66, five
-  seeds; minutes in a release build)
+  seeds; 136 s in a release build, run once on 2026-11-16, values in `docs/data/fig_expansion.keyword-pir.csv`)
 
 ## Scale
 
 The default test uses `m = 2^12`, `L` in {4, 16} and five seeds. The `m = 2^14` point is a pair of `#[ignore]`
 variants (about 85 s and 15 s), passed once by hand. The paper's own scale, `m = 10^6`, is the `expand`
-subcommand of the bench (`expand.rs`); its numbers are a bench output, not a test result. **No paper-scale
-expansion CSV exists in this repository:** the archived AWS run (`results/aws-20261011`) has no `expansion.csv`
-(`REPRODUCIBILITY.md`, "Not claimed"), so the values of the paper's Figure 7 are not reproduced from an archived output
-and are not mechanically checked here; the `#[ignore]` variant at `m = 2^20` checks only the claim's thresholds (the
-chosen lane at most 1.02, the hashed lane at least 0.01 above it), by hand.
+subcommand of the bench (`expand.rs`); its numbers are a bench output, not a test result. **The repository holds no
+output of `expand` and the archived AWS run (`results/aws-20261011`) has no `expansion.csv`** (`REPRODUCIBILITY.md`,
+"Not claimed"), so the values of the paper's Figure 7 (`docs/data/e2_expansion.paper.csv`, produced outside this
+repository) are not reproduced from an archived output and are not mechanically checked here.
+
+What the repository does hold is one run of the `#[ignore]` variant at `m = 2^20`, distinct from the paper's figure
+data: `docs/data/fig_expansion.keyword-pir.csv` (means of five seeds; commit, machine class and date are in its
+columns). Command: `cargo test --release -p keyword-pir-ribbon --test fig_expansion -- --ignored --test-threads=1
+--nocapture paper_configuration_chosen_lane_is_near_one_and_hashed_lane_is_worse`; it passed in 136 s. Next to the
+paper's `e_mean` (the range of its five seeds in brackets):
+
+| `L` | any-lane, here | any-lane, paper | hash-lane, here | hash-lane, paper |
+|---|---|---|---|---|
+| 4 | 1.0147 | 1.0128 (1.0078 to 1.0184) | 1.0381 | 1.0367 (1.0255 to 1.0561) |
+| 16 | 1.0100 | 1.0095 (1.0066 to 1.0123) | 1.0353 | 1.0353 (1.0287 to 1.0415) |
+| 66 | 1.0093 | 1.0089 (1.0082 to 1.0094) | 1.0424 | 1.0426 (1.0322 to 1.0530) |
+
+The test asserts only the claim's thresholds; the table is a comparison by eye, not a gate (the `report
+--figure-baseline` check of `docs/bench.md` still has not been run against a keyword-pir `expansion.csv`). The two
+columns come from different code and different seeds, so equal means are not expected; the `m = 2^20` point is
+not the paper's `m = 10^6`.
 
 ## Known gaps
 

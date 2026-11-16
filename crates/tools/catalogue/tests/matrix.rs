@@ -1,4 +1,4 @@
-//! The compatibility matrix on the real catalogue: the codes of `07` section 1.4, the zoo, and layer 4 of D33
+//! The compatibility matrix on the real catalogue: the codes of `docs/compat-matrix.md`, the zoo, and layer 4 of D33
 //! (`matrix_agrees_with_erased_build`).
 mod common;
 use common::*;
@@ -21,7 +21,7 @@ fn text(row: &str, kind: ConstructionKind, pir: &str) -> String {
     }
 }
 
-/// The cells `07` section 1.4 prints, with its codes. `interleave(ribbon{beta=32})` is `beta=64` here (the plain
+/// The cells `docs/compat-matrix.md` prints, with its codes. `interleave(ribbon{beta=32})` is `beta=64` here (the plain
 /// Ribbon sizes a band of 32 only without its default load, D80 (3)); the codes do not depend on the width.
 #[test]
 fn matrix_reproduces_the_codes_of_07() {
@@ -212,17 +212,27 @@ fn the_why_not_recipe_fails_with_its_code() {
     assert!(e.to_string().contains("Misaligned"), "{e}");
 }
 
+/// The zoo recipe of the adapter suggestion spelled `spelling`; fails if there is no such suggestion.
+fn recipe_of(w: &keyword_pir_registry::WhyNot, spelling: &str) -> Option<String> {
+    use keyword_pir_registry::Edit;
+    let s = w
+        .suggestions
+        .iter()
+        .find(|s| matches!(&s.edit, Edit::Adapter(e) if e.to_string() == spelling))
+        .unwrap_or_else(|| panic!("`{spelling}` is not suggested: {:?}", w.suggestions));
+    s.verdict.recipe.clone()
+}
+
 /// `why-not` also suggests compilers whose parameter has no default (`wholerows{shape}`, `hashlane{lanes}`): the
 /// KPIR-index layout is the neighbour of `linear simple pla{..}`, and `hashlane(ribbon)` of a probe-shaped root.
 #[test]
 fn why_not_suggests_compilers_with_a_required_parameter() {
+    use keyword_pir_catalogue::matrix::why_not;
     use keyword_pir_registry::Edit;
     let r = registry();
     let (expr, _) = keyword_pir_catalogue::parse_resolved("pla{eps=4}", Flavor::Simple).unwrap();
     let expr = keyword_pir_catalogue::to_registry_expr(&expr).unwrap();
-    let w = r
-        .why_not(ConstructionKind::Linear, "simple", &expr, M, 50)
-        .unwrap();
+    let w = why_not(&r, ConstructionKind::Linear, "simple", &expr, M, 50).unwrap();
     assert_eq!(
         w.verdict.code.map(keyword_pir_registry::Code::as_str),
         Some("E-LINEAR-NEEDED")
@@ -245,13 +255,41 @@ fn why_not_suggests_compilers_with_a_required_parameter() {
         w.suggestions.iter().all(|s| s.verdict.is_valid()),
         "every suggestion is valid"
     );
+    // the suggestion is the zoo triple of `kpir-index-s`, not `ok*`
+    assert_eq!(
+        recipe_of(&w, "wholerows{shape=kpir,slack=1}(pla{eps=4,f=64})").as_deref(),
+        Some("kpir-index-s")
+    );
 
     let (expr, _) =
         keyword_pir_catalogue::parse_resolved("ribbon{beta=128}", Flavor::Simple).unwrap();
     let expr = keyword_pir_catalogue::to_registry_expr(&expr).unwrap();
-    let w = r
-        .why_not(ConstructionKind::Linear, "simple", &expr, M, 50)
-        .unwrap();
+    let w = why_not(&r, ConstructionKind::Linear, "simple", &expr, M, 50).unwrap();
+    // the anylane suggestion carries the flavor's defaults: SimplePIR's, then FrodoPIR's
+    assert_eq!(
+        recipe_of(
+            &w,
+            "anylane{eta=4,l0=0,rho=fit_square(0.99)}(ribbon{beta=128,f=64})"
+        )
+        .as_deref(),
+        Some("lanepir-s")
+    );
+    let (expr, _) =
+        keyword_pir_catalogue::parse_resolved("ribbon{beta=128}", Flavor::Frodo).unwrap();
+    let expr = keyword_pir_catalogue::to_registry_expr(&expr).unwrap();
+    let wf = why_not(&r, ConstructionKind::Linear, "frodo", &expr, M, 50).unwrap();
+    assert_eq!(
+        recipe_of(
+            &wf,
+            "anylane{eta=4,l0=4,rho=target_load(0.99,0.0025,8)}(ribbon{beta=128,f=64})"
+        )
+        .as_deref(),
+        Some("lanepir-f")
+    );
+    assert_eq!(
+        recipe_of(&wf, "hashlane{lanes=4}(ribbon{beta=128,f=64})").as_deref(),
+        Some("hashlane-ribbon-f")
+    );
     let spelled: Vec<String> = w
         .suggestions
         .iter()

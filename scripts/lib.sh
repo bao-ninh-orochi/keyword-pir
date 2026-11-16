@@ -139,6 +139,11 @@ run_bb() {
   cargo run --locked -q --release -p keyword-pir-bench -- "$@"
 }
 
+# run_cli <subcommand> [args...]: the keyword-pir binary (the recipe registry's other reader).
+run_cli() {
+  cargo run --locked -q --release -p keyword-pir-cli -- "$@"
+}
+
 # load_recipes: defines KWPIR_T2_VARIANTS (23), KWPIR_T3_VARIANTS (12),
 # KWPIR_SETUP_VARIANTS (4), KWPIR_DEV_VARIANTS, KWPIR_MOCK_VARIANTS and
 # KWPIR_PAPER_RECIPES (not read by any script) from the recipe files (`keyword-pir-bench list --format sh`), so no script mirrors the

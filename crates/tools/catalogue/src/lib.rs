@@ -70,12 +70,7 @@ pub fn builtin() -> Registry {
 /// The construction a recipe names, in the registry's terms.
 #[must_use]
 pub fn construction_kind(c: Construction) -> ConstructionKind {
-    match c {
-        Construction::Generic => ConstructionKind::Generic,
-        Construction::Partite => ConstructionKind::Partite,
-        Construction::Homomorphic => ConstructionKind::Homomorphic,
-        Construction::Linear => ConstructionKind::Linear,
-    }
+    c.kind()
 }
 
 /// Register the zoo triples of `recipes`: for every variant of every keyword recipe that is not a documented

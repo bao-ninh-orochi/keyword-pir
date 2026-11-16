@@ -186,6 +186,9 @@ fn paper_configuration_chosen_lane_is_near_one_and_hashed_lane_is_worse_small() 
 #[ignore = "heavy: paper scale, minutes"]
 fn paper_configuration_chosen_lane_is_near_one_and_hashed_lane_is_worse() {
     for (lanes, e_any, e_hash) in paper_config(1 << 20, &[4, 16, 66], 5) {
+        // the means, for `docs/data/fig_expansion.keyword-pir.csv` (`-- --nocapture` shows them)
+        println!("ROW any-lane,{lanes},5,{},{e_any:.6}", 1u32 << 20);
+        println!("ROW hash-lane,{lanes},5,{},{e_hash:.6}", 1u32 << 20);
         assert!(e_any <= 1.02, "L = {lanes}: any-lane e = {e_any}");
         assert!(
             e_hash - e_any >= 0.01,

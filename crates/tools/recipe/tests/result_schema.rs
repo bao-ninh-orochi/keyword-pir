@@ -147,6 +147,10 @@ fn the_comma_mapping() {
     );
     assert!(csv_field("a\nb").is_err());
     assert!(csv_field("a\rb").is_err());
+    // the non-failing form is the same mapping, and the variant id's CSV spelling uses it
+    assert_eq!(csv_escape(expr), f);
+    let v: keyword_pir_recipe::VariantId = "kpir-kvs-f@1024,d4".parse().unwrap();
+    assert_eq!(v.to_csv(), csv_escape(&v.to_string()));
 }
 
 #[test]

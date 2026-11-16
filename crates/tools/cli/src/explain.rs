@@ -421,7 +421,7 @@ fn estimate_csv(t: &Target, c: &CostReport) -> String {
     let vals = [
         construction_id(t.kind).to_string(),
         c.pir.clone(),
-        c.adapter.replace(',', ";"),
+        keyword_pir_recipe::result::csv_escape(&c.adapter),
         c.m.to_string(),
         c.value_bytes.to_string(),
         c.kappa.to_string(),

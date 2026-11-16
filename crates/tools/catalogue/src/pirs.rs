@@ -3,7 +3,7 @@ use crate::convert::uint;
 use keyword_pir_core::{Caps, DbShape, Error, IndexPir, PlainSpace, Plan, Result};
 use keyword_pir_erased::{DynPir, erase};
 use keyword_pir_lwe::{Frodo, LwePir, LweScheme, ShapePolicy as LweShape, Simple};
-use keyword_pir_recipe::ShapePolicy;
+use keyword_pir_recipe::{ShapePolicy, ValueError};
 use keyword_pir_registry::{
     Cite, Maturity, ParamDefault, ParamMap, ParamSpec, ParamTy, Registry, ShapeSupport,
     declare_index_pir,
@@ -57,7 +57,7 @@ pub fn lwe_pir<S: LweScheme>(p: &ParamMap) -> Result<LwePir<S>> {
         .str("shape")
         .unwrap_or("auto")
         .parse()
-        .map_err(Error::invalid)?;
+        .map_err(|e: ValueError| Error::invalid(e.to_string()))?;
     Ok(match shape {
         ShapePolicy::Auto => pir,
         ShapePolicy::OnePerRow => pir.with_shape(LweShape::OnePerRow),

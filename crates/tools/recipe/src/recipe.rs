@@ -8,7 +8,7 @@
 //! Sweeps (`kind = "sweep"`) carry a `[sweep]` table whose `driver` is one of
 //! `expand`, `setup`, `appb`, `plan`; each driver has its own strict field set.
 
-use crate::error::{RecipeError, Result};
+use crate::error::{RecipeError, Result, ValueError};
 use crate::expr::{AdapterExpr, Flavor};
 use crate::pins::{self, PinTable};
 use keyword_pir_core::Seed;
@@ -77,7 +77,7 @@ impl VariantId {
     /// The id as written inside a CSV field: `,` becomes `;` (D81 (1)).
     #[must_use]
     pub fn to_csv(&self) -> String {
-        self.to_string().replace(',', ";")
+        crate::result::csv_escape(&self.to_string())
     }
 
     /// Inverse of [`to_csv`](Self::to_csv).
@@ -168,18 +168,43 @@ impl Construction {
     }
 }
 
-impl FromStr for Construction {
-    type Err = String;
+impl Construction {
+    /// The construction in the framework's terms: the one table of the four ids.
+    #[must_use]
+    pub fn kind(self) -> keyword_pir_core::ConstructionKind {
+        use keyword_pir_core::ConstructionKind as K;
+        match self {
+            Construction::Generic => K::Generic,
+            Construction::Partite => K::Partite,
+            Construction::Homomorphic => K::Homomorphic,
+            Construction::Linear => K::Linear,
+        }
+    }
 
-    fn from_str(s: &str) -> std::result::Result<Self, String> {
+    /// The recipe's name of a framework construction (`None` for a kind that no recipe can name).
+    #[must_use]
+    pub fn from_kind(k: keyword_pir_core::ConstructionKind) -> Option<Construction> {
+        use keyword_pir_core::ConstructionKind as K;
+        match k {
+            K::Generic => Some(Construction::Generic),
+            K::Partite => Some(Construction::Partite),
+            K::Homomorphic => Some(Construction::Homomorphic),
+            K::Linear => Some(Construction::Linear),
+            _ => None,
+        }
+    }
+}
+
+impl FromStr for Construction {
+    type Err = ValueError;
+
+    fn from_str(s: &str) -> std::result::Result<Self, ValueError> {
         match s {
             "generic" => Ok(Construction::Generic),
             "partite" => Ok(Construction::Partite),
             "homomorphic" => Ok(Construction::Homomorphic),
             "linear" => Ok(Construction::Linear),
-            _ => Err(format!(
-                "construction must be generic, partite, homomorphic or linear, not `{s}`"
-            )),
+            _ => Err(ValueError::Construction { found: s.into() }),
         }
     }
 }
@@ -251,9 +276,9 @@ impl fmt::Display for ShapePolicy {
 }
 
 impl FromStr for ShapePolicy {
-    type Err = String;
+    type Err = ValueError;
 
-    fn from_str(s: &str) -> std::result::Result<Self, String> {
+    fn from_str(s: &str) -> std::result::Result<Self, ValueError> {
         match s {
             "auto" => Ok(ShapePolicy::Auto),
             "one_per_row" => Ok(ShapePolicy::OnePerRow),
@@ -264,9 +289,7 @@ impl FromStr for ShapePolicy {
                 .and_then(|n| n.parse::<u32>().ok())
                 .filter(|n| *n > 0)
                 .map(ShapePolicy::Lanes)
-                .ok_or_else(|| {
-                    format!("shape must be one_per_row, square, lanes(L) or auto, not `{s}`")
-                }),
+                .ok_or_else(|| ValueError::Shape { found: s.into() }),
         }
     }
 }
@@ -287,6 +310,10 @@ pub enum Profile {
     /// Threads only (D43); reported separately.
     Fast,
 }
+
+/// The refusal of `profile = "fast"`: no path maps a recipe's profile onto the LWE kernel, so such a recipe would run
+/// the reference kernel and be labelled `fast` (D123). The zoo and the catalogue both refuse with this text.
+pub const FAST_PROFILE_REFUSAL: &str = "profile fast (no path from a recipe to the fast kernel)";
 
 impl Profile {
     /// `reference` or `fast`.
@@ -1215,25 +1242,26 @@ fn label_root() -> Seed {
 /// Parse a master seed: `label:<text>` (derived from a fixed root) or `0x` + 64 hex digits.
 ///
 /// # Errors
-/// A message naming what is wrong.
-pub fn parse_master_seed(s: &str) -> std::result::Result<Seed, String> {
+/// [`ValueError::SeedLabelEmpty`], [`ValueError::SeedHex`] or [`ValueError::SeedForm`].
+pub fn parse_master_seed(s: &str) -> std::result::Result<Seed, ValueError> {
     if let Some(label) = s.strip_prefix("label:") {
         if label.is_empty() {
-            return Err("seed label is empty".into());
+            return Err(ValueError::SeedLabelEmpty);
         }
         return Ok(label_root().derive(label));
     }
     if let Some(hex) = s.strip_prefix("0x") {
         if hex.len() != 64 || !hex.bytes().all(|c| c.is_ascii_hexdigit()) {
-            return Err("a hex seed is 0x followed by 64 hex digits (32 bytes)".into());
+            return Err(ValueError::SeedHex);
         }
         let mut b = [0u8; 32];
         for (i, out) in b.iter_mut().enumerate() {
-            *out = u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).map_err(|e| e.to_string())?;
+            *out =
+                u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).map_err(|_| ValueError::SeedHex)?;
         }
         return Ok(Seed::from_bytes(b));
     }
-    Err("seeds.master must be `label:<text>` or `0x` + 64 hex digits".into())
+    Err(ValueError::SeedForm)
 }
 
 fn build(base: &str, variant: &VariantId, raw: RawFile) -> Result<ResolvedRecipe> {
@@ -1262,7 +1290,7 @@ fn build(base: &str, variant: &VariantId, raw: RawFile) -> Result<ResolvedRecipe
         }
     }
     let construction = match &meta.construction {
-        Some(c) => Some(c.parse::<Construction>().map_err(e)?),
+        Some(c) => Some(c.parse::<Construction>().map_err(|x| e(x.to_string()))?),
         None => None,
     };
     let pir = match raw.pir {
@@ -1302,7 +1330,7 @@ fn build(base: &str, variant: &VariantId, raw: RawFile) -> Result<ResolvedRecipe
             };
             let shape = match &p.shape {
                 None => ShapePolicy::Auto,
-                Some(s) => s.parse::<ShapePolicy>().map_err(e)?,
+                Some(s) => s.parse::<ShapePolicy>().map_err(|x| e(x.to_string()))?,
             };
             Some(ResolvedPir {
                 kind,
@@ -1364,7 +1392,7 @@ fn build(base: &str, variant: &VariantId, raw: RawFile) -> Result<ResolvedRecipe
             )));
         }
     };
-    let seed = parse_master_seed(&raw.seeds.master).map_err(e)?;
+    let seed = parse_master_seed(&raw.seeds.master).map_err(|x| e(x.to_string()))?;
     let profile = match raw.profile.as_ref().map(|p| p.name.as_str()) {
         Some("reference") => Profile::Reference,
         Some("fast") => Profile::Fast,

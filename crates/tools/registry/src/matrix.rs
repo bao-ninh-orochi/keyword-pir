@@ -96,7 +96,7 @@ pub struct AdapterDesc {
     pub hint: Option<ShapeHint>,
 }
 
-/// The stable codes of `07` section 1.4. `ProbeNeeded` is this implementation's name for the cell the table
+/// The stable codes of the compatibility matrix (`docs/compat-matrix.md`). `ProbeNeeded` is this implementation's name for the cell the table
 /// prints as a bare `no` when a linear adapter meets a probe construction.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Code {
@@ -274,8 +274,11 @@ pub fn shape_code(wanted: AdapterShape) -> Code {
 }
 
 impl Registry {
-    /// Fold `expr` through the compiler functors. Unknown ids and invalid parameters are `Err`; a compiler whose
-    /// requirements the input does not meet is `Ok(Err((code, detail)))`, which the matrix prints as `no`.
+    /// Fold `expr` through the compiler functors. A compiler whose requirements the input does not meet is
+    /// `Ok(Err((code, detail)))`, which the matrix prints as `no`.
+    ///
+    /// # Errors
+    /// [`Error::InvalidParams`] for an unknown id or an invalid parameter.
     pub fn resolve(
         &self,
         expr: &AdapterExpr,
@@ -362,6 +365,10 @@ impl Registry {
     }
 
     /// Evaluate one triple `(construction, PIR id, adapter expression)` at the reference store size `ref_m`.
+    ///
+    /// # Errors
+    /// [`Error::InvalidParams`] for a construction that is not registered, an unknown PIR id, or what
+    /// [`Registry::resolve`] returns; a refused combination is `Ok` with a `no` verdict.
     pub fn evaluate(
         &self,
         kind: ConstructionKind,

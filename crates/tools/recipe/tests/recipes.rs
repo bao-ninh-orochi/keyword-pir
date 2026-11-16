@@ -1,6 +1,7 @@
 //! Every `recipes/*.toml` parses, expands and resolves; ids, overrides, hashing, seeds.
 mod common;
 use common::*;
+use keyword_pir_recipe::pins::PIN_KEYS;
 use keyword_pir_recipe::recipe::{Sweep, parse_master_seed};
 use keyword_pir_recipe::{Construction, DeltaTarget, PirKind, Recipe, VariantId};
 use std::collections::BTreeSet;
@@ -190,9 +191,6 @@ fn the_aws_recipes_carry_their_per_variant_kappa() {
         Some("hashbins{mean_load=33,f=64}")
     );
 }
-
-/// The pin keys the bench writes (`PIN_KEYS` of `keyword-pir-bench`).
-const PIN_KEYS: [&str; 5] = ["n_cells", "rho", "lanes", "map_bytes", "expansion"];
 
 /// The recipes whose paper-scale pins were written for the AWS run (D115).
 const PINNED_RECIPES: [&str; 13] = [
@@ -418,6 +416,30 @@ fn dev_scale_override_changes_only_m() {
     );
     assert_eq!(d.with_store_m(1_000_000).unwrap().hash(), x.hash());
     assert!(x.with_store_m(0).is_err());
+}
+
+#[test]
+fn value_errors_keep_their_texts() {
+    use keyword_pir_recipe::{Construction, ShapePolicy, ValueError};
+    assert_eq!(
+        "bogus".parse::<Construction>(),
+        Err(ValueError::Construction {
+            found: "bogus".into()
+        })
+    );
+    assert_eq!(
+        "lanes(0)".parse::<ShapePolicy>().unwrap_err().to_string(),
+        "shape must be one_per_row, square, lanes(L) or auto, not `lanes(0)`"
+    );
+    assert_eq!(parse_master_seed("label:"), Err(ValueError::SeedLabelEmpty));
+    assert_eq!(
+        parse_master_seed("0x12").unwrap_err().to_string(),
+        "a hex seed is 0x followed by 64 hex digits (32 bytes)"
+    );
+    assert_eq!(
+        parse_master_seed("plain").unwrap_err().to_string(),
+        "seeds.master must be `label:<text>` or `0x` + 64 hex digits"
+    );
 }
 
 #[test]

@@ -56,6 +56,8 @@ every `Answer` time from one session, and why a comparison never mixes rows of t
 The run is one tag, three sets and two instances. The sets are driven by `scripts/cloud/run-set.sh` (D115), which
 runs the bench targets directly and writes `machine.md`, `toolchain.txt`, `run_id`, `run-set.log`,
 `run-set.done`, `run-set.failed` and `run.json` into its results directory.
+The variants of the sets are not listed in the script: they are the variants of the recipes tagged `aws-run`
+(`keyword-pir zoo --tag aws-run --variants --arity 3`), and a test ties that list to the archived run.
 
 | Set | Instance | What it runs | Logged wall clock | Peak RSS |
 |---|---|---|---|---|

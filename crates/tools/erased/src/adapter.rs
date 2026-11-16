@@ -95,6 +95,11 @@ impl AdapterCaps {
             .map(|(_, n)| *n)
     }
 
+    /// The names of every flag, in the order of [`AdapterCaps::names`].
+    pub fn all_names() -> Vec<&'static str> {
+        Self::NAMES.iter().map(|(_, n)| *n).collect()
+    }
+
     /// The names of the set flags, in a fixed order.
     pub fn names(self) -> Vec<&'static str> {
         Self::NAMES
@@ -140,6 +145,9 @@ pub trait ErasedAdapter: Send + Sync {
     /// [`Adapter::cell_width`].
     fn cell_width(&self, codec: &PayloadCodec) -> u32;
     /// [`Adapter::encode`].
+    ///
+    /// # Errors
+    /// As [`Adapter::encode`].
     fn encode(
         &self,
         kv: &dyn KvSource,
@@ -147,30 +155,66 @@ pub trait ErasedAdapter: Send + Sync {
         ctx: &mut BuildCtx,
     ) -> Result<ErasedEncoded>;
     /// Decode and validate the inner encoding of a `pp_R` once.
+    ///
+    /// # Errors
+    /// [`Error::Wire`] for a corrupt or truncated encoding, [`Error::Mismatch`] for one of another type.
     fn bind_public(&self, bytes: &[u8]) -> Result<DynPublic>;
     /// [`Adapter::codec`].
+    ///
+    /// # Errors
+    /// As [`Adapter::codec`], and [`Error::Mismatch`] for a public of another type.
     fn codec(&self, pp: &DynPublic) -> Result<PayloadCodec>;
     /// [`Adapter::geometry`].
+    ///
+    /// # Errors
+    /// As [`Adapter::geometry`], and [`Error::Mismatch`] for a public of another type.
     fn geometry(&self, pp: &DynPublic) -> Result<Geometry>;
     /// [`Adapter::part_len`].
+    ///
+    /// # Errors
+    /// As [`Adapter::part_len`], and [`Error::Mismatch`] for a public of another type.
     fn part_len(&self, pp: &DynPublic, part: u32) -> Result<u64>;
     /// [`Adapter::locate`].
+    ///
+    /// # Errors
+    /// As [`Adapter::locate`], and [`Error::Mismatch`] for a public of another type.
     fn locate(&self, pp: &DynPublic, key: &[u8], out: &mut Vec<Probe>) -> Result<()>;
     /// [`Adapter::decode`].
+    ///
+    /// # Errors
+    /// As [`Adapter::decode`], and [`Error::Mismatch`] for a public of another type.
     fn decode(&self, pp: &DynPublic, key: &[u8], cells: &[&[u16]]) -> Result<Option<Vec<u8>>>;
     /// [`Adapter::bounds`].
+    ///
+    /// # Errors
+    /// As [`Adapter::bounds`], and [`Error::Mismatch`] for a public of another type.
     fn bounds(&self, pp: &DynPublic) -> Result<AdapterBounds>;
     /// [`Adapter::plan`].
     fn plan(&self, shape: StoreShape, codec: &PayloadCodec) -> AdapterPlan;
     /// [`Windowed::window`].
+    ///
+    /// # Errors
+    /// As [`Windowed::window`], and [`Error::Mismatch`] for a public of another type.
     fn window(&self, pp: &DynPublic) -> Result<Window>;
     /// [`PickDecode::candidate_slots`].
+    ///
+    /// # Errors
+    /// As [`PickDecode::candidate_slots`], and [`Error::Mismatch`] for a public of another type.
     fn candidate_slots(&self, pp: &DynPublic) -> Result<usize>;
     /// [`SumDecode::coefficients`].
+    ///
+    /// # Errors
+    /// As [`SumDecode::coefficients`], and [`Error::Mismatch`] for a public of another type.
     fn coefficients(&self, pp: &DynPublic, key: &[u8], out: &mut [u16]) -> Result<()>;
     /// [`SumDecode::check`].
+    ///
+    /// # Errors
+    /// As [`SumDecode::check`], and [`Error::Mismatch`] for a public of another type.
     fn check(&self, pp: &DynPublic, key: &[u8], merged: &[u16]) -> Result<Option<Vec<u8>>>;
     /// [`Mergeable::merge`].
+    ///
+    /// # Errors
+    /// As [`Mergeable::merge`], and [`Error::Mismatch`] for a public of another type.
     fn merge(&self, pp: &DynPublic, cells: &[&[u16]], out: &mut [u16]) -> Result<()>;
     /// [`Mergeable::slot_aligned`]; `false` without the capability.
     fn slot_aligned(&self) -> bool;
@@ -423,15 +467,20 @@ impl DynAdapter {
         self.0.caps()
     }
 
-    /// Decode and validate the inner encoding of a `pp_R` and cache it. A corrupt or foreign encoding is
-    /// [`Error::Wire`] or [`Error::Mismatch`].
+    /// Decode and validate the inner encoding of a `pp_R` and cache it.
+    ///
+    /// # Errors
+    /// [`Error::Wire`] for a corrupt or truncated encoding, [`Error::Mismatch`] for one of another type.
     pub fn bind_public(&self, bytes: &[u8]) -> Result<DynPublic> {
         self.0.bind_public(bytes)
     }
 
-    /// Bind a public that arrived as raw bytes: its declared `payload_len` must equal the bound value's
-    /// ([`Error::Wire`] otherwise). A bound public must be of this adapter ([`Error::Mismatch`] otherwise) and is
-    /// returned as is (shared).
+    /// Bind a public that arrived as raw bytes: its declared `payload_len` must equal the bound value's. A bound
+    /// public must be of this adapter and is returned as is (shared).
+    ///
+    /// # Errors
+    /// [`Error::Wire`] when the declared `payload_len` differs from the bound value's, [`Error::Mismatch`] for a
+    /// bound public of another type.
     pub fn bind(&self, pp: &DynPublic) -> Result<DynPublic> {
         pp.bind_with(
             |bytes| self.bind_public(bytes),
@@ -619,7 +668,10 @@ macro_rules! checked_newtype {
             /// The capabilities `try_new` checks.
             pub const REQUIRED: AdapterCaps = $req;
 
-            /// Checked conversion: [`Error::Unsupported`] naming the first missing capability.
+            /// Checked conversion of an erased adapter.
+            ///
+            /// # Errors
+            /// [`Error::Unsupported`] naming the first missing capability.
             pub fn try_new(a: DynAdapter) -> Result<Self> {
                 match a.caps().first_missing(Self::REQUIRED) {
                     None => Ok($name(a)),

@@ -9,7 +9,7 @@ title = "KPIR^hash on SimplePIR"
 construction = "generic"
 tables = ["II"]
 paper = "Table II (tab:steps), KPIR^hash; Tables III-V (App. E)"
-tags = ["paper", "square"]
+tags = ["paper", "square", "aws-run"]
 [pir]
 id = "simple"
 kappa = 9

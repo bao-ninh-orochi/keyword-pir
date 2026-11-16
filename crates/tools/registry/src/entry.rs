@@ -339,7 +339,7 @@ fn construction_meta(id: &'static str, name: &'static str, summary: &'static str
     }
 }
 
-/// The four reductions with the requirements of `07` section 1.4 step 2. They are framework entries, not
+/// The four reductions with the requirements of the compatibility matrix (`docs/compat-matrix.md`). They are framework entries, not
 /// plugins, so the registry itself can supply them.
 pub fn standard_constructions() -> [ConstructionEntry; 4] {
     let probe = |caps| AdapterRequirement {

@@ -191,17 +191,25 @@ fn a_lying_declaration_is_caught_by_the_probe() {
     let honest = adapters::bff_decl::entry().caps;
     check::adapter_caps_agree("bff", honest, probed).expect("the shipped declaration is honest");
     let under = honest.difference(AdapterCaps::MERGEABLE);
-    let e = check::adapter_caps_agree("bff", under, probed).unwrap_err();
+    let e = check::adapter_caps_agree("bff", under, probed)
+        .unwrap_err()
+        .to_string();
     assert!(e.contains("under-claims") && e.contains("mergeable"), "{e}");
     let over = honest.union(AdapterCaps::PARTITE);
-    let e = check::adapter_caps_agree("bff", over, probed).unwrap_err();
+    let e = check::adapter_caps_agree("bff", over, probed)
+        .unwrap_err()
+        .to_string();
     assert!(e.contains("over-claims") && e.contains("partite"), "{e}");
 
     let probed = probe_pir_caps!(keyword_pir_lwe::LwePir<keyword_pir_lwe::Frodo>);
     assert!(check::pir_caps_agree("frodo", pirs::frodo_decl::entry().caps, probed).is_ok());
-    let e = check::pir_caps_agree("frodo", Caps::ADDITIVE, probed).unwrap_err();
+    let e = check::pir_caps_agree("frodo", Caps::ADDITIVE, probed)
+        .unwrap_err()
+        .to_string();
     assert!(e.contains("under-claims"), "{e}");
-    let e = check::pir_caps_agree("frodo", Caps::NONE, probed).unwrap_err();
+    let e = check::pir_caps_agree("frodo", Caps::NONE, probed)
+        .unwrap_err()
+        .to_string();
     assert!(e.contains("under-claims"), "{e}");
 
     // the functor rule: interleave keeps the decode kinds of the witness; a signature that forgot one is caught
@@ -226,7 +234,8 @@ fn a_lying_declaration_is_caught_by_the_probe() {
         bff,
         (Some(keyword_pir_registry::AdapterShape::Probe), out),
     )
-    .unwrap_err();
+    .unwrap_err()
+    .to_string();
     assert!(e.contains("functor") || e.contains("preserves"), "{e}");
 }
 
