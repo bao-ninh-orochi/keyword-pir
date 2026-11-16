@@ -6,7 +6,7 @@
 # ${var^^}, no `local -n`, no `[[ -v x ]]`; empty arrays under `set -u` are
 # expanded as ${a[@]+"${a[@]}"}. It does not set shell options; callers run
 # under `set -euo pipefail`. Every variable it exports is prefixed KWPIR_
-# (design 10 section 8). Sourcing it has no side effect beyond defining
+# (`REPRODUCIBILITY.md`). Sourcing it has no side effect beyond defining
 # variables and functions.
 #
 # Sections: logging and small utilities; the baseline pins; provenance;
@@ -53,7 +53,7 @@ sha256_file() {
 
 PINNED_RUSTC=1.85.0
 
-# The three baselines of design 09 section 10. The commits are the pins;
+# The three baselines of `docs/paper-numbers.md` ("Baselines and the drift table"). The commits are the pins;
 # KWPIR_*_REPO_URL may override the location, never the commit.
 KWPIR_IKPIR_REPO_URL=${KWPIR_IKPIR_REPO_URL:-https://github.com/orochi-network/IKPIR.git}
 KWPIR_IKPIR_COMMIT=fcfb2b540c1cfa92c2de5ec818db3aa9fc817395

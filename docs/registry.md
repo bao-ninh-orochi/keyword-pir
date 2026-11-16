@@ -37,7 +37,7 @@ either). `NeedsMap` is metadata only.
 
 ## Matrix and why-not
 
-`Registry::resolve` folds an `AdapterExpr` through the compilers over the leaf's facts at a reference
+`Registry::resolve` folds an `ExprNode` through the compilers over the leaf's facts at a reference
 `m`. `Registry::evaluate(construction, pir, expr, m)` returns a `Verdict`: `ok` (a zoo recipe exists),
 `ok*`, `cond(code)` or `no(code)`. Codes: `E-PARTITE-NEEDED`, `E-LINEAR-NEEDED`, `E-PROBE-NEEDED`,
 `E-ADDITIVE-NEEDED`, `E-MERGE-PICK`, `E-MERGE-COEF`, `E-ALIGN` (its text is
@@ -56,7 +56,7 @@ for `kpir-index-s`, `anylane{eta=4,l0=4,rho=target_load(..)}` for `lanepir-f`.
 One expression id can name two entries. `AdapterEntry::lane_twin` names the entry used when the leaf sits
 directly under a compiler whose input shape is `LaneStructure` (`anylane`, `hashlane`, `firstfit`,
 `single`): `ribbon` (probe-shaped) resolves to `ribbon-lane` there, and stays `ribbon` everywhere else.
-The canonical spelling is always `ribbon{..}`; the registry API (a programmatic `AdapterExpr`) may name
+The canonical spelling is always `ribbon{..}`; the registry API (a programmatic `ExprNode`) may name
 `ribbon-lane` explicitly, but the text grammar of recipes and the command line has no `ribbon-lane`
 (`anylane(ribbon-lane{..})` is "unknown adapter or compiler id"). An adapter without
 a twin (`bff`) under such a compiler is `no E-UNSERVABLE` with the text "has no lane twin". This is data

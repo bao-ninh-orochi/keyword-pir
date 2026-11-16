@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/check-claims.sh -- claim sync (design 08 section 5, decision D71).
+# scripts/check-claims.sh -- claim sync (`docs/math.md`, decision D71).
 #
 # docs/math.md is the index of the paper's claims. Each index row is a markdown
 # table row whose first cell is a backticked paper label such as `thm:generic`

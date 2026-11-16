@@ -3,7 +3,7 @@
 
 Pure standard library (decimal + fractions + math): mpmath/scipy are NOT needed.
 
-Convention (08 section 4): `alpha` is per side. For k successes in n trials
+Convention (`docs/testing.md`): `alpha` is per side. For k successes in n trials
     lo(k, n, a) = p with P(Bin(n,p) >= k) = a       (lo = 0 for k = 0)
     hi(k, n, a) = p with P(Bin(n,p) <= k) = a       (hi = 1 for k = n)
 so that k = 0 gives hi = 1 - a^(1/n) and k = n gives lo = a^(1/n), the two closed forms
@@ -17,7 +17,7 @@ compare against exact binomial tail sums for small n.
 Outputs (in crates/dev/testkit/tests/data, or --out DIR, created if missing):
     cp_table.csv     tag,k,n,alpha,lo,hi        (20 significant digits; committed)
     power_table.csv  design power rule: for each (n, claim) the critical count and the
-                     detection probability against a factor-2 excess (08 section 4);
+                     detection probability against a factor-2 excess (`docs/testing.md`);
                      a design aid, not committed.
 Usage: python3 gen_cp.py [--out DIR] [--check]
     --check  run the self-tests, then regenerate cp_table.csv in memory and fail unless it

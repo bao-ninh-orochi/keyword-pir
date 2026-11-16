@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # baselines.sh -- re-measure RisePIR (IKPIR), KPIR-index and ChalametPIR on this
 # machine, at their pinned commits, so Table III has a same-session external
-# number beside each native row (the drift table, design 09 section 10).
+# number beside each native row (the drift table, `docs/paper-numbers.md`).
 #
 # Every baseline is cloned into
 #   ${KWPIR_BASELINES_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/keyword-pir/baselines}/<name>
@@ -36,7 +36,7 @@
 #                 machine reports under 24 GB of RAM (it peaks at about 11-13
 #                 GB). Ignored under --dev.
 #
-# Runs (design 09 section 10):
+# Runs (`docs/paper-numbers.md`):
 #   IKPIR         headtohead_answer for RisePIR-S and RisePIR-F: arity 2,
 #                 bucket size 4 (D110, the native RisePIR configuration; D45
 #                 had 4 and 1), value_bits in {2048, 8192}, backend in

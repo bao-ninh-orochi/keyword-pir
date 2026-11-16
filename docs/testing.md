@@ -64,7 +64,7 @@ The families are `index_pir_conformance!`, `additive_conformance!`, `linear_answ
   `ProptestConfig { rng_algorithm: ChaCha, rng_seed: Fixed(..), failure_persistence: None, .. }` (a `fixed(cases)` helper
   in the file), so two runs draw the same cases and a failure reproduces without a `proptest-regressions` file. Two
   places keep proptest's default random seed: the verbatim files `crates/pir/lwe/src/kernel/matvec.rs` and
-  `crates/adapters/ribbon/src/word.rs` (a verbatim file is not edited), and the recipe crate's property tests.
+  `crates/adapters/ribbon/src/word.rs` (a verbatim file is not edited).
 - Rates are checked with the Clopper-Pearson helpers of `testkit::stats` (`claim_not_refuted`,
   `rate_in`) at alpha = 1e-6 per side. `scripts/check-census.sh` bounds the number of call sites (a
   two-sided one counts twice). A call site runs once per conformance suite or loop iteration, so a Tiny run evaluates

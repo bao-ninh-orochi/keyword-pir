@@ -98,10 +98,12 @@ broken; do not rely on it.
 - One fresh Frodo secret per keyword query. Never sum RLWE answers after the final switch. Checked:
   `client_secrets_from_rng_only`, `state_single_use`, `prop_frodo_hom.rs` and the compile-fail case CF10
   (`aggregate` accepts `Partial`s only).
-- Derived seeds are `Seed::derive(label)` with a `<crate>/<role>` label (an open registry, D12, D77); there is no
-  `labels` module. The labels in `keyword_pir_hash::RESERVED_DOMAINS` belong to the hash crate (debug-asserted in
-  `Xof::new`, D126). The LWE crate's label is the constant `MATRIX_SEED_LABEL` (`"lwe/matrix"`); the adapters name theirs
-  as constants too. Not mechanically checked that every call site uses a constant.
+- Derived seeds are `Seed::derive(label)` with a `<crate>/<role>` label (an open registry, D12, D77, D138). The labels
+  the reductions share are the constants of `keyword_pir_core::seed::labels` (`ADAPTER`, `PIR`, `PART`) and of
+  `compose::laneplace`; every other label is a constant of its crate (the LWE crate's `MATRIX_SEED_LABEL`
+  `"lwe/matrix"`, the adapters' own, `keyword_pir_zoo::workload::VALUES_LABEL`, `keyword_pir_bench::instance::RNG_LABEL`),
+  and a call site names the constant, never a literal. The labels in `keyword_pir_hash::RESERVED_DOMAINS` belong to the
+  hash crate (debug-asserted in `Xof::new`, D126). Not mechanically checked that every call site uses a constant.
 
 ## 5. Workflow (branch, PR, self-merge; parallel implementers for this repository)
 
