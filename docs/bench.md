@@ -115,7 +115,9 @@ result. The AWS run had no `expand` step (D115), so no `expansion.csv` is archiv
 settings above, is the way to produce a keyword-pir `expansion.csv`; `report --figure-baseline
 docs/data/e2_expansion.paper.csv` then checks that a new `e_mean` lies in `[e_min - 0.005, e_max + 0.005]` of the old
 line (exit 6 otherwise). That gate has not been run against a keyword-pir `expansion.csv`; the claim test of the
-figure (`docs/math/fig-expansion.md`) checks the shape of the curves, not these numbers. The command is
+figure (`docs/math/fig-expansion.md`) checks the shape of the curves, not these numbers. One keyword-pir run of the claim
+test at `m = 2^20` is recorded in `docs/data/fig_expansion.keyword-pir.csv` (means only, not an `expansion.csv`, and
+not the paper's figure data). The command is
 `reproduce-paper.sh --only expansion` or `expand` by hand (`REPRODUCIBILITY.md`, section 11).
 
 ## What the author runs (nothing here runs during development)
