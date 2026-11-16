@@ -23,6 +23,15 @@ The LWE conformance suites (`crates/pir/lwe/tests/conformance.rs`) also take the
 `n = 64`, `kappa = 8`; Small `n = 256`, `kappa = 9`; Heavy the flavor's default `n` (1566 Frodo, 1275 Simple) at
 `kappa = 9`. A fixed `small_*` set of suites runs at `n = 256`, `kappa = 9` in every tier.
 
+Tests outside the macros take their size from the same variable through `Tier::from_env().pick(tiny, small, heavy)`.
+A default-tier test that takes more than about 8 s (measured alone in the test profile) and whose assertion is statistical
+or scale-driven keeps a small instance in the default tier and moves its expensive configuration to Small, with the
+same seeds and the same assertion: the small instance draws a prefix of the large one's samples. The security smoke of
+the typed arms (`crates/tools/zoo/tests/security_smoke_arms.rs`) does so: 3 rounds of 300 samples and 100 mutations by
+default (about 0.8 s for the file), 6 rounds of 1500 samples and 400 mutations at Small and Heavy (about 8.6 s); its
+negative control over `MockPir` keeps the full game in every tier. A claim's named test always exists and runs in the
+default tier (`scripts/check-claims.sh`).
+
 Both larger tiers run under the workspace profile `heavy` (`cargo test --profile heavy`, defined in the
 root `Cargo.toml`): the `test` profile's overflow checks and debug assertions stay on (an accidental `+` on
 a `Z_q` or `Z_2^kappa` value traps, and `ph` keeps the `debug_assert!` guards that `corrupt_memory_safety`
@@ -32,7 +41,13 @@ tiers: it builds the test binaries without those guards. The `release` and `benc
 | Tier | Where it runs | Command |
 |---|---|---|
 | Tiny | every PR and push to `main` (`check` job) | `cargo test --locked --workspace --all-features` |
-| Small | weekly (`schedule`, Monday 03:41 UTC) and on request, job `small` of `.github/workflows/ci.yml` | `KWPIR_TESTKIT_PROFILE=small cargo test --locked --profile heavy --workspace` |
+| Small | weekly (`schedule`, Monday 03:41 UTC) and on request, job `small` of `.github/workflows/ci.yml` | `KWPIR_TESTKIT_PROFILE=small cargo test --locked --profile heavy --workspace`, then the default-feature tests below |
+| Default features | weekly, in job `small` (not per PR, D143) | `cargo test --locked -p keyword-pir-zoo -p keyword-pir-bench -p keyword-pir-cli -p keyword-pir-lwe` |
+
+The default-feature run is the paper build: no `mock`, no `fast-kernel`. It checks the code behind
+`cfg(not(feature = ..))`, for example `mock_recipes_have_no_arm_without_the_feature` (no INSECURE MockPir arm in the paper
+build). The per-PR `check` job lints that build (`cargo clippy` on the same four packages) but does not run its tests;
+run them by hand after a change to feature-gated code.
 | Heavy | manual only (D108): job `heavy`, `workflow_dispatch` with `tier = heavy` | `KWPIR_TESTKIT_PROFILE=heavy cargo test --locked --profile heavy --workspace`, then the same with `-- --ignored --test-threads=1` |
 
 Launch the Heavy tier, or a Small run on request, from the command line with
