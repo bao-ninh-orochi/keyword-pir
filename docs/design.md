@@ -142,7 +142,7 @@ the CLI, `--dev`, a debug build, the `fast` profile, `MockPir`, or any override 
 - Derived seeds go through `<crate>/<role>` labels (D12, D77) and the open domain registry of `keyword-pir-hash`;
   the labels in `keyword_pir_hash::RESERVED_DOMAINS` belong to the hash crate (D126).
 - Secret hygiene (`keyword-pir-lwe`): the client's secret, the negated secret, `s^T H` and the recovered vectors are
-  wiped on drop and no `Debug` prints them or the queried lane; the policy text is in the `lwe.rs` module docs and the
+  wiped on drop and no `Debug` prints them or the queried lane; the policy text is in the `lwe/mod.rs` module docs and the
   crate README. The compose reductions' client states wipe their keyword copy and key-derived position the same way
   (`Zeroizing`), and their `Debug` is redacted; `SECURITY.md` lists what the caller owns and is not wiped.
 - `unsafe_code = forbid` in the whole workspace.
@@ -159,7 +159,7 @@ the CLI, `--dev`, a debug build, the `fast` profile, `MockPir`, or any override 
 | Fig. 3 / Thm 2, Sigma_part | `compose::PartiteReduction` (`reduction/partite.rs`) |
 | Prop. 1, Interleave (Fig. 9, Appendix D) | `compose::Interleave` (`interleave.rs`) |
 | Def. 5 / 6, mergeable, homomorphic fit | `core::{Mergeable, AdditivePir}` |
-| Thm 3, Prop. 2 (Frodo fit), Sigma_hom | `compose::HomomorphicReduction` (`reduction/hom.rs`), `lwe::LwePir` as `AdditivePir` (`crates/pir/lwe/src/lwe.rs`) |
+| Thm 3, Prop. 2 (Frodo fit), Sigma_hom | `compose::HomomorphicReduction` (`reduction/hom.rs`), `lwe::LwePir` as `AdditivePir` (`crates/pir/lwe/src/lwe/`) |
 | Def. 7 / Prop. 3, linear-answer PIR | `core::LinearAnswerPir`, `lwe::LwePir` as `LinearAnswerPir` |
 | Prop. 4, one query reads a rectangle | no code: it is a statement about every `DB`; checked by brute force on tiny shapes in `crates/core/core/tests/prop_rect.rs` (`docs/math/prop-rect.md`) |
 | Def. 8, linear adapter | `core::LinearAdapter` |

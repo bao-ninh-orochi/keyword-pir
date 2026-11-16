@@ -200,8 +200,8 @@ It is not registered anywhere; yours will be.
    `typed_arms!` table of `crates/tools/zoo/src/arms.rs`; other recipes run through the erased path. **Every recipe
    that names a new `[pir] id` is rejected at parse time** (`pir.id must be frodo or simple (or mock)`), so `run` and
    `docs --check`, which resolves every recipe, fail until the recipe crate knows the id: add it to `PirKind` in
-   `crates/tools/recipe/src/recipe.rs` (with its `as_str`, `flavor` and `default_n`) and to `Flavor::from_pir_id` in
-   `crates/tools/recipe/src/expr.rs`, which resolves `auto` parameters. For a new PIR also add its id to `PIRS` in
+   `crates/tools/recipe/src/recipe/schema.rs` (with its `as_str`, `flavor` and `default_n`) and to `Flavor::from_pir_id` in
+   `crates/tools/recipe/src/expr/ids.rs`, which resolves `auto` parameters. For a new PIR also add its id to `PIRS` in
    `crates/tools/catalogue/src/matrix.rs`, a fixed-size array (`[&str; 2]` today), so change its length too: the
    compatibility matrix iterates that list (and `ROWS` for adapters), so a PIR left out of it is missing from
    `docs/compat-matrix.md`. Try it with a dev run, then regenerate the generated docs
@@ -258,7 +258,7 @@ hash-to-bins adapter that implements `Adapter` and `PickDecode` and runs
    `no E-UNSERVABLE`. The macro checks the declared capabilities and shape against the type, as
    for a PIR (`docs/registry.md`).
 6. **Teach the recipe grammar the id.** Add an `IdDef` for the leaf (its parameters, ranges and
-   defaults) to `IDS` in `crates/tools/recipe/src/expr.rs`; an unknown id is a recipe error.
+   defaults) to `IDS` in `crates/tools/recipe/src/expr/ids.rs`; an unknown id is a recipe error.
    Add the arm to `typed_arms!` in `crates/tools/zoo/src/arms.rs` if a `paper`-tagged recipe uses it; the
    constructor mapping is the builder fn of that arm in the same file (for example `fn scf`), and
    `crates/tools/zoo/src/params.rs` holds the value helpers (`uint`, `float`, `segment_rule`, `rho_policy`). The
