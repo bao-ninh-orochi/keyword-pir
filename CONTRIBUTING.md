@@ -200,7 +200,7 @@ It is not registered anywhere; yours will be.
    `typed_arms!` table of `crates/tools/zoo/src/arms.rs`; other recipes run through the erased path. **Every recipe
    that names a new `[pir] id` is rejected at parse time** (`pir.id must be frodo or simple (or mock)`), so `run` and
    `docs --check`, which resolves every recipe, fail until the recipe crate knows the id: add it to `PirKind` in
-   `crates/tools/recipe/src/recipe.rs` (with its `as_str`, `flavor` and `default_n`) and to `Flavor::from_pir_id` in
+   `crates/tools/recipe/src/recipe/schema.rs` (with its `as_str`, `flavor` and `default_n`) and to `Flavor::from_pir_id` in
    `crates/tools/recipe/src/expr/ids.rs`, which resolves `auto` parameters. For a new PIR also add its id to `PIRS` in
    `crates/tools/catalogue/src/matrix.rs`, a fixed-size array (`[&str; 2]` today), so change its length too: the
    compatibility matrix iterates that list (and `ROWS` for adapters), so a PIR left out of it is missing from
