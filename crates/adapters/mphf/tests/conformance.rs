@@ -34,6 +34,20 @@ macro_rules! suite {
                     "map_bytes is an asymptotic model; header overhead at tiny m"
                 )]
             );
+            // A second instance at kappa = 9 and 32-byte values (#196), with the exact-law window on `xi`.
+            adapter_conformance!(
+                adapter_k9,
+                mp(),
+                small_f = mp_small(),
+                mismatch = Mphf::new($algo, 32).unwrap(),
+                kappa = 9,
+                value_len = 32,
+                exact_xi = true,
+                skip = [(
+                    "plan_matches_build",
+                    "map_bytes is an asymptotic model; header overhead at tiny m"
+                )]
+            );
             partite_conformance!(partite, mp());
             windowed_conformance!(windowed, mp(), sum_decode = true);
             unit_windowed_conformance!(unit_windowed, mp());

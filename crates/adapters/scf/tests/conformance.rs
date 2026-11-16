@@ -30,6 +30,17 @@ adapter_conformance!(
     small_f = scf(2, 4, 8),
     mismatch = scf(4, 1, 32)
 );
+// A second instance at the paper's plaintext width and a longer value (#196): kappa = 9, 32-byte values; the claimed
+// `xi_R` is also held to the exact-law window `[xi/4, xi]`.
+adapter_conformance!(
+    scf4_k9,
+    scf(4, 1, 32),
+    small_f = scf(4, 1, 8),
+    mismatch = scf(3, 1, 32),
+    kappa = 9,
+    value_len = 32,
+    exact_xi = true
+);
 partite_conformance!(scf4_partite, scf(4, 1, 32));
 partite_conformance!(scf3_partite, scf(3, 1, 32));
 partite_conformance!(scf4_b2_partite, scf(4, 2, 32));

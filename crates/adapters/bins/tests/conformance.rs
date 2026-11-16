@@ -28,6 +28,21 @@ adapter_conformance!(
         "b_max is modelled by the Poisson median; one slot exceeds 5 percent at test scale"
     )]
 );
+// A second instance at kappa = 9 and 32-byte values (#196), with the exact-law window on `xi`.
+adapter_conformance!(
+    adapter_k9,
+    hb(),
+    small_f = hb_small(),
+    mismatch = HashBins::new(8.0, 32).unwrap(),
+    empty_store_ok = true,
+    kappa = 9,
+    value_len = 32,
+    exact_xi = true,
+    skip = [(
+        "plan_matches_build",
+        "b_max is modelled by the Poisson median; one slot exceeds 5 percent at test scale"
+    )]
+);
 partite_conformance!(partite, hb());
 windowed_conformance!(windowed, hb(), sum_decode = true);
 unit_windowed_conformance!(unit_windowed, hb());
