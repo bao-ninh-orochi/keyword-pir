@@ -1,4 +1,4 @@
-//! Result schema: the JSON sidecar of `07` section 4.3 and the CSV columns of `09` section 5.
+//! Result schema: the JSON sidecar and the CSV columns (`docs/bench.md`, `schema/`).
 //!
 //! - [`ResultSidecar`] is the serde struct of the `keyword-pir/result/v1` JSON
 //!   document (this crate does not depend on `serde_json`; callers pick the format).
@@ -649,6 +649,13 @@ pub fn appb_header() -> String {
 // Comma mapping (D81 (1))
 // ---------------------------------------------------------------------------
 
+/// The comma mapping alone: `,` becomes `;`. The one place that writes it; use it for text that cannot contain a
+/// newline (a variant id, a canonical expression), and [`csv_field`] for anything else.
+#[must_use]
+pub fn csv_escape(s: &str) -> String {
+    s.replace(',', ";")
+}
+
 /// Make `s` a legal CSV field: `,` becomes `;`. No quoting exists, so a newline
 /// or carriage return is an error.
 ///
@@ -660,7 +667,7 @@ pub fn csv_field(s: &str) -> Result<String> {
             "a CSV field cannot contain a newline".into(),
         ));
     }
-    Ok(s.replace(',', ";"))
+    Ok(csv_escape(s))
 }
 
 /// Inverse of [`csv_field`] for variant ids and adapter expressions, which contain

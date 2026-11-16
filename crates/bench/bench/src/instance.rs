@@ -19,9 +19,9 @@ use sha2::{Digest, Sha256};
 
 use crate::analytic::memory_estimate;
 use crate::csv::{Kind, RowBuilder};
-use crate::env::{RunMeta, SetupMode};
+use crate::env::{BuildInfo, RunMeta, SetupMode};
 use crate::error::BenchError;
-use crate::guard;
+use crate::guard::{self, ThreadVerdict};
 use crate::measure::{self, ContractKnobs, Measured};
 use crate::phases;
 use crate::pins::PinFacts;
@@ -56,6 +56,10 @@ pub fn hex(digest: &[u8]) -> String {
     s
 }
 
+/// The RNG of the untimed preamble and of the pool: derived from the recipe's seed, which is public. A client's
+/// query randomness must be fresh and secret (`SECURITY.md`; the paper's coins), and this one is neither: it is a
+/// reproducibility choice of a measurement harness, so that two runs build the same queries and the digests and
+/// pins can be compared. It is never a client RNG, and nothing here is a privacy claim (F-SEC-03).
 fn rng_of(r: &ResolvedRecipe) -> ChaCha20Rng {
     ChaCha20Rng::from_seed(*r.seed.derive("bench/rng").as_bytes())
 }
@@ -81,8 +85,14 @@ fn spaced(t: usize, n: usize, m: usize) -> usize {
     (t.saturating_mul((m / n.max(1)).max(1))).min(m.saturating_sub(1))
 }
 
-/// Query, answer and recover `n_present` present and `n_absent` absent keys end to end. Returns the payload
-/// bytes of the last query and answer.
+/// Query, answer and recover `n_present` present and `n_absent` absent keys end to end, and check the payload
+/// size of every query and of every answer, the absent ones too, against the built cost report (D51). Returns the
+/// number of messages whose size was checked (`2 * (n_present + n_absent)`).
+///
+/// # Errors
+/// [`BenchError::InvalidArgs`] for `n_present = 0` (nothing would be decoded or sized);
+/// [`BenchError::SelfCheckFailed`] for a wrong value; [`BenchError::SizeMismatch`] for a message whose size is
+/// not the planned one.
 #[allow(clippy::too_many_arguments)]
 fn self_check<K: BenchKeyword>(
     k: &K,
@@ -93,16 +103,22 @@ fn self_check<K: BenchKeyword>(
     rng: &mut ChaCha20Rng,
     n_present: usize,
     n_absent: usize,
-) -> Result<(u64, u64), BenchError> {
+    built: &keyword_pir_core::CostReport,
+) -> Result<usize, BenchError> {
+    if n_present == 0 {
+        return Err(BenchError::InvalidArgs {
+            what: "the self-check needs at least one present key".into(),
+        });
+    }
     let m = kv.len();
     let fail = |what: String| BenchError::SelfCheckFailed { what };
-    let (mut wq, mut wa) = (0, 0);
+    let mut sized = 0;
     for t in 0..n_present {
         let i = spaced(t, n_present, m);
         let (q, st) = k.query(pp, cpriv, &key_bytes(i as u64), rng)?;
-        wq = q.payload_len() as u64;
         let a = k.answer(pp, db, &q)?;
-        wa = a.payload_len() as u64;
+        check_message_sizes(built, q.payload_len() as u64, a.payload_len() as u64)?;
+        sized += 2;
         let got = k.recover(pp, cpriv, st, &a)?;
         let want = kv.value(i as u64);
         if got.as_deref() != Some(want.as_slice()) {
@@ -112,38 +128,47 @@ fn self_check<K: BenchKeyword>(
     for j in 0..n_absent {
         let (q, st) = k.query(pp, cpriv, &absent_key_bytes(m as u64, j as u64), rng)?;
         let a = k.answer(pp, db, &q)?;
+        check_message_sizes(built, q.payload_len() as u64, a.payload_len() as u64)?;
+        sized += 2;
         if k.recover(pp, cpriv, st, &a)?.is_some() {
             return Err(fail(format!("absent key {j}: decoded to a value")));
         }
     }
-    Ok((wq, wa))
+    Ok(sized)
 }
 
-/// D51: the payload bytes of the messages equal the analytic columns of the built cost report.
-fn check_sizes(
-    c: &keyword_pir_core::CostReport,
-    wire_query: u64,
-    wire_answer: u64,
-    wire_public: u64,
-) -> Result<(), BenchError> {
-    let mismatch = |column: &str, planned: u64, measured: u64| BenchError::SizeMismatch {
+fn size_mismatch(column: &str, planned: u64, measured: u64) -> BenchError {
+    BenchError::SizeMismatch {
         column: column.to_string(),
         planned,
         measured,
-    };
+    }
+}
+
+/// D51: the payload bytes of one query and of one answer equal the analytic columns of the built cost report.
+fn check_message_sizes(
+    c: &keyword_pir_core::CostReport,
+    wire_query: u64,
+    wire_answer: u64,
+) -> Result<(), BenchError> {
     if c.query_bytes != wire_query {
-        return Err(mismatch("query_bytes", c.query_bytes, wire_query));
+        return Err(size_mismatch("query_bytes", c.query_bytes, wire_query));
     }
     if c.answer_bytes != wire_answer {
-        return Err(mismatch("answer_bytes", c.answer_bytes, wire_answer));
+        return Err(size_mismatch("answer_bytes", c.answer_bytes, wire_answer));
     }
+    Ok(())
+}
+
+/// D51: the payload bytes of the public parameters equal the analytic columns of the built cost report.
+fn check_public_size(c: &keyword_pir_core::CostReport, wire_public: u64) -> Result<(), BenchError> {
     let public = c
         .hint_bytes
         .saturating_add(c.pir_public_bytes)
         .saturating_add(c.adapter_seed_bytes)
         .saturating_add(c.client_map_bytes);
     if public != wire_public {
-        return Err(mismatch("public_bytes", public, wire_public));
+        return Err(size_mismatch("public_bytes", public, wire_public));
     }
     Ok(())
 }
@@ -157,12 +182,39 @@ pub struct ScaleFacts {
     pub pins_in_recipe: bool,
     /// The built instance was checked against existing pins.
     pub pinned: bool,
+    /// This binary was built as the contract says (no codegen `RUSTFLAGS`, no `CARGO_PROFILE_*`, opt-level 3).
+    pub build_ok: bool,
+    /// The index PIR's parameters carry a security claim (`PirInfo::security`).
+    pub security_claim: bool,
+}
+
+impl ScaleFacts {
+    /// The build and security facts of a run of `k`: this binary's [`BuildInfo`] and the PIR's metadata.
+    #[must_use]
+    pub fn of_build<K: BenchKeyword>(k: &K, dev: bool, pins_in_recipe: bool, pinned: bool) -> Self {
+        let deviations = BuildInfo::current().deviations();
+        if !deviations.is_empty() {
+            eprintln!(
+                "bench: this binary was not built as the contract says ({}); its rows are not contract rows \
+                 (reason `build`)",
+                deviations.join("; ")
+            );
+        }
+        Self {
+            dev,
+            pins_in_recipe,
+            pinned,
+            build_ok: deviations.is_empty(),
+            security_claim: k.pir_info().security.is_some(),
+        }
+    }
 }
 
 /// The reasons a run is not a contract run (the `non_contract` column), besides the Criterion knobs: the
-/// caller's overrides, then `insecure` (a MockPir arm), `dev` (a scale flag, or a recipe that is not at the paper
-/// scale), `fast` (the `fast` kernel profile) and `unpinned` (a recipe pinned in the recipe file that has no
-/// pins yet). `docs/design.md` and `REPRODUCIBILITY.md` say rows of a dev or fast run are not contract rows
+/// caller's overrides, then `insecure` (a MockPir arm), `no-security-claim` (an LWE dimension or centering the
+/// PIR makes no security claim for), `dev` (a scale flag, or a recipe that is not at the paper scale), `fast`
+/// (the `fast` kernel profile), `build` (a binary not built as the contract says, F-BENA-27) and `unpinned` (a
+/// recipe pinned in the recipe file that has no pins yet). `docs/design.md` and `REPRODUCIBILITY.md` say rows of a dev or fast run are not contract rows
 /// (F-BENA-10); the paper's configurations (no scale flag, `m = 10^6`, the reference profile) get none of them.
 #[must_use]
 pub fn run_reasons(
@@ -175,11 +227,17 @@ pub fn run_reasons(
     if insecure {
         reasons.push("insecure");
     }
+    if !insecure && !scale.security_claim {
+        reasons.push("no-security-claim");
+    }
     if scale.dev || !r.is_paper_scale() {
         reasons.push("dev");
     }
     if r.profile == Profile::Fast {
         reasons.push("fast");
+    }
+    if !scale.build_ok {
+        reasons.push("build");
     }
     if scale.pins_in_recipe && !scale.pinned {
         reasons.push("unpinned");
@@ -231,6 +289,25 @@ pub struct AnswerOutcome {
     pub facts: PinFacts,
     /// A one-line summary for the console.
     pub summary: String,
+    /// What the CPU-time watch of the timed region found (`unchecked` for a dry run).
+    pub threads_check: ThreadVerdict,
+    /// The Answer kernel's dispatch arm for an LWE PIR: `(rows per pass, answer width omega)`; `None` for
+    /// another PIR. The CSV has no column for it (schema v1 is frozen), so it goes to `run.json`.
+    pub kernel: Option<(u32, u64)>,
+}
+
+/// The register-blocking factor of the Answer kernel for the answer width `omega = answer_bytes / (4 *
+/// answers)` of an LWE PIR (`keyword_pir_lwe::answer_rows_per_pass`, F-LWEB-08). The kernel is taken per
+/// instance, and every instance of a reduction has the same width.
+fn kernel_arm(arm: &ArmInfo, built: &keyword_pir_core::CostReport) -> Option<(u32, u64)> {
+    use keyword_pir_recipe::PirKind;
+    if !matches!(arm.pir, PirKind::Frodo | PirKind::Simple) {
+        return None;
+    }
+    let omega = built.answer_bytes / (4 * u64::from(built.answers.max(1)));
+    let width = usize::try_from(omega).ok()?;
+    let rows = u32::try_from(keyword_pir_lwe::answer_rows_per_pass(width)).ok()?;
+    Some((rows, omega))
 }
 
 /// The visitor of the `answer` bench.
@@ -274,10 +351,11 @@ impl KeywordVisitor for AnswerVisitor {
         };
 
         let (n_present, n_absent) = spec.selfcheck;
-        let (wire_q, wire_a) =
-            self_check(&k, &pp, &mut cpriv, &db, &kv, &mut rng, n_present, n_absent)?;
+        self_check(
+            &k, &pp, &mut cpriv, &db, &kv, &mut rng, n_present, n_absent, &built,
+        )?;
         let public_bytes = pp.payload_len() as u64;
-        check_sizes(&built, wire_q, wire_a, public_bytes)?;
+        check_public_size(&built, public_bytes)?;
 
         let mut pool = Vec::with_capacity(POOL_SIZE);
         for t in 0..POOL_SIZE {
@@ -290,11 +368,7 @@ impl KeywordVisitor for AnswerVisitor {
         let reasons = run_reasons(
             &spec.overrides,
             arm.insecure,
-            &ScaleFacts {
-                dev: spec.dev,
-                pins_in_recipe: spec.pins_in_recipe,
-                pinned,
-            },
+            &ScaleFacts::of_build(&k, spec.dev, spec.pins_in_recipe, pinned),
             r,
         );
 
@@ -366,7 +440,7 @@ impl KeywordVisitor for AnswerVisitor {
         };
 
         let (contract, non_contract): (bool, Vec<&'static str>) = match &measured {
-            Some(m) => (m.contract, m.non_contract.clone()),
+            Some(m) => (m.contract(), m.non_contract().to_vec()),
             None => (false, {
                 let mut v = reasons.clone();
                 v.push("dry-run");
@@ -406,18 +480,9 @@ impl KeywordVisitor for AnswerVisitor {
         row.set("selfcheck_absent", n_absent)?;
         match &measured {
             Some(mm) => {
-                let s = &mm.stats;
-                row.set("sample_size", mm.knobs.sample_size)?;
-                row.set("warmup_s", mm.knobs.warmup_secs)?;
-                row.set("measurement_s", mm.knobs.measurement_secs)?;
-                row.set("samples_total", s.total_samples)?;
-                row.set("answer_mean_ns", s.all.mean_ns)?;
-                row.set("answer_min_ns", s.all.min_ns)?;
-                row.set("answer_max_ns", s.all.max_ns)?;
-                row.set("answer_stddev_ns", s.all.stddev_ns)?;
-                row.set("answer_median_ns", s.all.median_ns)?;
-                row.set("answer_meas_mean_ns", s.measurement.mean_ns)?;
-                row.set("answer_meas_stddev_ns", s.measurement.stddev_ns)?;
+                for (column, text) in mm.columns() {
+                    row.set(column, text)?;
+                }
             }
             None => {
                 row.set("sample_size", spec.knobs.sample_size)?;
@@ -470,17 +535,22 @@ impl KeywordVisitor for AnswerVisitor {
 
         let mean = measured.as_ref().map_or_else(
             || "dry run".to_string(),
-            |mm| format!("{} ms", crate::fmt::time_ms(mm.stats.all.mean_ns / 1e6)),
+            |mm| format!("{} ms", crate::fmt::time_ms(mm.stats().all.mean_ns / 1e6)),
         );
         let summary = format!(
             "{}: {} (rho={:?} lanes={:?} cells={} e={:.4}), contract={}",
             r.variant, mean, built.rho, built.lanes, built.n_cells, built.expansion, contract
         );
+        let threads_check = measured
+            .as_ref()
+            .map_or(ThreadVerdict::Unchecked, Measured::thread_check);
         Ok(AnswerOutcome {
             row,
             measured,
             facts,
             summary,
+            threads_check,
+            kernel: kernel_arm(arm, &built),
         })
     }
 }
@@ -515,6 +585,30 @@ pub struct SetupSpec {
     pub check_threads: bool,
 }
 
+/// The result of one setup run: the rows, the pinned facts, and what the sidecar records about it.
+pub struct SetupOutcome {
+    /// One row per trial.
+    pub rows: Vec<RowBuilder>,
+    /// The pinned facts of the built instance.
+    pub facts: PinFacts,
+    /// Per trial, the seconds of the phases that `setup.csv` has no column for (`PhaseSeconds::other`).
+    pub other_s: Vec<f64>,
+    /// The CPU-time verdict over the trials: `violated` if any trial was, `single` if every trial was compared,
+    /// else `unchecked`.
+    pub threads_check: ThreadVerdict,
+}
+
+/// `violated` if any verdict is, `single` if all are, else `unchecked`.
+fn combine_verdicts(v: &[ThreadVerdict]) -> ThreadVerdict {
+    if v.contains(&ThreadVerdict::Violated) {
+        ThreadVerdict::Violated
+    } else if !v.is_empty() && v.iter().all(|x| *x == ThreadVerdict::Single) {
+        ThreadVerdict::Single
+    } else {
+        ThreadVerdict::Unchecked
+    }
+}
+
 /// The visitor of the `setup` bench.
 pub struct SetupVisitor {
     /// The run's specification.
@@ -522,7 +616,7 @@ pub struct SetupVisitor {
 }
 
 impl KeywordVisitor for SetupVisitor {
-    type Out = Result<(Vec<RowBuilder>, PinFacts), BenchError>;
+    type Out = Result<SetupOutcome, BenchError>;
 
     fn visit<K: BenchKeyword>(self, k: K, arm: &ArmInfo, r: &ResolvedRecipe) -> Self::Out {
         let spec = self.spec;
@@ -565,6 +659,9 @@ impl KeywordVisitor for SetupVisitor {
             overrides.push("trials");
         }
         let mut pinned = false;
+        let base_facts = ScaleFacts::of_build(&k, spec.dev, spec.pins_in_recipe, false);
+        let mut other_s = Vec::new();
+        let mut verdicts = Vec::new();
         for trial in 1..=spec.trials {
             // Reference setup: one thread, no parallel twin (09 section 6).
             let mut ctx = BuildCtx::new(r.seed.clone()).with_threads(1);
@@ -576,6 +673,7 @@ impl KeywordVisitor for SetupVisitor {
             let wall = t0.elapsed();
             let total = wall.as_secs_f64();
             watch.after(cpu0, wall);
+            verdicts.push(watch.verdict());
             // Untimed from here on.
             let built = k.cost(&s.public)?;
             let bounds = k.bounds(&s.public)?;
@@ -593,6 +691,7 @@ impl KeywordVisitor for SetupVisitor {
                 }
             }
             let ph = phases::summarize(&s.report);
+            other_s.push(ph.other);
             let hint_digest = sha256_hex(&s.public.to_bytes());
             if trial == 1 {
                 // D119 for setup rows too: no row of an instance that misses its target is written.
@@ -602,7 +701,9 @@ impl KeywordVisitor for SetupVisitor {
                 spec.selfcheck == "every" || (spec.selfcheck == "last" && trial == spec.trials);
             let mut cpriv = s.client;
             if check_now {
-                let _ = self_check(&k, &s.public, &mut cpriv, &s.server, &kv, &mut rng, 4, 4)?;
+                self_check(
+                    &k, &s.public, &mut cpriv, &s.server, &kv, &mut rng, 4, 4, &built,
+                )?;
             }
             let mut trial_overrides = overrides.clone();
             if watch.violated() {
@@ -618,9 +719,8 @@ impl KeywordVisitor for SetupVisitor {
                 &trial_overrides,
                 arm.insecure,
                 &ScaleFacts {
-                    dev: spec.dev,
-                    pins_in_recipe: spec.pins_in_recipe,
                     pinned,
+                    ..base_facts
                 },
                 r,
             );
@@ -667,7 +767,12 @@ impl KeywordVisitor for SetupVisitor {
         let facts = facts_out.ok_or_else(|| BenchError::Invariant {
             what: "setup ran no trial".into(),
         })?;
-        Ok((rows_out, facts))
+        Ok(SetupOutcome {
+            rows: rows_out,
+            facts,
+            other_s,
+            threads_check: combine_verdicts(&verdicts),
+        })
     }
 }
 
@@ -751,7 +856,10 @@ impl KeywordVisitor for ParamsVisitor {
             )
         });
         row.set_opt("p", p.map(|x| x.0))?;
-        row.set_opt("sigma", p.filter(|x| x.1).map(|_| 6.4f64))?;
+        row.set_opt(
+            "sigma",
+            p.filter(|x| x.1).map(|_| keyword_pir_lwe::Simple::SIGMA),
+        )?;
         row.set("log2_fp_present", rows::fin(bc.log2_delta_r)?)?;
         row.set("log2_fp_absent", rows::fin(bc.log2_xi_r)?)?;
         row.blank("log2_delta_col")?;
@@ -814,6 +922,8 @@ mod tests {
             dev: false,
             pins_in_recipe: true,
             pinned: true,
+            build_ok: true,
+            security_claim: true,
         };
         assert!(run_reasons(&[], false, &pinned, &paper).is_empty());
         // `--allow-unpinned` on a recipe without pins is the `unpinned` reason, after the caller's overrides.
@@ -830,6 +940,8 @@ mod tests {
             dev: true,
             pins_in_recipe: false,
             pinned: false,
+            build_ok: true,
+            security_claim: true,
         };
         assert_eq!(run_reasons(&[], false, &dev, &paper), ["dev"]);
         let dev_recipe = c.find("dev-s@32").unwrap().resolved;
@@ -838,6 +950,8 @@ mod tests {
             dev: false,
             pins_in_recipe: false,
             pinned: true,
+            build_ok: true,
+            security_claim: true,
         };
         assert_eq!(run_reasons(&[], false, &cache, &dev_recipe), ["dev"]);
         let mut fast = paper.clone();
@@ -847,6 +961,22 @@ mod tests {
             run_reasons(&["seed"], true, &dev, &paper),
             ["seed", "insecure", "dev"]
         );
+        // A build that is not the contract's, and an LWE dimension without a security claim (F-BENA-27,
+        // F-PAPER-07): each is its own reason, and neither is added for a MockPir row (`insecure` says it).
+        let off_build = ScaleFacts {
+            build_ok: false,
+            ..pinned
+        };
+        assert_eq!(run_reasons(&[], false, &off_build, &paper), ["build"]);
+        let no_claim = ScaleFacts {
+            security_claim: false,
+            ..pinned
+        };
+        assert_eq!(
+            run_reasons(&[], false, &no_claim, &paper),
+            ["no-security-claim"]
+        );
+        assert_eq!(run_reasons(&[], true, &no_claim, &paper), ["insecure"]);
     }
 
     #[test]
@@ -892,10 +1022,67 @@ mod tests {
             client_map_bytes: 0,
             server_storage_bytes: 0,
         };
-        assert!(check_sizes(&c, 8, 16, 192).is_ok());
-        let e = check_sizes(&c, 9, 16, 192).unwrap_err();
+        assert!(check_message_sizes(&c, 8, 16).is_ok());
+        assert!(check_public_size(&c, 192).is_ok());
+        let e = check_message_sizes(&c, 9, 16).unwrap_err();
         assert!(matches!(&e, BenchError::SizeMismatch { column, .. } if column == "query_bytes"));
-        let e = check_sizes(&c, 8, 16, 191).unwrap_err();
+        let e = check_message_sizes(&c, 8, 15).unwrap_err();
+        assert!(matches!(&e, BenchError::SizeMismatch { column, .. } if column == "answer_bytes"));
+        let e = check_public_size(&c, 191).unwrap_err();
         assert!(matches!(&e, BenchError::SizeMismatch { column, .. } if column == "public_bytes"));
+    }
+
+    /// Runs `self_check` on a real typed arm: once on the honest cost report, once on reports that are wrong in
+    /// one message size each.
+    struct SelfCheckProbe;
+
+    impl KeywordVisitor for SelfCheckProbe {
+        type Out = Result<(usize, [BenchError; 2], BenchError), BenchError>;
+
+        fn visit<K: BenchKeyword>(self, k: K, _arm: &ArmInfo, r: &ResolvedRecipe) -> Self::Out {
+            let (_, kv) = store_of(r)?;
+            let mut rng = rng_of(r);
+            let s = k.setup(
+                &kv as &dyn KvSource,
+                &mut BuildCtx::new(r.seed.clone()),
+                &mut rng,
+            )?;
+            let built = k.cost(&s.public)?;
+            let mut cpriv = s.client;
+            let mut run = |present: usize, absent: usize, c: &keyword_pir_core::CostReport| {
+                self_check(
+                    &k, &s.public, &mut cpriv, &s.server, &kv, &mut rng, present, absent, c,
+                )
+            };
+            let sized = run(2, 3, &built)?;
+            let (mut q, mut a) = (built.clone(), built.clone());
+            q.query_bytes += 1;
+            a.answer_bytes += 1;
+            let bad = [run(1, 0, &q).unwrap_err(), run(1, 0, &a).unwrap_err()];
+            let none = run(0, 2, &built).unwrap_err();
+            Ok((sized, bad, none))
+        }
+    }
+
+    #[test]
+    fn the_self_check_sizes_every_message_and_needs_a_present_key() {
+        let c = crate::catalog::Catalog::load(None).unwrap();
+        let r = c.find("dev-s@32").unwrap().resolved;
+        let (sized, bad, none) = keyword_pir_zoo::dispatch(&r, SelfCheckProbe)
+            .expect("a typed arm")
+            .expect("built")
+            .expect("ran");
+        assert_eq!(
+            sized,
+            2 * (2 + 3),
+            "a query and an answer per key, absent keys included"
+        );
+        assert!(
+            matches!(&bad[0], BenchError::SizeMismatch { column, .. } if column == "query_bytes")
+        );
+        assert!(
+            matches!(&bad[1], BenchError::SizeMismatch { column, .. } if column == "answer_bytes")
+        );
+        assert!(matches!(none, BenchError::InvalidArgs { .. }));
     }
 }

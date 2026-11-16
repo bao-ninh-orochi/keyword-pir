@@ -9,7 +9,7 @@ title = "ChalametPIR layout on FrodoPIR (f=64)"
 construction = "linear"
 tables = ["II"]
 paper = "Table II (tab:steps), Chalamet layout; Tables III-V (App. E)"
-tags = ["paper", "table2", "tall"]
+tags = ["paper", "table2", "tall", "aws-run"]
 [pir]
 id = "frodo"
 kappa = 9

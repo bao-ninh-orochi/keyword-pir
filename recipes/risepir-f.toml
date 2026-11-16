@@ -9,7 +9,7 @@ title = "RisePIR (d-ary SCF) on FrodoPIR"
 construction = "partite"
 tables = ["III"]
 paper = "Table II (tab:steps), RisePIR; Tables III-V (App. E)"
-tags = ["paper", "table3", "tall"]
+tags = ["paper", "table3", "tall", "aws-run"]
 [pir]
 id = "frodo"
 kappa = 10

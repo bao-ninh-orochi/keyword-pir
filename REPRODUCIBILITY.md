@@ -24,13 +24,18 @@ cross-check that the paper run did not use (sections 7 and 11).
 - **Not claimed.** No client-side timing is reported. The tall rows with `rho = N` report 2^-242.6 to 2^-246.2 as
   the failure bound (Bernstein tail, D117), since FrodoPIR stores centered cells (D116); `delta_target = -40`
   gates every recipe of the run (D119). Rows produced by the CLI, by `--dev`, by a debug build, by the `fast`
-  profile (refused, D123), by MockPir (`insecure = 1`), or with any override (`--seed`, `--samples`,
-  `--warmup-secs`, `--measurement-secs`, `--selfcheck-keys`, `--allow-debug`, `--allow-unpinned`) are not
-  contract rows and never reach a table.
+  profile (refused, D123), by MockPir (`insecure = 1`), by a binary built with codegen `RUSTFLAGS` or `CARGO_PROFILE_*`
+  variables (`build`), with an LWE dimension that has no security claim (`no-security-claim`), with a thread running
+  inside a timed region (`threads`, Linux), or with any override (`--seed`, `--samples`, `--warmup-secs`,
+  `--measurement-secs`, `--selfcheck-keys`, `--allow-debug`, `--allow-unpinned`) are not contract rows and never reach
+  a table.
 - **Not claimed.** The measured numbers of a new run are not the archived ones: a run on another instance
   differs by a few percent on the square shapes and by more on the memory-bound tall ones, and LanePIR's setup
   measured on the current code is shorter than in the archive, because `LanePlacement::encode` no longer places
-  every key a second time (D122; the archived numbers stay the paper's).
+  every key a second time (D122; the archived numbers stay the paper's). The setup bench also times Setup on a
+  materialised store (the synthetic values are built once, untimed), so the setup times of any run made after PRs
+  #326 and #333 are lower than the archived run's: by the replayed placement for LanePIR and by the generation of
+  the values for every scheme.
 - **Not claimed.** The expansion figure and the Appendix B count are not from the AWS run (section 8).
 
 ## 2. The machine
@@ -51,6 +56,8 @@ every `Answer` time from one session, and why a comparison never mixes rows of t
 The run is one tag, three sets and two instances. The sets are driven by `scripts/cloud/run-set.sh` (D115), which
 runs the bench targets directly and writes `machine.md`, `toolchain.txt`, `run_id`, `run-set.log`,
 `run-set.done`, `run-set.failed` and `run.json` into its results directory.
+The variants of the sets are not listed in the script: they are the variants of the recipes tagged `aws-run`
+(`keyword-pir zoo --tag aws-run --variants --arity 3`), and a test ties that list to the archived run.
 
 | Set | Instance | What it runs | Logged wall clock | Peak RSS |
 |---|---|---|---|---|
@@ -138,7 +145,9 @@ such CSV. `docs/paper-numbers.md` lists every ID with its source. An archived di
 `SHA256SUMS` covers every file, and `scripts/archive-run.sh` rewrites `summary.md` and `SHA256SUMS` for a new one.
 
 The remote machine block: `scripts/cloud/provision.sh --verify` prints `scripts/machine-info.sh --markdown`.
-The archived `run.json` files record `cpu: unknown` (fixed in the code since, not in the archive).
+The archived `run.json` files record `cpu: unknown` (fixed in the code since, not in the archive) and have no `runs`
+list: a new run's `run.json` also holds one record per run, with its own run id and commit, the thread verdict, the
+CPU affinity and governor, the build, the Answer kernel's dispatch arm and the unnamed setup phases (`docs/bench.md`).
 
 ## 4. Provenance columns and how to read a CSV
 
@@ -182,9 +191,13 @@ rows are selected by recipe), the setup rows from every `--setup-from`, and `par
   shipped recipe is frozen by a test (D124).
 - **Seeds.** Every recipe has a master seed (`label:keyword-pir/<id>`); all randomness derives from it, so the
   matrix `A`, the lane free rows and the solver seed are fixed and publicly derivable (`SECURITY.md`). `--seed`
-  overrides it and clears `contract`.
-- **Digests.** `db_digest` and `hint_digest` (SHA-256) are equal across the three setup trials (`SETUP-DET`); the
-  report fails verification otherwise.
+  overrides it and clears `contract`; a seeded run has its own dev pins and never reads the recipe's. The bench's
+  query RNG is derived from this public seed so that runs are reproducible: it is a measurement harness, not a client
+  RNG (a client's query randomness must be fresh and secret).
+- **Digests.** `db_digest` (SHA-256) is the digest of the relaxed database of one untimed encode and is the same on
+  every row of a run by construction; `hint_digest` is computed per trial from that trial's own public parameters and
+  is equal across the three setup trials (`SETUP-DET`), which is the determinism check of the timed trials. A failed
+  SETUP-DET writes no setup row, and the report fails verification if the digests of a directory differ.
 
 ## 7. Cross-checks (optional; not part of the paper run)
 

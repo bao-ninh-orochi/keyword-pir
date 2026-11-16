@@ -4,7 +4,7 @@ use crate::fmtx::{md_table, table};
 use crate::target::{flavor, parse_expr};
 use crate::{CmdResult, Ctx, Failure, Output, exit};
 use keyword_pir_catalogue::matrix::{
-    CONSTRUCTIONS, PIRS, ROWS, cell, construction_id, construction_of,
+    CONSTRUCTIONS, PIRS, ROWS, cell, construction_id, construction_of, why_not as why_not_for,
 };
 use keyword_pir_catalogue::to_registry_expr;
 use keyword_pir_registry::{Cell, Edit, Registry, Verdict};
@@ -146,7 +146,7 @@ pub fn why_not(ctx: &Ctx, a: &WhyNotArgs) -> CmdResult {
         ));
     }
     let expr = to_registry_expr(&recipe_expr)?;
-    let w = ctx.reg.why_not(kind, &a.pir, &expr, a.m, a.limit)?;
+    let w = why_not_for(&ctx.reg, kind, &a.pir, &expr, a.m, a.limit)?;
     let v = &w.verdict;
     let head = match v.cell {
         Cell::No => "no  ",

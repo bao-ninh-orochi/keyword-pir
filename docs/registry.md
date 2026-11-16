@@ -43,9 +43,13 @@ either). `NeedsMap` is metadata only.
 `E-ADDITIVE-NEEDED`, `E-MERGE-PICK`, `E-MERGE-COEF`, `E-ALIGN` (its text is
 `keyword_pir_core::MISALIGNED_TEXT`), `E-TAU`, `E-SUMDECODE`, `E-SHAPE`, `E-UNSERVABLE`.
 `Registry::why_not` lists valid single-slot edits (another chain around the root, another root under the
-chain, another construction, another PIR) ranked by edit distance, then cost. A compiler is proposed with its
-default parameters; one with a required parameter (`wholerows{shape}`, `hashlane{lanes}`) is proposed once per
-value of `ParamSpec::suggest`, and is never proposed when the spec has none.
+chain, another construction, another PIR) ranked by edit distance, then cost. A compiler is proposed without
+parameters (the evaluation fills the defaults); one with a required parameter (`wholerows{shape}`,
+`hashlane{lanes}`) is proposed once per value of `ParamSpec::suggest`, and is never proposed when the spec has
+none. `Registry::why_not_with` applies a function to every adapter candidate first; the catalogue's
+`matrix::why_not` (what the command line calls) passes the one that writes `auto` out for the PIR's flavor, so
+a suggestion that equals a zoo triple is spelled like it and shows `ok (recipe)`: `wholerows{shape=kpir,slack=1}`
+for `kpir-index-s`, `anylane{eta=4,l0=4,rho=target_load(..)}` for `lanepir-f`.
 
 ## Lane twins (D99)
 

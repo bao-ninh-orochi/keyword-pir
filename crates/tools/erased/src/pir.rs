@@ -66,12 +66,21 @@ pub trait ErasedCore: Send + Sync {
     /// [`IndexPir::plain_space`].
     fn plain_space(&self) -> PlainSpace;
     /// [`IndexPir::plan`].
+    ///
+    /// # Errors
+    /// As [`IndexPir::plan`].
     fn plan(&self, shape: &DbShape) -> Result<Plan>;
     /// [`IndexPir::plan_for`].
+    ///
+    /// # Errors
+    /// As [`IndexPir::plan_for`], and [`Error::Mismatch`] for a public of another type.
     fn plan_for(&self, pp: &DynPublic) -> Result<Plan>;
     /// [`IndexPir::requires_equal_parts`].
     fn requires_equal_parts(&self) -> bool;
     /// [`IndexPir::setup`].
+    ///
+    /// # Errors
+    /// As [`IndexPir::setup`].
     fn setup(
         &self,
         db: CellArray,
@@ -79,8 +88,14 @@ pub trait ErasedCore: Send + Sync {
         rng: &mut dyn CryptoRng,
     ) -> Result<ErasedSetup>;
     /// [`IndexPir::client_init`].
+    ///
+    /// # Errors
+    /// As [`IndexPir::client_init`], and [`Error::Mismatch`] for a public, client secret of another type.
     fn client_init(&self, pp: &DynPublic) -> Result<ClientBox>;
     /// [`IndexPir::query`].
+    ///
+    /// # Errors
+    /// As [`IndexPir::query`], and [`Error::Mismatch`] for a public, client secret, state of another type.
     fn query(
         &self,
         pp: &DynPublic,
@@ -89,29 +104,57 @@ pub trait ErasedCore: Send + Sync {
         rng: &mut dyn CryptoRng,
     ) -> Result<(Msg, StateBox)>;
     /// [`IndexPir::answer`].
+    ///
+    /// # Errors
+    /// As [`IndexPir::answer`], and [`Error::Mismatch`] for a public, database of another type.
     fn answer(&self, pp: &DynPublic, db: &(dyn Any + Send + Sync), q: &Msg) -> Result<Msg>;
     /// [`IndexPir::recover`].
+    ///
+    /// # Errors
+    /// As [`IndexPir::recover`], and [`Error::Mismatch`] for a public, client secret, state of another type.
     fn recover(&self, pp: &DynPublic, c: &mut ClientBox, st: StateBox, a: &Msg)
     -> Result<Vec<u16>>;
     /// [`IndexPir::sizes`].
+    ///
+    /// # Errors
+    /// As [`IndexPir::sizes`], and [`Error::Mismatch`] for a public of another type.
     fn sizes(&self, pp: &DynPublic) -> Result<Sizes>;
     /// [`IndexPir::log2_correctness`].
+    ///
+    /// # Errors
+    /// As [`IndexPir::log2_correctness`], and [`Error::Mismatch`] for a public of another type.
     fn log2_correctness(&self, pp: &DynPublic) -> Result<Log2Prob>;
     /// Decode the inner encoding of a `Public`, validate it (`plan_for` must accept it) and cache it.
+    ///
+    /// # Errors
+    /// [`Error::Wire`] for a corrupt or truncated encoding, [`Error::Mismatch`] for one of another type.
     fn bind_public(&self, bytes: &[u8]) -> Result<DynPublic>;
 }
 
 /// Generic-free twin of the methods [`AdditivePir`] adds.
 pub trait ErasedAdditive: Send + Sync {
     /// [`AdditivePir::additive_available`].
+    ///
+    /// # Errors
+    /// As [`AdditivePir::additive_available`].
     fn available(&self) -> Result<()>;
     /// [`AdditivePir::alignment_hint`].
     fn alignment_hint(&self) -> AlignmentHint;
     /// [`AdditivePir::plan_sum`].
+    ///
+    /// # Errors
+    /// As [`AdditivePir::plan_sum`].
     fn plan_sum(&self, shapes: &[DbShape]) -> Result<Log2Prob>;
     /// [`AdditivePir::plan_sum_alt`].
+    ///
+    /// # Errors
+    /// As [`AdditivePir::plan_sum_alt`].
     fn plan_sum_alt(&self, shapes: &[DbShape]) -> Result<Option<(&'static str, Log2Prob)>>;
     /// [`AdditivePir::answer_partial`].
+    ///
+    /// # Errors
+    /// As [`AdditivePir::answer_partial`], and [`Error::Mismatch`] for a public, partial answer, database of another
+    /// type.
     fn answer_partial(
         &self,
         pp: &DynPublic,
@@ -119,10 +162,19 @@ pub trait ErasedAdditive: Send + Sync {
         q: &Msg,
     ) -> Result<PartialBox>;
     /// [`AdditivePir::finalize`].
+    ///
+    /// # Errors
+    /// As [`AdditivePir::finalize`], and [`Error::Mismatch`] for a public, partial answer of another type.
     fn finalize(&self, pp: &DynPublic, partial: PartialBox) -> Result<Msg>;
     /// [`AdditivePir::aggregate`].
+    ///
+    /// # Errors
+    /// As [`AdditivePir::aggregate`], and [`Error::Mismatch`] for a public, partial answer of another type.
     fn aggregate(&self, pps: &[&DynPublic], partials: Vec<PartialBox>) -> Result<Msg>;
     /// [`AdditivePir::recover_sum`].
+    ///
+    /// # Errors
+    /// As [`AdditivePir::recover_sum`], and [`Error::Mismatch`] for a public, client secret, state of another type.
     fn recover_sum(
         &self,
         pps: &[&DynPublic],
@@ -132,12 +184,24 @@ pub trait ErasedAdditive: Send + Sync {
         slot: u32,
     ) -> Result<Vec<u16>>;
     /// [`AdditivePir::alignment`].
+    ///
+    /// # Errors
+    /// As [`AdditivePir::alignment`], and [`Error::Mismatch`] for a public of another type.
     fn alignment(&self, pp: &DynPublic) -> Result<Alignment>;
     /// [`AdditivePir::merge_slot`].
+    ///
+    /// # Errors
+    /// As [`AdditivePir::merge_slot`], and [`Error::Mismatch`] for a public of another type.
     fn merge_slot(&self, pp: &DynPublic, index: u64) -> Result<u32>;
     /// [`AdditivePir::log2_correctness_sum`].
+    ///
+    /// # Errors
+    /// As [`AdditivePir::log2_correctness_sum`], and [`Error::Mismatch`] for a public of another type.
     fn log2_correctness_sum(&self, pps: &[&DynPublic]) -> Result<Log2Prob>;
     /// [`AdditivePir::log2_correctness_sum_alt`].
+    ///
+    /// # Errors
+    /// As [`AdditivePir::log2_correctness_sum_alt`], and [`Error::Mismatch`] for a public of another type.
     fn log2_correctness_sum_alt(
         &self,
         pps: &[&DynPublic],
@@ -147,10 +211,19 @@ pub trait ErasedAdditive: Send + Sync {
 /// Generic-free twin of the methods [`LinearAnswerPir`] adds.
 pub trait ErasedLinear: Send + Sync {
     /// [`LinearAnswerPir::linear_available`].
+    ///
+    /// # Errors
+    /// As [`LinearAnswerPir::linear_available`].
     fn available(&self) -> Result<()>;
     /// [`LinearAnswerPir::plan_matrix`].
+    ///
+    /// # Errors
+    /// As [`LinearAnswerPir::plan_matrix`].
     fn plan_matrix(&self, shape: &MatrixShape) -> Result<Plan>;
     /// [`LinearAnswerPir::setup_matrix`].
+    ///
+    /// # Errors
+    /// As [`LinearAnswerPir::setup_matrix`].
     fn setup_matrix(
         &self,
         db: CellMatrix,
@@ -158,6 +231,10 @@ pub trait ErasedLinear: Send + Sync {
         rng: &mut dyn CryptoRng,
     ) -> Result<ErasedSetup>;
     /// [`LinearAnswerPir::query_vector`].
+    ///
+    /// # Errors
+    /// As [`LinearAnswerPir::query_vector`], and [`Error::Mismatch`] for a public, client secret, state of another
+    /// type.
     fn query_vector(
         &self,
         pp: &DynPublic,
@@ -166,6 +243,10 @@ pub trait ErasedLinear: Send + Sync {
         rng: &mut dyn CryptoRng,
     ) -> Result<(Msg, StateBox)>;
     /// [`LinearAnswerPir::recover_vector`].
+    ///
+    /// # Errors
+    /// As [`LinearAnswerPir::recover_vector`], and [`Error::Mismatch`] for a public, client secret, state of another
+    /// type.
     fn recover_vector(
         &self,
         pp: &DynPublic,
@@ -174,8 +255,14 @@ pub trait ErasedLinear: Send + Sync {
         a: &Msg,
     ) -> Result<Vec<u16>>;
     /// [`LinearAnswerPir::matrix_shape`].
+    ///
+    /// # Errors
+    /// As [`LinearAnswerPir::matrix_shape`], and [`Error::Mismatch`] for a public of another type.
     fn matrix_shape(&self, pp: &DynPublic) -> Result<MatrixShape>;
     /// [`LinearAnswerPir::log2_correctness_vector`].
+    ///
+    /// # Errors
+    /// As [`LinearAnswerPir::log2_correctness_vector`], and [`Error::Mismatch`] for a public of another type.
     fn log2_correctness_vector(&self, pp: &DynPublic) -> Result<Log2Prob>;
 }
 
@@ -480,15 +567,20 @@ impl DynPir {
     }
 
     /// Decode the inner encoding of a `Public` (what `Public::to_bytes` of the wrapped PIR produces), validate it
-    /// and cache it once. A corrupt, truncated or foreign encoding is [`Error::Wire`] or [`Error::Mismatch`];
-    /// nothing panics.
+    /// and cache it once. Nothing panics.
+    ///
+    /// # Errors
+    /// [`Error::Wire`] for a corrupt or truncated encoding, [`Error::Mismatch`] for one of another type.
     pub fn bind_public(&self, bytes: &[u8]) -> Result<DynPublic> {
         self.core.bind_public(bytes)
     }
 
     /// Bind a public that arrived as raw bytes from a transport: its declared `payload_len` must equal the bound
-    /// value's ([`Error::Wire`] otherwise). A bound public must be of this PIR ([`Error::Mismatch`] otherwise) and
-    /// is returned as is (shared).
+    /// value's. A bound public must be of this PIR and is returned as is (shared).
+    ///
+    /// # Errors
+    /// [`Error::Wire`] when the declared `payload_len` differs from the bound value's, [`Error::Mismatch`] for a
+    /// bound public of another type.
     pub fn bind(&self, pp: &DynPublic) -> Result<DynPublic> {
         pp.bind_with(
             |bytes| self.bind_public(bytes),
@@ -530,17 +622,11 @@ impl IndexPir for DynPir {
     /// The wrapped PIR's metadata, with `ADDITIVE` and `LINEAR_ANSWER` set exactly as declared on the builder.
     fn info(&self) -> PirInfo {
         let mut info = self.core.info();
-        let mut caps = Caps::NONE;
-        for c in [
-            Caps::SAME_SLOT_MERGE,
-            Caps::HINTLESS,
-            Caps::STATEFUL_CLIENT,
-            Caps::MULTI_SERVER,
-        ] {
-            if info.caps.contains(c) {
-                caps |= c;
-            }
-        }
+        // Every flag of the wrapped PIR survives, those added to `Caps` later included; only the two this
+        // wrapper declares itself are replaced.
+        let mut caps = info
+            .caps
+            .difference(Caps::ADDITIVE.union(Caps::LINEAR_ANSWER));
         if self.has_additive() {
             caps |= Caps::ADDITIVE;
         }

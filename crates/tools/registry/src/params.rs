@@ -181,8 +181,11 @@ impl ParamMap {
         self.0.iter().map(|(k, v)| (k.as_str(), v))
     }
 
-    /// Check `self` against `specs` and fill defaults: unknown names, wrong types, out-of-range integers and
-    /// missing required parameters are [`Error::InvalidParams`].
+    /// Check `self` against `specs` and fill defaults.
+    ///
+    /// # Errors
+    /// [`Error::InvalidParams`] for an unknown name, a wrong type, an out-of-range integer or a missing required
+    /// parameter.
     pub fn resolve(&self, specs: &[ParamSpec]) -> Result<ParamMap> {
         if let Some(k) = self
             .0
@@ -235,9 +238,10 @@ impl ParamMap {
         ParamMap::new().resolve(specs).ok()
     }
 
-    /// The defaults of `specs`, with each required parameter set to one of its suggested values: one map per
-    /// combination (the defaults alone when nothing is required). Empty if a required parameter has no
-    /// suggestion. Used by `why-not` to propose compilers such as `wholerows` and `hashlane`.
+    /// Each required parameter of `specs` set to one of its suggested values: one map per combination (the empty
+    /// map when nothing is required). The other parameters are left out, so the spelling stays the short one that
+    /// recipes use (`wholerows{shape=kpir}`) and the evaluation fills the defaults. Empty if a required parameter
+    /// has no suggestion. Used by `why-not` to propose compilers such as `wholerows` and `hashlane`.
     pub fn suggestions(specs: &[ParamSpec]) -> Vec<ParamMap> {
         let mut maps = vec![ParamMap::new()];
         for s in specs.iter().filter(|s| s.default == ParamDefault::Required) {
@@ -247,7 +251,7 @@ impl ParamMap {
                 .collect();
         }
         maps.into_iter()
-            .filter_map(|m| m.resolve(specs).ok())
+            .filter(|m| m.resolve(specs).is_ok())
             .collect()
     }
 }

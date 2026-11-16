@@ -369,7 +369,7 @@ pub const SPECS: &[Spec] = &[
     sp(Setup, "SETUP-PLACE-F", &["37"], "App. E", "`lanepir-f@256`, `@1024`", "`place_s`, equal at both sizes", Derived),
     sp(Setup, "SETUP-HINT-LANE-S", &["98.0, 117.3"], "App. E", "`lanepir-s@256`, `kpir-index-s@256`", "mean `hint_s`", Measured),
     sp(Setup, "SETUP-HINT-LANE-F", &["49.4, 72.3"], "App. E", "`lanepir-f@256`, `chalamet-layout-f@256`", "mean `hint_s`", Measured),
-    sp(Setup, "SETUP-DET", &[], "", "same", "`db_digest` and `hint_digest` equal across the trials", Measured),
+    sp(Setup, "SETUP-DET", &[], "", "same", "`db_digest` and `hint_digest` equal across the trials; a failed check writes no setup row", Measured),
     sp(Setup, "CLIENT-RATIO", &["4.4"], "Sec. VIII-D (Limits)", "`chalamet-layout-f@256`, `lanepir-f@256`", "`(rho + omega)` ratio: the client multiplies `n (rho + omega)` per query", Derived),
     // ---- Group D ----
     sp(Drift, "D-{KPI-S,RISE-S,RISE-F,CHAL-F}-{256,1K}-{TIME,QRY,ANS,HINT,E}", &[], "", "native rows against `baselines/`", "`drift`: ratio of times, relative difference of the rest", Derived),

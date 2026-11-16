@@ -39,10 +39,10 @@
 # Before the first variant: machine.md and toolchain.txt (as the machine and
 # toolchain steps of reproduce-paper.sh) and one release build plus
 # `cargo bench --no-run`; then every variant of the set is checked to exist in
-# the recipe registry (`keyword-pir-bench list`). The list of 26 variants below is
-# still written by hand (no recipe tag or `list` array names the AWS set yet), so
-# the count guard (EXPECT_COUNT) is what catches drift. Pins must already be in
-# the recipes (a paper-scale recipe without pins refuses to run).
+# the recipe registry (`keyword-pir-bench list`). The 26 variants come from the
+# recipes themselves (tag `aws-run`, see _load_variants below); the count guard
+# (EXPECT_COUNT) catches a recipe that gains or loses the tag. Pins must already
+# be in the recipes (a paper-scale recipe without pins refuses to run).
 #
 # Usage:
 #   scripts/cloud/run-set.sh --set <answer|setup-256|setup-1024>
@@ -87,17 +87,11 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$RESULTS_DIR_ARG" ] || die "run-set: --results-dir is required (see --help)"
 
-# The answer list, in run order: Table II (d = 3 only), Table III and F1 rows.
-ANSWER_VARIANTS=(
-  "ibff-s@256,d3" "ibff-s@1024,d3" "ibff-f@256,d3" "ibff-f@1024,d3"
-  "ibff-hom-f@256,d3" "ibff-hom-f@1024,d3"
-  "kpir-kvs-s@256,d3" "kpir-kvs-s@1024,d3" "kpir-kvs-f@256,d3" "kpir-kvs-f@1024,d3"
-  "kpir-hash-s@256" "kpir-hash-s@1024" "kpir-hash-f@256" "kpir-hash-f@1024"
-  "risepir-s@256" "risepir-s@1024" "risepir-f@256" "risepir-f@1024"
-  "chalamet-layout-f@256" "chalamet-layout-f@1024"
-  "kpir-index-s@256" "kpir-index-s@1024"
-  "lanepir-s@256" "lanepir-s@1024" "lanepir-f@256" "lanepir-f@1024"
-)
+# The answer list is the recipes' own: every variant of the recipes tagged `aws-run`, at BFF arity 3 (the answer
+# set runs d = 3 only, D115), from `keyword-pir zoo --tag aws-run --variants --arity 3`. A test of the CLI crate ties
+# that output to the finished run in results/aws-20261011. The setup sets are the answer list at one size each.
+AWS_TAG=aws-run
+AWS_ARITY=3
 
 # _size_of <variant>: the value size of a variant id, "256" for ibff-s@256,d3.
 _size_of() {
@@ -105,23 +99,29 @@ _size_of() {
   printf '%s\n' "${s%%,*}"
 }
 
-# _setup_variants <size>: the variants of the answer list at that size, in order.
-_setup_variants() {
-  local v
-  for v in "${ANSWER_VARIANTS[@]}"; do
-    [ "$(_size_of "$v")" = "$1" ] && printf '%s\n' "$v"
-  done
-  return 0
+# _load_variants: fill VARIANTS for $SET from the recipe registry. Needs the
+# repository root as the working directory.
+_load_variants() {
+  local text v
+  text=$(run_cli zoo --tag "$AWS_TAG" --variants --arity "$AWS_ARITY") \
+    || die "run-set: keyword-pir zoo --tag $AWS_TAG --variants failed"
+  VARIANTS=()
+  while IFS= read -r v; do
+    [ -n "$v" ] || continue
+    if [ -z "$SIZE" ] || [ "$(_size_of "$v")" = "$SIZE" ]; then VARIANTS+=("$v"); fi
+  done <<<"$text"
+  [ "${#VARIANTS[@]}" -eq "$EXPECT_COUNT" ] \
+    || die "run-set: set $SET has ${#VARIANTS[@]} variants, expected $EXPECT_COUNT (the recipes tagged $AWS_TAG are out of step)"
 }
 
 VARIANTS=()
+SIZE=""
 case "$SET" in
   answer)
     BENCH=answer
     TABLE=t2
     TRIALS=()
     EXPECT_COUNT=26
-    VARIANTS=("${ANSWER_VARIANTS[@]}")
     ETA="6-9 min per variant"
     ;;
   setup-256 | setup-1024)
@@ -129,14 +129,12 @@ case "$SET" in
     TABLE=setup
     TRIALS=(--trials 3)
     EXPECT_COUNT=13
-    while IFS= read -r v; do VARIANTS+=("$v"); done < <(_setup_variants "${SET#setup-}")
+    SIZE="${SET#setup-}"
     ETA="3 trials per variant, runs alone"
     ;;
   "") die "run-set: --set is required (answer, setup-256 or setup-1024; see --help)" ;;
   *) die "run-set: unknown --set '$SET' (answer, setup-256 or setup-1024)" ;;
 esac
-[ "${#VARIANTS[@]}" -eq "$EXPECT_COUNT" ] \
-  || die "run-set: set $SET has ${#VARIANTS[@]} variants, expected $EXPECT_COUNT (the list in this script is out of step)"
 
 cd "$ROOT"
 # The codegen guard also runs under --dry-run: the commands it prints are only
@@ -146,6 +144,7 @@ if [ "$DRY_RUN" -eq 0 ]; then
   check_toolchain
   check_idle
 fi
+_load_variants
 
 case "$RESULTS_DIR_ARG" in
   /*) RESULTS_DIR="$RESULTS_DIR_ARG" ;;

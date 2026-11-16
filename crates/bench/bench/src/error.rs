@@ -1,5 +1,5 @@
 // PORTED-FROM: LanePIR crates/lanepir-bench/src/error.rs @ 13b6a5a4cc3f17970893baf998638be9bd0509ad (Apache-2.0)
-// Changed: the config variants become recipe variants; added SizeMismatch, PinDrift (exit 3), Unpinned for recipes, ContractViolation, Schema, Recipe and NotWired; `exit_code` maps an error to the process exit code of the subcommands (09, S4 section 4).
+// Changed: the config variants become recipe variants; added SizeMismatch, PinDrift (exit 3), Unpinned for recipes, ContractViolation, Schema, Recipe and CsvTruncated; `exit_code` maps an error to the process exit code of the subcommands (09, S4 section 4).
 
 //! `BenchError`, this crate's hand-rolled error type: CSV I/O, recipe lookup, pins and pre-flight-guard failures.
 //!
@@ -20,6 +20,12 @@ pub enum BenchError {
         expected: String,
         /// The header already on disk.
         found: String,
+    },
+    /// The CSV file at `path` does not end in a newline: a writer was killed in the middle of a row, and the next
+    /// row would be glued to it.
+    CsvTruncated {
+        /// The CSV file that was rejected.
+        path: String,
     },
     /// A field contains a newline, or (for a raw field) a comma, which would corrupt the unquoted format.
     CsvField {
@@ -112,11 +118,6 @@ pub enum BenchError {
         /// The gate's report line, verdict included.
         what: String,
     },
-    /// The subcommand is declared but wired in a later PR (9b).
-    NotWired {
-        /// The subcommand.
-        what: String,
-    },
     /// An internal invariant did not hold; a bug, never caused by input.
     Invariant {
         /// The invariant that was violated.
@@ -181,6 +182,11 @@ impl fmt::Display for BenchError {
                 f,
                 "{path}: existing header does not match (expected \"{expected}\", found \"{found}\")"
             ),
+            Self::CsvTruncated { path } => write!(
+                f,
+                "{path}: the file does not end in a newline (a run was killed in the middle of a row); inspect it \
+                 and cut the incomplete last line before appending"
+            ),
             Self::CsvField { what } => write!(f, "invalid CSV field ({what})"),
             Self::Schema { what } => write!(f, "row does not fit its schema: {what}"),
             Self::Io { what, message } => write!(f, "{what}: {message}"),
@@ -220,10 +226,6 @@ impl fmt::Display for BenchError {
                 write!(f, "expected failure {code}: {message}")
             }
             Self::GateFailed { what } => write!(f, "{what}"),
-            Self::NotWired { what } => write!(
-                f,
-                "`{what}` is not yet wired: it arrives with the report PR (9b)"
-            ),
             Self::Invariant { what } => write!(f, "internal invariant violated: {what}"),
         }
     }
@@ -254,9 +256,9 @@ mod tests {
             measured: 9,
         };
         assert!(e.to_string().contains("query_bytes"));
-        let e = BenchError::NotWired {
-            what: "report".into(),
+        let e = BenchError::CsvTruncated {
+            path: "answer.csv".into(),
         };
-        assert!(e.to_string().contains("9b"));
+        assert!(e.to_string().contains("does not end in a newline"));
     }
 }

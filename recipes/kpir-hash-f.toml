@@ -9,7 +9,7 @@ title = "KPIR^hash on FrodoPIR"
 construction = "generic"
 tables = ["II"]
 paper = "Table II (tab:steps), KPIR^hash; Tables III-V (App. E)"
-tags = ["paper", "tall"]
+tags = ["paper", "tall", "aws-run"]
 [pir]
 id = "frodo"
 kappa = 11

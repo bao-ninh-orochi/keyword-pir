@@ -1,6 +1,6 @@
 # Sweep: Appendix B count (App. B, "Three layouts"): keys whose 3 BFF probes share one lane when the BFF array is laid out
 # row-major (lane of cell i = i mod L) at L = 69. Paper: expected about 210 per million, observed 178-219 on three seeds.
-# ID APPB-COUNT. D70 / 09 sec 7 (`appb --m 1000000 --lanes 69 --seeds 1..3`). Placement-free, no PIR, untimed.
+# ID APPB-COUNT. D70 (`appb --m 1000000 --lanes 69 --seeds 1..3`). Placement-free, no PIR, untimed.
 # The [sweep] fields are documented in docs/recipes.md, which marks the ones that no code reads.
 schema = "keyword-pir/recipe/v1"
 [recipe]

@@ -41,7 +41,7 @@ use keyword_pir_registry::Registry;
 use std::io::Write;
 use std::process::ExitCode;
 
-/// Exit codes of `07` section 5.
+/// Exit codes (`docs/cli.md`).
 pub mod exit {
     /// Success.
     pub const OK: u8 = 0;

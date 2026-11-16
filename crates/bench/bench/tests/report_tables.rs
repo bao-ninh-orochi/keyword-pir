@@ -440,3 +440,48 @@ fn the_figure_data_reproduces_the_existing_figure_file() {
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// `report --dev`: the rows of a rescaled run
+// ---------------------------------------------------------------------------
+
+/// Since the bench marks every rescaled row `contract = 0` with the reason `dev`, `report --dev` must take a row
+/// whose only reason is `dev`, and no other non-contract row.
+#[test]
+fn a_dev_report_accepts_rows_whose_only_reason_is_dev() {
+    use keyword_pir_bench::report::select::{select, select_with};
+    let i = input();
+    let base = i.answer.as_ref().unwrap();
+    let dev_row = |reason: &str| {
+        let mut r = row_of(base, "lanepir-s@256");
+        r.insert("table".into(), "dev".into());
+        r.insert("contract".into(), "0".into());
+        r.insert("non_contract".into(), reason.into());
+        // A rehearsal's toolchain need not be the contract's.
+        r.insert("rustc".into(), "rustc 1.99.0".into());
+        vec![r]
+    };
+    let only_dev = dev_row("dev");
+    // Without the dev mode it is excluded, as before; with it, it is a cell.
+    let strict = select(&only_dev, &["dev"], "answer", "answer.csv");
+    assert!(strict.get("lanepir-s@256").is_none());
+    assert!(!strict.excluded.is_empty());
+    let dev = select_with(&only_dev, &["dev"], "answer", "answer.csv", true);
+    assert!(dev.get("lanepir-s@256").is_some());
+    assert!(dev.excluded.is_empty() && dev.issues.is_empty());
+    // Any other reason, alone or next to `dev`, keeps the row out, and so does the dev mode on a paper table.
+    for reason in [
+        "samples",
+        "dev;samples",
+        "dev;dry-run",
+        "threads",
+        "build",
+        "",
+    ] {
+        let rows = dev_row(reason);
+        let s = select_with(&rows, &["dev"], "answer", "answer.csv", true);
+        assert!(s.get("lanepir-s@256").is_none(), "{reason:?}");
+    }
+    let s = select_with(&only_dev, &["t2"], "answer", "answer.csv", true);
+    assert!(s.get("lanepir-s@256").is_none(), "another table tag");
+}

@@ -38,7 +38,10 @@ impl Registry {
             || self.compilers.iter().any(|e| e.meta.id == id)
     }
 
-    /// Add a PIR; a duplicate id is [`Error::InvalidParams`].
+    /// Add a PIR.
+    ///
+    /// # Errors
+    /// [`Error::InvalidParams`] for a duplicate id.
     pub fn register_pir(&mut self, e: PirEntry) -> Result<()> {
         if self.pir(e.meta.id).is_some() {
             return Err(Error::invalid(format!("duplicate PIR id `{}`", e.meta.id)));
@@ -47,7 +50,10 @@ impl Registry {
         Ok(())
     }
 
-    /// Add a leaf adapter; a duplicate id is [`Error::InvalidParams`].
+    /// Add a leaf adapter.
+    ///
+    /// # Errors
+    /// [`Error::InvalidParams`] for a duplicate id.
     pub fn register_adapter(&mut self, e: AdapterEntry) -> Result<()> {
         if self.expr_id_taken(e.meta.id) {
             return Err(Error::invalid(format!(
@@ -59,7 +65,10 @@ impl Registry {
         Ok(())
     }
 
-    /// Add a compiler; a duplicate id is [`Error::InvalidParams`].
+    /// Add a compiler.
+    ///
+    /// # Errors
+    /// [`Error::InvalidParams`] for a duplicate id.
     pub fn register_compiler(&mut self, e: CompilerEntry) -> Result<()> {
         if self.expr_id_taken(e.meta.id) {
             return Err(Error::invalid(format!(
@@ -71,7 +80,10 @@ impl Registry {
         Ok(())
     }
 
-    /// Add a construction; a second entry for one kind is [`Error::InvalidParams`].
+    /// Add a construction.
+    ///
+    /// # Errors
+    /// [`Error::InvalidParams`] for a second entry of one kind.
     pub fn register_construction(&mut self, e: ConstructionEntry) -> Result<()> {
         if self.construction(e.kind).is_some() {
             return Err(Error::invalid(format!(

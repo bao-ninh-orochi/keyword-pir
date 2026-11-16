@@ -1,4 +1,4 @@
-//! The registry on MockPir and the testkit toys: the `declare_*!` layers, the matrix excerpt of `07` section 1.4
+//! The registry on MockPir and the testkit toys: the `declare_*!` layers, the matrix excerpt of `docs/compat-matrix.md`
 //! and the why-not suggestions. The toys stand in for the v1 plugins under their catalogue ids (`bff`, `ribbon`,
 //! `scf`, `pla`); a plain `mock` plays frodo and `mock-lanes` plays simple.
 #![allow(clippy::redundant_closure)]
@@ -796,10 +796,8 @@ fn params_validate_and_default() {
         maps.iter().map(|m| m.int("n")).collect::<Vec<_>>(),
         [Some(4), Some(66)]
     );
-    assert_eq!(
-        ParamMap::suggestions(ARITY),
-        [ParamMap::defaults(ARITY).unwrap()]
-    );
+    // nothing required: one empty map (the evaluation fills the defaults, the spelling stays short)
+    assert_eq!(ParamMap::suggestions(ARITY), [ParamMap::new()]);
     assert_eq!(
         ParamMap::new().with("b", 2).with("a", 1).to_string(),
         "a=1,b=2"
@@ -853,19 +851,26 @@ fn layer_two_catches_under_and_over_claims() {
     );
     assert!(pir_caps_agree("mock-index", Caps::NONE, probe_pir_caps!(MockIndexOnly)).is_ok());
     // under-claim: MockPir is additive and linear, the declaration says nothing
-    let e = pir_caps_agree("mock", Caps::NONE, probe_pir_caps!(MockPir)).unwrap_err();
+    let e = pir_caps_agree("mock", Caps::NONE, probe_pir_caps!(MockPir))
+        .unwrap_err()
+        .to_string();
     assert!(e.contains("under-claims"), "{e}");
     // over-claim (the macro would not compile it; the function sees it at run time)
-    let e =
-        pir_caps_agree("mock-index", Caps::ADDITIVE, probe_pir_caps!(MockIndexOnly)).unwrap_err();
+    let e = pir_caps_agree("mock-index", Caps::ADDITIVE, probe_pir_caps!(MockIndexOnly))
+        .unwrap_err()
+        .to_string();
     assert!(e.contains("over-claims"), "{e}");
     // adapters
     let probed = probe_adapter_caps!(ToyBff);
     assert_eq!(probed.names(), ["windowed", "sum-decode", "mergeable"]);
     assert!(adapter_caps_agree("bff", probed | AdapterCaps::NEEDS_MAP, probed).is_ok());
-    let e = adapter_caps_agree("bff", AdapterCaps::WINDOWED, probed).unwrap_err();
+    let e = adapter_caps_agree("bff", AdapterCaps::WINDOWED, probed)
+        .unwrap_err()
+        .to_string();
     assert!(e.contains("under-claims") && e.contains("mergeable"), "{e}");
-    let e = adapter_caps_agree("bff", probed | AdapterCaps::PARTITE, probed).unwrap_err();
+    let e = adapter_caps_agree("bff", probed | AdapterCaps::PARTITE, probed)
+        .unwrap_err()
+        .to_string();
     assert!(e.contains("over-claims") && e.contains("partite"), "{e}");
     // compilers: a signature that forgets what Interleave preserves, or claims Windowed on its output
     let good = interleave_decl::entry().sig;
@@ -891,7 +896,21 @@ fn layer_two_catches_under_and_over_claims() {
         output: AdapterShape::Linear,
         ..good
     };
-    assert!(compiler_agrees("interleave", &wrong_shape, i, o).is_err());
+    let e = compiler_agrees("interleave", &wrong_shape, i, o).unwrap_err();
+    assert!(
+        matches!(
+            e,
+            CheckError::Shape {
+                side: Side::Output,
+                ..
+            }
+        ),
+        "{e}"
+    );
+    assert!(
+        e.to_string()
+            .starts_with("interleave: the witness output has shape")
+    );
 }
 
 #[test]
