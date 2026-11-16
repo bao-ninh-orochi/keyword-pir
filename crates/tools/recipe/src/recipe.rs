@@ -77,7 +77,7 @@ impl VariantId {
     /// The id as written inside a CSV field: `,` becomes `;` (D81 (1)).
     #[must_use]
     pub fn to_csv(&self) -> String {
-        self.to_string().replace(',', ";")
+        crate::result::csv_escape(&self.to_string())
     }
 
     /// Inverse of [`to_csv`](Self::to_csv).
@@ -164,6 +164,33 @@ impl Construction {
             Construction::Partite => "partite",
             Construction::Homomorphic => "homomorphic",
             Construction::Linear => "linear",
+        }
+    }
+}
+
+impl Construction {
+    /// The construction in the framework's terms: the one table of the four ids.
+    #[must_use]
+    pub fn kind(self) -> keyword_pir_core::ConstructionKind {
+        use keyword_pir_core::ConstructionKind as K;
+        match self {
+            Construction::Generic => K::Generic,
+            Construction::Partite => K::Partite,
+            Construction::Homomorphic => K::Homomorphic,
+            Construction::Linear => K::Linear,
+        }
+    }
+
+    /// The recipe's name of a framework construction (`None` for a kind that no recipe can name).
+    #[must_use]
+    pub fn from_kind(k: keyword_pir_core::ConstructionKind) -> Option<Construction> {
+        use keyword_pir_core::ConstructionKind as K;
+        match k {
+            K::Generic => Some(Construction::Generic),
+            K::Partite => Some(Construction::Partite),
+            K::Homomorphic => Some(Construction::Homomorphic),
+            K::Linear => Some(Construction::Linear),
+            _ => None,
         }
     }
 }
