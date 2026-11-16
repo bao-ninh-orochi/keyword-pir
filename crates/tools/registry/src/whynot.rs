@@ -88,6 +88,9 @@ impl Registry {
     }
 
     /// Evaluate the triple; for a `no`, list the valid single-slot edits, at most `limit`.
+    ///
+    /// # Errors
+    /// As [`Registry::evaluate`] for the triple itself.
     pub fn why_not(
         &self,
         kind: ConstructionKind,

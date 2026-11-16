@@ -5,6 +5,8 @@
 //! contract timing (D34).
 use crate::pir::{ClientBox, ServerBox, StateBox, client_mut, server_ref, take_box};
 use crate::wire::{DynPublic, Msg, bind_as};
+#[cfg(doc)]
+use keyword_pir_core::Error;
 use keyword_pir_core::rand_core::CryptoRng;
 use keyword_pir_core::{
     Bounds, BuildCtx, ConstructionKind, CostReport, KeywordPir, KeywordPlan, KvSource, Result,
@@ -69,8 +71,14 @@ pub trait ErasedKeywordPir: Send + Sync {
     /// [`KeywordPir::kind`].
     fn kind(&self) -> ConstructionKind;
     /// [`KeywordPir::plan`].
+    ///
+    /// # Errors
+    /// As [`KeywordPir::plan`].
     fn plan(&self, store: &StoreShape) -> Result<KeywordPlan>;
     /// [`KeywordPir::setup`].
+    ///
+    /// # Errors
+    /// As [`KeywordPir::setup`].
     fn setup(
         &self,
         kv: &dyn KvSource,
@@ -78,8 +86,14 @@ pub trait ErasedKeywordPir: Send + Sync {
         rng: &mut dyn CryptoRng,
     ) -> Result<ErasedKeywordSetup>;
     /// [`KeywordPir::client_init`].
+    ///
+    /// # Errors
+    /// As [`KeywordPir::client_init`], and [`Error::Mismatch`] for a public, client secret of another type.
     fn client_init(&self, pp: &DynPublic) -> Result<ClientBox>;
     /// [`KeywordPir::query`].
+    ///
+    /// # Errors
+    /// As [`KeywordPir::query`], and [`Error::Mismatch`] for a public, client secret, state of another type.
     fn query(
         &self,
         pp: &DynPublic,
@@ -88,8 +102,14 @@ pub trait ErasedKeywordPir: Send + Sync {
         rng: &mut dyn CryptoRng,
     ) -> Result<(Msg, StateBox)>;
     /// [`KeywordPir::answer`].
+    ///
+    /// # Errors
+    /// As [`KeywordPir::answer`], and [`Error::Mismatch`] for a public, database of another type.
     fn answer(&self, pp: &DynPublic, db: &(dyn Any + Send + Sync), q: &Msg) -> Result<Msg>;
     /// [`KeywordPir::recover`].
+    ///
+    /// # Errors
+    /// As [`KeywordPir::recover`], and [`Error::Mismatch`] for a public, client secret, state of another type.
     fn recover(
         &self,
         pp: &DynPublic,
@@ -98,12 +118,25 @@ pub trait ErasedKeywordPir: Send + Sync {
         a: &Msg,
     ) -> Result<Option<Vec<u8>>>;
     /// [`KeywordPir::bounds`].
+    ///
+    /// # Errors
+    /// As [`KeywordPir::bounds`], and [`Error::Mismatch`] for a public of another type.
     fn bounds(&self, pp: &DynPublic) -> Result<Bounds>;
     /// [`KeywordPir::cost`].
+    ///
+    /// # Errors
+    /// As [`KeywordPir::cost`], and [`Error::Mismatch`] for a public of another type.
     fn cost(&self, pp: &DynPublic) -> Result<CostReport>;
     /// Decode the inner encoding of a `Public`, validate it (its bounds must be computable) and cache it.
+    ///
+    /// # Errors
+    /// [`Error::Wire`] for a corrupt or truncated encoding, [`Error::Mismatch`] for one of another type.
     fn bind_public(&self, bytes: &[u8]) -> Result<DynPublic>;
     /// Describe how `key` travels; `db` (the server view) is shown only when given.
+    ///
+    /// # Errors
+    /// [`Error::Mismatch`] for a public or database of another type, and the errors of the construction's `locate`
+    /// step for a key it rejects.
     fn trace(
         &self,
         pp: &DynPublic,

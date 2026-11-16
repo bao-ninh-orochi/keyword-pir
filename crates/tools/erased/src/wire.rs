@@ -265,7 +265,10 @@ impl DynPublic {
         }
     }
 
-    /// Borrow the typed value: [`Error::Mismatch`] when unbound or of another type.
+    /// Borrow the typed value.
+    ///
+    /// # Errors
+    /// [`Error::Mismatch`] when unbound or of another type.
     pub fn borrow<T: Any>(&self) -> Result<&T> {
         match self {
             DynPublic::Bound(b) => b

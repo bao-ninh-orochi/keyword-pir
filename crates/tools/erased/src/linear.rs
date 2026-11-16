@@ -44,6 +44,9 @@ pub trait ErasedLinearAdapter: Send + Sync {
     /// [`LinearAdapter::cell_width`].
     fn cell_width(&self, codec: &PayloadCodec) -> u32;
     /// [`LinearAdapter::encode`].
+    ///
+    /// # Errors
+    /// As [`LinearAdapter::encode`].
     fn encode(
         &self,
         kv: &dyn KvSource,
@@ -51,16 +54,34 @@ pub trait ErasedLinearAdapter: Send + Sync {
         ctx: &mut BuildCtx,
     ) -> Result<ErasedLinearEncoded>;
     /// Decode and validate the inner encoding of a `pp_R` once.
+    ///
+    /// # Errors
+    /// [`Error::Wire`] for a corrupt or truncated encoding, [`Error::Mismatch`] for one of another type.
     fn bind_public(&self, bytes: &[u8]) -> Result<DynPublic>;
     /// [`LinearAdapter::codec`].
+    ///
+    /// # Errors
+    /// As [`LinearAdapter::codec`], and [`Error::Mismatch`] for a public of another type.
     fn codec(&self, pp: &DynPublic) -> Result<PayloadCodec>;
     /// [`LinearAdapter::geometry`].
+    ///
+    /// # Errors
+    /// As [`LinearAdapter::geometry`], and [`Error::Mismatch`] for a public of another type.
     fn geometry(&self, pp: &DynPublic) -> Result<LinearGeometry>;
     /// [`LinearAdapter::locate`].
+    ///
+    /// # Errors
+    /// As [`LinearAdapter::locate`], and [`Error::Mismatch`] for a public of another type.
     fn locate(&self, pp: &DynPublic, key: &[u8]) -> Result<QueryVector>;
     /// [`LinearAdapter::decode`].
+    ///
+    /// # Errors
+    /// As [`LinearAdapter::decode`], and [`Error::Mismatch`] for a public of another type.
     fn decode(&self, pp: &DynPublic, key: &[u8], y: &[u16]) -> Result<Option<Vec<u8>>>;
     /// [`LinearAdapter::bounds`].
+    ///
+    /// # Errors
+    /// As [`LinearAdapter::bounds`], and [`Error::Mismatch`] for a public of another type.
     fn bounds(&self, pp: &DynPublic) -> Result<AdapterBounds>;
     /// [`LinearAdapter::plan`].
     fn plan(&self, shape: StoreShape, codec: &PayloadCodec) -> LinearPlan;
@@ -159,13 +180,19 @@ impl DynLinearAdapter {
     }
 
     /// Decode and validate the inner encoding of a `pp_R` (a non-empty matrix: rows, lanes and cell width).
+    ///
+    /// # Errors
+    /// [`Error::Wire`] for a corrupt or truncated encoding, [`Error::Mismatch`] for one of another type.
     pub fn bind_public(&self, bytes: &[u8]) -> Result<DynPublic> {
         self.0.bind_public(bytes)
     }
 
-    /// Bind a public that arrived as raw bytes: its declared `payload_len` must equal the bound value's
-    /// ([`Error::Wire`] otherwise). A bound public must be of this adapter ([`Error::Mismatch`] otherwise) and is
-    /// returned as is (shared).
+    /// Bind a public that arrived as raw bytes: its declared `payload_len` must equal the bound value's. A bound
+    /// public must be of this adapter and is returned as is (shared).
+    ///
+    /// # Errors
+    /// [`Error::Wire`] when the declared `payload_len` differs from the bound value's, [`Error::Mismatch`] for a
+    /// bound public of another type.
     pub fn bind(&self, pp: &DynPublic) -> Result<DynPublic> {
         pp.bind_with(
             |bytes| self.bind_public(bytes),
@@ -330,26 +357,53 @@ pub trait ErasedLaneStructure: Send + Sync {
     /// [`LaneStructure::name`].
     fn name(&self) -> String;
     /// Decode the inner encoding of a structure `Public` once.
+    ///
+    /// # Errors
+    /// [`Error::Wire`] for a corrupt or truncated encoding, [`Error::Mismatch`] for one of another type.
     fn bind_public(&self, bytes: &[u8]) -> Result<DynPublic>;
     /// `Ok` if `pp` is a bound `Public` of this structure's type.
+    ///
+    /// # Errors
+    /// [`Error::Mismatch`] when `pp` is not a bound `Public` of this type.
     fn check_public(&self, pp: &DynPublic) -> Result<()>;
     /// [`LaneStructure::derive_public`].
     fn derive_public(&self, seed: &Seed) -> DynPublic;
     /// [`LaneStructure::min_rows`].
     fn min_rows(&self) -> u32;
     /// [`LaneStructure::item`].
+    ///
+    /// # Errors
+    /// As [`LaneStructure::item`], and [`Error::Mismatch`] for a public, item of another type.
     fn item(&self, pp: &DynPublic, rho: u32, key: &[u8]) -> Result<DynItem>;
     /// [`LaneStructure::query_of`].
+    ///
+    /// # Errors
+    /// As [`LaneStructure::query_of`], and [`Error::Mismatch`] for a item of another type.
     fn query_of(&self, item: &DynItem) -> Result<QueryVector>;
     /// [`LaneStructure::lane_hash`].
+    ///
+    /// # Errors
+    /// As [`LaneStructure::lane_hash`], and [`Error::Mismatch`] for a public of another type.
     fn lane_hash(&self, pp: &DynPublic, key: &[u8], lanes: u32) -> Result<u32>;
     /// [`LaneStructure::new_lane`].
+    ///
+    /// # Errors
+    /// As [`LaneStructure::new_lane`], and [`Error::Mismatch`] for a lane of another type.
     fn new_lane(&self, rho: u32) -> Result<LaneBox>;
     /// [`LaneStructure::try_insert`].
+    ///
+    /// # Errors
+    /// As [`LaneStructure::try_insert`], and [`Error::Mismatch`] for a lane, item of another type.
     fn try_insert(&self, lane: &mut LaneBox, item: &DynItem, id: u32) -> Result<Insertion>;
     /// [`LaneStructure::is_full`].
+    ///
+    /// # Errors
+    /// As [`LaneStructure::is_full`], and [`Error::Mismatch`] for a lane of another type.
     fn is_full(&self, lane: &LaneBox) -> Result<bool>;
     /// [`LaneStructure::solve`].
+    ///
+    /// # Errors
+    /// As [`LaneStructure::solve`], and [`Error::Mismatch`] for a public, item of another type.
     fn solve(
         &self,
         pp: &DynPublic,
@@ -433,13 +487,19 @@ impl DynLaneStructure {
     }
 
     /// Decode the inner encoding of a structure `Public` (form only, see [`ErasedLaneStructure::bind_public`]).
+    ///
+    /// # Errors
+    /// [`Error::Wire`] for a corrupt or truncated encoding, [`Error::Mismatch`] for one of another type.
     pub fn bind_public(&self, bytes: &[u8]) -> Result<DynPublic> {
         self.0.bind_public(bytes)
     }
 
-    /// Bind a public that arrived as raw bytes: its declared `payload_len` must equal the bound value's
-    /// ([`Error::Wire`] otherwise). A bound public must be of this structure ([`Error::Mismatch`] otherwise) and
-    /// is returned as is (shared).
+    /// Bind a public that arrived as raw bytes: its declared `payload_len` must equal the bound value's. A bound
+    /// public must be of this structure and is returned as is (shared).
+    ///
+    /// # Errors
+    /// [`Error::Wire`] when the declared `payload_len` differs from the bound value's, [`Error::Mismatch`] for a
+    /// bound public of another type.
     pub fn bind(&self, pp: &DynPublic) -> Result<DynPublic> {
         pp.bind_with(
             |bytes| self.bind_public(bytes),

@@ -181,8 +181,11 @@ impl ParamMap {
         self.0.iter().map(|(k, v)| (k.as_str(), v))
     }
 
-    /// Check `self` against `specs` and fill defaults: unknown names, wrong types, out-of-range integers and
-    /// missing required parameters are [`Error::InvalidParams`].
+    /// Check `self` against `specs` and fill defaults.
+    ///
+    /// # Errors
+    /// [`Error::InvalidParams`] for an unknown name, a wrong type, an out-of-range integer or a missing required
+    /// parameter.
     pub fn resolve(&self, specs: &[ParamSpec]) -> Result<ParamMap> {
         if let Some(k) = self
             .0
