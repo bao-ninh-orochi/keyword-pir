@@ -1,4 +1,4 @@
-//! The erased PIR (`04` section 9, D62): [`DynPir`] implements [`IndexPir`], [`AdditivePir`] and
+//! The erased PIR (D62): [`DynPir`] implements [`IndexPir`], [`AdditivePir`] and
 //! [`LinearAnswerPir`] at once; a capability that was not declared surfaces as `Unsupported`.
 //!
 //! `IndexPir` has generic methods, so there is no `dyn IndexPir`. [`ErasedCore`], [`ErasedAdditive`] and

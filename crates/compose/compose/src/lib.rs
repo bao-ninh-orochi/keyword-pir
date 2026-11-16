@@ -2,7 +2,7 @@
 //!
 //! The compilers (`Interleave`, `Stack`, `OneLane`, `WholeRows`, `LanePlacement`), the four reductions
 //! (`GenericReduction`, `PartiteReduction`, `HomomorphicReduction`, `LinearReduction`) and the composition of
-//! Theorems 1-4 into a [`Bounds`](keyword_pir_core::Bounds) and of the cost columns into a [`CostReport`](keyword_pir_core::CostReport) (design `05` section 2 and `06`).
+//! Theorems 1-4 into a [`Bounds`](keyword_pir_core::Bounds) and of the cost columns into a [`CostReport`](keyword_pir_core::CostReport).
 //! Depends on `keyword-pir-core` (and the hash crate for fingerprints) only.
 //!
 //! Server work is described as "Answer runs k times, each on a database of N cells".

@@ -1,7 +1,7 @@
 //! # keyword-pir-scf
 //!
 //! The d-ary segmented cuckoo filter adapter [`Scf`] (RisePIR's layout, the natively
-//! d-partite adapter of `Sigma_part`; design `05` section 3.4, decisions D45, D66, D79).
+//! d-partite adapter of `Sigma_part`; decisions D45, D66, D79).
 //!
 //! A table has `arity` segments of `segment` buckets; a bucket holds `bucket` slots, a slot is
 //! one payload `fp(k) || v` of `w` cells. The PIR cell is the bucket (`bucket * w` elements),
@@ -35,12 +35,12 @@ pub use sizing::{MAX_KICKS, MAX_SEGMENT, SegmentRule};
 use hash::KeyHasher;
 use table::Table;
 
-/// Total build attempts, one per derived seed, before `Error::Build` (design 05 section 3.4); fixed, not
+/// Total build attempts, one per derived seed, before `Error::Build`; fixed, not
 /// configurable.
 pub const MAX_ATTEMPTS: u32 = 16;
 
 /// Doublings of the segment that the opt-in `grow_on_fail` ([`Scf::with_grow`]) may add
-/// after every reseed of a size has failed (design 05 section 3.4).
+/// after every reseed of a size has failed.
 pub const MAX_GROWTHS: u32 = 3;
 
 /// Largest supported bucket size (slots per bucket).
@@ -93,7 +93,7 @@ impl Scf {
         })
     }
 
-    /// Opt in to `grow_on_fail` (design 05 section 3.4). When all [`MAX_ATTEMPTS`] reseeds of
+    /// Opt in to `grow_on_fail`. When all [`MAX_ATTEMPTS`] reseeds of
     /// the sized table fail, the segment doubles and the reseeds run again, at most
     /// [`MAX_GROWTHS`] times; then `Error::Build`. Growth doubles the expansion `e` and is
     /// not part of [`Adapter::plan`], which reports the base sizing. The `Public` records the

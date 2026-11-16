@@ -1,4 +1,4 @@
-//! The reserved domains of the crate's own functions (review #270): the public constructors reject them in
+//! The reserved domains of the crate's own functions: the public constructors reject them in
 //! debug builds, the crate's own functions keep their outputs, and `new_reserved` is the explicit opt-out.
 
 use keyword_pir_hash::{

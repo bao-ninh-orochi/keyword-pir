@@ -209,7 +209,7 @@ pub struct ChecksInfo {
     pub pins: String,
 }
 
-/// The JSON sidecar of one result (`07` section 4.3).
+/// The JSON sidecar of one result.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ResultSidecar {
     /// Always [`RESULT_SCHEMA`].

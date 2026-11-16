@@ -5,7 +5,7 @@ use crate::inputs::{AdapterInputs, ComponentInputs, SumInputs};
 use keyword_pir_core::rand_core::CryptoRng;
 use zeroize::Zeroizing;
 
-/// Sigma_hom (paper Fig. 5, Theorem 3): `d` instances answer `d` probes and the server returns **one** answer,
+/// Sigma_hom (the shaded lines of paper Fig. 3, Theorem 3; step tags `[F3h.*]`): `d` instances answer `d` probes and the server returns **one** answer,
 /// the aggregate of the partial answers; the client recovers the merged cell with `Recover*` and runs `Chk`.
 ///
 /// Independent per-instance secrets, one hint per instance, is the only v1 mode (the shared-secret variant is
@@ -226,7 +226,7 @@ impl<P: AdditivePir, A: Adapter + Partite + Mergeable> KeywordPir for Homomorphi
     ) -> Result<KeywordSetup<Self>> {
         self.pir.additive_available()?;
         let codec = codec_for(self.adapter.fingerprint_bits(), self.pir.plain_space(), kv)?;
-        let enc = encode_probe(&self.adapter, kv, &codec, ctx)?; // [F5.S1]
+        let enc = encode_probe(&self.adapter, kv, &codec, ctx)?; // [F3h.S1]
         let mut parts = enc.db.into_parts();
         require(
             parts.len() == self.adapter.probes(),
@@ -237,7 +237,7 @@ impl<P: AdditivePir, A: Adapter + Partite + Mergeable> KeywordPir for Homomorphi
         }
         let (mut pirs, mut cprivs, mut dbs) = (Vec::new(), Vec::new(), Vec::new());
         for (j, part) in parts.into_iter().enumerate() {
-            // [F5.S2] instance j, with its own seed and its own secret
+            // [F3h.S2] instance j, with its own seed and its own secret
             let j32 = u32::try_from(j).map_err(|_| Error::invariant("partition index"))?;
             let mut c = ctx.child_indexed("part", j32);
             let s = self.pir.setup(part, &mut c, rng)?;
@@ -252,7 +252,7 @@ impl<P: AdditivePir, A: Adapter + Partite + Mergeable> KeywordPir for Homomorphi
                 m: kv.len() as u64,
                 adapter: enc.public,
                 pirs,
-            }, // [F5.S3]
+            }, // [F3h.S3]
             client: cprivs,
             server: super::partite::PartiteServerDb {
                 pirs: dbs,
@@ -283,7 +283,7 @@ impl<P: AdditivePir, A: Adapter + Partite + Mergeable> KeywordPir for Homomorphi
         rng: &mut R,
     ) -> Result<(Self::Query, Self::QueryState)> {
         let mut probes = Vec::new();
-        self.adapter.locate(&pp.adapter, key, &mut probes); // [F5.Q1]
+        self.adapter.locate(&pp.adapter, key, &mut probes); // [F3h.Q1]
         require(
             probes.len() == pp.pirs.len() && cprivs.len() == pp.pirs.len(),
             "d probes, d instances and d clients are required",
@@ -311,7 +311,7 @@ impl<P: AdditivePir, A: Adapter + Partite + Mergeable> KeywordPir for Homomorphi
         }
         let (mut qs, mut sts) = (Vec::new(), Vec::new());
         for ((p, pir_pp), cp) in probes.iter().zip(&pp.pirs).zip(cprivs.iter_mut()) {
-            let (q, st) = self.pir.query(pir_pp, cp, p.pos, rng)?; // [F5.Q2]
+            let (q, st) = self.pir.query(pir_pp, cp, p.pos, rng)?; // [F3h.Q2]
             qs.push(q);
             sts.push(st);
         }
@@ -322,7 +322,7 @@ impl<P: AdditivePir, A: Adapter + Partite + Mergeable> KeywordPir for Homomorphi
                 states: sts,
                 first_pos: Zeroizing::new(probes.first().map_or(0, |p| p.pos)),
             },
-        )) // [F5.Q3]
+        )) // [F3h.Q3]
     }
 
     fn answer(
@@ -335,7 +335,7 @@ impl<P: AdditivePir, A: Adapter + Partite + Mergeable> KeywordPir for Homomorphi
             qs.len() == pp.pirs.len() && db.pirs.len() == pp.pirs.len(),
             "d queries, d instances and d databases are required",
         )?;
-        // [F5.A1] d runs of Answer without the final modulus switch, each on a database of N_j cells
+        // [F3h.A1] d runs of Answer without the final modulus switch, each on a database of N_j cells
         let partials = pp
             .pirs
             .iter()
@@ -344,7 +344,7 @@ impl<P: AdditivePir, A: Adapter + Partite + Mergeable> KeywordPir for Homomorphi
             .map(|((p, d), q)| self.pir.answer_partial(p, d, q))
             .collect::<Result<Vec<_>>>()?;
         let pps: Vec<&P::Public> = pp.pirs.iter().collect();
-        self.pir.aggregate(&pps, partials) // [F5.A2-A3] Agg: sum the partials, finalize once
+        self.pir.aggregate(&pps, partials) // [F3h.A2-A3] Agg: sum the partials, finalize once
     }
 
     fn recover(
@@ -364,8 +364,8 @@ impl<P: AdditivePir, A: Adapter + Partite + Mergeable> KeywordPir for Homomorphi
         let mut crefs: Vec<&mut P::ClientPriv> = cprivs.iter_mut().collect();
         let merged = self
             .pir
-            .recover_sum(&pps, &mut crefs, st.states, ans, slot)?; // [F5.R1] Recover*
-        Ok(self.adapter.check(&pp.adapter, &st.key, &merged)) // [F5.R2] Chk only
+            .recover_sum(&pps, &mut crefs, st.states, ans, slot)?; // [F3h.R1] Recover*
+        Ok(self.adapter.check(&pp.adapter, &st.key, &merged)) // [F3h.R2] Chk only
     }
 
     fn bounds(&self, pp: &Self::Public) -> Result<Bounds> {

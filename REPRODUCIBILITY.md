@@ -373,3 +373,28 @@ When the `baselines` step will run, `reproduce-paper.sh` first runs `scripts/bas
 preflight): it clones the three repositories at their pinned commits while the credential for the private ChalametPIR
 repository is available, and the baselines step later reuses the checkouts (section 7). Without the baselines step no
 credential is needed: deliver the repository as a git bundle (section 3).
+
+<!-- anonymize:begin -->
+## 12. The anonymised snapshot for double-blind review
+
+`scripts/anonymize.sh <out-dir>` exports the tracked files of `HEAD` (no history) into an empty
+directory and rewrites every identifying string in the copy; the repository itself is never changed.
+It refuses a dirty tree unless `--allow-dirty` is given (the uncommitted changes are then not in the
+copy: only `HEAD` is exported). The rules: manifest `authors` and `repository`, the NOTICE
+copyright holder, the "same author" wording of the crate NOTICE files (ports are credited to the
+authors of the cited source), the default clone and baseline URLs (neutral placeholders; the
+`KWPIR_*_REPO_URL` overrides and `--repo` still work), cloud project ids, the personal-workflow
+tags, and the host names and home directory in `results/aws-20261011` (its `summary.md` and
+`SHA256SUMS` are regenerated in the copy, and its README says so). Crate names, `Cargo.lock`, code,
+recipes and every `ported.lock` hash are untouched, so the copy builds and tests as the repository does.
+
+```console
+$ scripts/anonymize.sh "$TMPDIR/kwpir-anon"          # export, rewrite, then the gate
+$ scripts/anonymize.sh --check "$TMPDIR/kwpir-anon"  # only the gate, on any directory
+```
+
+The gate is a case-insensitive search of every file and file name for the identity patterns (listed
+in the script, the single place they live); any hit prints `file:line` and fails. The copy contains
+neither the script nor this section, because both hold the patterns. `scripts/check-attribution.sh`
+needs git history and is skipped in the copy; the other `scripts/check-*.sh` run in it unchanged.
+<!-- anonymize:end -->

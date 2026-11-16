@@ -212,7 +212,7 @@ fn adapter_stub_encodes_locates_and_decodes() {
     assert_eq!(boxed::<Direct>(enc.public, enc.private).len(), 2);
 }
 
-/// `sum_decode` and the default `merge` check lengths instead of using a partial sum (review #272).
+/// `sum_decode` and the default `merge` check lengths instead of using a partial sum.
 #[test]
 fn sum_decode_and_merge_check_lengths() {
     let kv = VecKv::new(4, vec![(0u64.to_le_bytes().to_vec(), vec![7; 4])]).unwrap();

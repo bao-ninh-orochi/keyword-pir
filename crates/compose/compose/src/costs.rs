@@ -1,4 +1,4 @@
-//! `compose_costs`: the paper's cost columns as a [`CostReport`] (design `06` section 6.2). All byte columns are
+//! `compose_costs`: the paper's cost columns as a [`CostReport`]. All byte columns are
 //! payload bytes (D51). "Answer runs k times, each on a database of N cells": `answer_cells` is the sum of the
 //! cells the runs process, padding included.
 use crate::inputs::{AdapterInputs, ComponentInputs};

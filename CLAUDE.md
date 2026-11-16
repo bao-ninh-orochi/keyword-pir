@@ -70,8 +70,11 @@ Where the final paper's notation differs, this table maps it to the code and the
 Each invariant names what checks it today. "Not mechanically checked" means no test, lint or script fails when it is
 broken; do not rely on it.
 
-- Timed paths are single-threaded with no explicit SIMD (reference profile; the `fast` profile is refused, D123).
-  `*_parallel` and `threads > 1` appear only in untimed preambles and are bit-identical to the serial path. Checked:
+- The timed paths of the reference kernel profile are single-threaded with no explicit SIMD. The one exception is
+  `KernelProfile::Fast` (cargo feature `fast-kernel`; U4, D82 (6)): it runs Answer on threaded row blocks by design and
+  is reported separately; no recipe, bench or CLI path selects it (a recipe with `profile.name = "fast"` is refused, D123).
+  `*_parallel` and `threads > 1` appear in the reference profile only in untimed preambles and are bit-identical to the
+  serial path. Checked:
   `keyword_pir_bench::guard::assert_single_threaded` before a contract run (Linux only); the twins by
   `engine_tests/parallel_equivalence.rs` and `parallel_threads.rs` in `keyword-pir-lwe`. No SIMD: not mechanically
   checked (ChaCha20 and Keccak dispatch SIMD off the timed path).
@@ -97,7 +100,8 @@ broken; do not rely on it.
   (`aggregate` accepts `Partial`s only).
 - Derived seeds are `Seed::derive(label)` with a `<crate>/<role>` label (an open registry, D12, D77); there is no
   `labels` module. The labels in `keyword_pir_hash::RESERVED_DOMAINS` belong to the hash crate (debug-asserted in
-  `Xof::new`, D126). Not mechanically checked that every call site uses a constant.
+  `Xof::new`, D126). The LWE crate's label is the constant `MATRIX_SEED_LABEL` (`"lwe/matrix"`); the adapters name theirs
+  as constants too. Not mechanically checked that every call site uses a constant.
 
 ## 5. Workflow (branch, PR, self-merge; parallel implementers for this repository)
 

@@ -1,4 +1,4 @@
-//! Helpers of the labelled security smoke tests (design `08` section 8).
+//! Helpers of the labelled security smoke tests.
 //!
 //! These are sanity checks, not security proofs. The module holds the small statistics the smoke tests of
 //! `keyword-pir-lwe`, `keyword-pir-compose` and `keyword-pir-zoo` share, so that no test file carries its own copy:

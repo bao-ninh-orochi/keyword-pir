@@ -1,4 +1,4 @@
-//! `CostReport`: the paper's cost columns as a value (`06` section 6.4). `compose_costs` lives in
+//! `CostReport`: the paper's cost columns as a value. `compose_costs` lives in
 //! `keyword-pir-compose`; the plain data and its views live here.
 use crate::plan::{ConstructionKind, PlanBasis};
 
@@ -76,10 +76,13 @@ pub struct CostReport {
     pub server_storage_bytes: u64,
 }
 
-/// A row of paper Table II: `work`, `queries`, `answers`, cells in millions and the communication columns.
+/// The communication and cell columns of paper Table II (the final paper's `tab:steps`) and the cells' work multiple.
+///
+/// `work` is [`CostReport::work_multiple`], cells processed over `N`, not the paper's "work (M)" column (the elements
+/// of `Z_p` that Answer multiplies, in millions): that one is [`CostReport::work_elements`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Table2Row {
-    /// Cells processed over `N`.
+    /// Cells processed over `N` (`work_multiple`).
     pub work: f64,
     /// Queries.
     pub queries: u32,
@@ -95,7 +98,7 @@ pub struct Table2Row {
     pub hint_mb: f64,
 }
 
-/// A row of paper Table III.
+/// The communication columns of paper Table III (`tab:eval-full`) and the client map the table caption quotes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Table3Row {
     /// Query kB.
@@ -170,7 +173,7 @@ fn round_kb(bytes: u64) -> u64 {
 }
 
 impl CostReport {
-    /// The Table II view.
+    /// The Table II view (communication and cells; the paper's "work (M)" column is [`CostReport::work_elements`]).
     #[must_use]
     pub fn table2_row(&self) -> Table2Row {
         Table2Row {
@@ -194,6 +197,25 @@ impl CostReport {
             map_kb: round_kb(self.client_map_bytes),
             e: self.expansion,
         }
+    }
+
+    /// The server work of the paper's tables: the elements of `Z_p` that the runs of Answer multiply for one keyword
+    /// query, `answer_runs * rho * omega` (divide by `1e6` for the "work (M)" columns of Tables II and III).
+    ///
+    /// This is the definition of the bench report (`docs/paper-numbers.md`, `report::model`), so the CLI `estimate`
+    /// and the report agree: `answer_runs = max(queries, 1)`, `rho = query_bytes / (4 * queries)` and
+    /// `omega = answer_bytes / (4 * answers)`, each rounded, where 4 is the width in bytes of one element of `Z_q`
+    /// (both LWE flavours; a PIR with another element width has no such reading). `None` when the report has no
+    /// query or no answer. The CSV schema stays as it is (D120): there is no column for it, the report derives it
+    /// from the same columns.
+    #[must_use]
+    pub fn work_elements(&self) -> Option<f64> {
+        if self.queries == 0 || self.answers == 0 {
+            return None;
+        }
+        let rho = (f(self.query_bytes) / 4.0 / f(u64::from(self.queries))).round();
+        let omega = (f(self.answer_bytes) / 4.0 / f(u64::from(self.answers))).round();
+        Some(f(u64::from(self.queries)) * rho * omega)
     }
 
     /// Ratios against an ideal report (`sim/cost.py`): compute is cells processed, comm is query plus answer.
@@ -290,6 +312,22 @@ mod tests {
             client_map_bytes: 0,
             server_storage_bytes: 0,
         }
+    }
+
+    #[test]
+    fn work_elements_is_runs_times_rho_times_omega() {
+        // One run on a 15 282 x 15 510 matrix: the elements Answer multiplies, as the bench report derives them.
+        let mut r = lanepir_s();
+        assert_eq!(r.work_elements(), Some(15_282.0 * 15_510.0));
+        // d runs on d matrices of the same shape: d times as many.
+        r.queries = 3;
+        r.answers = 3;
+        r.query_bytes *= 3;
+        r.answer_bytes *= 3;
+        assert_eq!(r.work_elements(), Some(3.0 * 15_282.0 * 15_510.0));
+        // no query or no answer: no reading
+        r.answers = 0;
+        assert_eq!(r.work_elements(), None);
     }
 
     #[test]

@@ -1,10 +1,10 @@
 //! # keyword-pir-core
 //!
-//! The leaf crate of the keyword-PIR trait graph (design `04-core-and-index-pir.md`, `05` section 1 and the
-//! core-owned data types of `06`). It defines the vocabulary (cells, matrices, seeds, build context, wire format,
+//! The leaf crate of the keyword-PIR trait graph (the design is `docs/design.md`, the binding log
+//! `docs/decisions.md`). It defines the vocabulary (cells, matrices, seeds, build context, wire format,
 //! errors, sizes, bounds, plans, capability flags, report types), the generic lane-placement machinery
-//! ([`lane`]), the adapter-family traits ([`adapter`]) and four PIR traits: [`IndexPir`], [`AdditivePir`],
-//! [`LinearAnswerPir`] and [`KeywordPir`].
+//! ([`lane`]), the adapter-family traits ([`adapter`]), three index-PIR traits ([`IndexPir`], [`AdditivePir`]
+//! and [`LinearAnswerPir`]) and the keyword-PIR trait [`KeywordPir`].
 //!
 //! Terminology: a **cell** is one element of `C = Z_p^w`; an **element** is one scalar of `Z_p`. Server work is
 //! "Answer runs k times, each on a database of N cells".

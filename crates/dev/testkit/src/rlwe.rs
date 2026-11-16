@@ -1,5 +1,5 @@
 //! `ToyRlwe`: the A3 control, an additive PIR whose `Partial` differs from its `Answer` and whose final
-//! modulus switch is lossy in the way that makes summing finished answers wrong (design `08`, prep S8 2.2).
+//! modulus switch is lossy in the way that makes summing finished answers wrong.
 //!
 //! A partial element is `m * 2^(32 - kappa) + e` (wrapping) with a keyed noise `|e| <= 2^(t - 1)`. `finalize`
 //! switches down by `t = 28 - kappa` bits (keeping `kappa + 4` bits) and adds a fixed bias of 5 units, so one

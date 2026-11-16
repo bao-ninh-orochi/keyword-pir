@@ -1,4 +1,4 @@
-//! The alignment rules A1-A3 of Sigma_hom (06 section 4) on a packing mock PIR, and the golden `Misaligned` text.
+//! The alignment rules A1-A3 of Sigma_hom on a packing mock PIR, and the golden `Misaligned` text.
 #![allow(clippy::err_expect)]
 mod support;
 use keyword_pir_compose::*;
@@ -9,8 +9,8 @@ use keyword_pir_testkit::toys::*;
 use keyword_pir_testkit::*;
 use support::*;
 
-/// The one text of the alignment error, copied from design 06 section 4 (single line).
-const GOLDEN: &str = "Misaligned: the PIR returns several cells per answer record and Sigma_hom sums the d answers slot by slot, so the d probes of a key must share a slot. The adapter does not guarantee it (a key aligns with probability about L^-(d-1) for L cells per record). Use a one-record-per-answer PIR (frodo), or a slot-aligned adapter (hashedslots, deferred).";
+/// The one text of the alignment error, copied from `MISALIGNED_TEXT` (single line).
+const GOLDEN: &str = "Misaligned: the PIR returns several cells per answer record and Sigma_hom sums the d answers slot by slot, so the d probes of a key must share a slot. The adapter does not guarantee it (a key aligns with probability about L^-(d-1) for L cells per answer). Use a one-record-per-answer PIR (frodo), or a slot-aligned adapter (hashedslots, deferred).";
 
 #[test]
 fn a1_new_rejects_a_packing_pir_with_the_golden_text() {

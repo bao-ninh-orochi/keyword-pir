@@ -1,4 +1,4 @@
-//! The adapter family (`05` section 1): [`Adapter`], the capability traits and [`LinearAdapter`].
+//! The adapter family: [`Adapter`], the capability traits and [`LinearAdapter`].
 //!
 //! Each capability trait carries `#[diagnostic::on_unimplemented]` text that names the fix, so a combination the
 //! compatibility matrix rejects reads as an instruction, not as a trait-solver dump.
@@ -162,6 +162,13 @@ pub trait SumDecode: Adapter {
 }
 
 /// All coefficients are 1; `Merge` is key-free (paper Def. 5).
+///
+/// **Contract: `Merge` is the coordinatewise sum mod `2^kappa`.** The paper's Def. 5 allows a general key-free `Merge`;
+/// v1 restricts it to the sum (D16), because `HomomorphicReduction` never calls [`Mergeable::merge`]: the PIR adds the
+/// answers (`AdditivePir::recover_sum`) and the client applies [`SumDecode::check`] to that sum. An implementor that
+/// overrides `merge` with anything but the sum compiles and decodes wrongly under Sigma_hom, so the override may only
+/// forward to the sum (as `Interleave` does). Checked by the testkit's `mergeable` (M1: `merge` equals the sum, and
+/// `decode == check . merge`), whose negative control is a toy with a non-sum `merge`; not checked at compile time.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not mergeable",
     note = "Sigma_hom needs a key-free Merge (Def. 5: all coefficients 1, as in `Bff`); use `PartiteReduction` for adapters with key-dependent coefficients such as `Ribbon`"
@@ -233,7 +240,7 @@ pub trait FixedGeometry: Adapter {
     fn cells_for(&self, max_keys: u64) -> Vec<u64>;
 }
 
-/// A linear adapter (paper Def. 9): `locate` returns a vector `x`, `decode` reads `y = x . DB`.
+/// A linear adapter (paper Def. 8): `locate` returns a vector `x`, `decode` reads `y = x . DB`.
 ///
 /// Not a subtrait of [`Adapter`] (P6): `OneLane<A>` is not an `Adapter`, so `Stack<OneLane<_>>` does not
 /// type-check, which is correct.

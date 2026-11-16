@@ -1,7 +1,7 @@
 // PORTED-FROM: LanePIR crates/lanepir-keyword/src/rdb/bff.rs @ 13b6a5a4cc3f17970893baf998638be9bd0509ad (Apache-2.0)
 // Changed: the `LinearWLocalRdb` glue is replaced by the `Adapter`, `Windowed`, `SumDecode` and `Mergeable` impls; only the record construction (`fp(k) || v` per key, then one peel) and the all-ones probe coefficients follow the source. The fingerprint seed is derived from the attempt seed (D80 (5)), the public geometry is two integers, and the reseeding loop, phases, bounds and plan are new.
 
-//! The binary fuse filter adapter `Bff` (`05` section 3.1): arity 3 or 4, windowed, decoded by a
+//! The binary fuse filter adapter `Bff`: arity 3 or 4, windowed, decoded by a
 //! sum with every coefficient 1, hence `Mergeable`.
 //!
 //! **Encode.** Per attempt the seed `ctx.seed().derive_indexed("bff/attempt", a)` maps each key to

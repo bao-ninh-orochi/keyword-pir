@@ -5,7 +5,7 @@ use crate::inputs::{AdapterInputs, ComponentInputs};
 use keyword_pir_core::rand_core::CryptoRng;
 use zeroize::Zeroizing;
 
-/// Sigma_lane (paper Fig. 7, Theorem 4): one query vector, one answer, one run of `Answer` on `rho * L` cells.
+/// Sigma_lane (paper Fig. 5, Theorem 4): one query vector, one answer, one run of `Answer` on `rho * L` cells.
 /// `Locate(k)` is forwarded unchanged to `Pi.query_vector`, and `y = x . DB` is read on all `omega` columns.
 #[derive(Clone, Debug)]
 pub struct LinearReduction<P, A> {
@@ -174,7 +174,7 @@ impl<P: LinearAnswerPir, A: LinearAdapter> KeywordPir for LinearReduction<P, A> 
         self.pir.linear_available()?;
         let codec = codec_for(self.adapter.fingerprint_bits(), self.pir.plain_space(), kv)?;
         let mut c = ctx.child("adapter");
-        let enc = self.adapter.encode(kv, &codec, &mut c)?; // [F7.S1] DB in Z_p^{rho x L w}
+        let enc = self.adapter.encode(kv, &codec, &mut c)?; // [F5.S1] DB in Z_p^{rho x L w}
         ctx.absorb(c, None);
         let g = self.adapter.geometry(&enc.public);
         require(
@@ -182,7 +182,7 @@ impl<P: LinearAnswerPir, A: LinearAdapter> KeywordPir for LinearReduction<P, A> 
             "the matrix does not have the geometry the adapter reports",
         )?;
         let mut c = ctx.child("pir");
-        let s = self.pir.setup_matrix(enc.db, &mut c, rng)?; // [F7.S2] DB~ = DB
+        let s = self.pir.setup_matrix(enc.db, &mut c, rng)?; // [F5.S2] DB~ = DB
         ctx.absorb(c, None);
         Ok(KeywordSetup {
             public: LinearPublic {
@@ -217,8 +217,8 @@ impl<P: LinearAnswerPir, A: LinearAdapter> KeywordPir for LinearReduction<P, A> 
         key: &[u8],
         rng: &mut R,
     ) -> Result<(Self::Query, Self::QueryState)> {
-        let x = self.adapter.locate(&pp.adapter, key); // [F7.Q1] one vector, not d probes
-        let (q, st) = self.pir.query_vector(&pp.pir, cpriv, &x, rng)?; // [F7.Q2]
+        let x = self.adapter.locate(&pp.adapter, key); // [F5.Q1] one vector, not d probes
+        let (q, st) = self.pir.query_vector(&pp.pir, cpriv, &x, rng)?; // [F5.Q2]
         Ok((
             q,
             LinearState {
@@ -234,7 +234,7 @@ impl<P: LinearAnswerPir, A: LinearAdapter> KeywordPir for LinearReduction<P, A> 
         db: &Self::ServerDb,
         q: &Self::Query,
     ) -> Result<Self::Answer> {
-        self.pir.answer(&pp.pir, &db.pir, q) // [F7.A1] one run on rho * L cells
+        self.pir.answer(&pp.pir, &db.pir, q) // [F5.A1] one run on rho * L cells
     }
 
     fn recover(
@@ -244,8 +244,8 @@ impl<P: LinearAnswerPir, A: LinearAdapter> KeywordPir for LinearReduction<P, A> 
         st: Self::QueryState,
         ans: &Self::Answer,
     ) -> Result<Option<Vec<u8>>> {
-        let y = self.pir.recover_vector(&pp.pir, cpriv, st.state, ans)?; // [F7.R1] y = x . DB, all omega columns
-        Ok(self.adapter.decode(&pp.adapter, &st.key, &y)) // [F7.R2]
+        let y = self.pir.recover_vector(&pp.pir, cpriv, st.state, ans)?; // [F5.R1] y = x . DB, all omega columns
+        Ok(self.adapter.decode(&pp.adapter, &st.key, &y)) // [F5.R2]
     }
 
     fn bounds(&self, pp: &Self::Public) -> Result<Bounds> {

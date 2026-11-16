@@ -36,6 +36,9 @@ pub enum BffFlaw {
     LyingMergeable,
     /// `decode` is not `check` of the sum: it reads the first cell only (`sum_decode`).
     DecodeNotSum,
+    /// `merge` is overridden and is not the coordinatewise sum (it adds one to the first element), while `decode`
+    /// stays `check` of the sum, so only the comparison of `merge` with the sum sees it (`mergeable`, M1; D16).
+    NonSumMerge,
     /// `bounds` reports a `xi_R` eight times too large: safe for the one-sided law, caught only by the exact
     /// law of `exact_xi` (`absent_fp_rate`). A factor of two stays inside the law's `[xi/4, xi]` window.
     PessimisticXi,
@@ -435,7 +438,7 @@ impl Adapter for ToyBff {
             return self.check(pp, key, cells.first()?);
         }
         if self.has(BffFlaw::IgnoreArity) {
-            // The flaw also skips `sum_decode`'s check of the cell count against `probes()` (review #272),
+            // The flaw also skips `sum_decode`'s check of the cell count against `probes()`,
             // which would otherwise reject a differently configured adapter by itself.
             let merged_len = cells.first()?.len();
             let mut merged = vec![0u16; merged_len];
@@ -529,4 +532,23 @@ impl SumDecode for ToyBff {
     }
 }
 
-impl Mergeable for ToyBff {}
+impl Mergeable for ToyBff {
+    fn merge(&self, pp: &Self::Public, cells: &[&[u16]], out: &mut [u16]) {
+        // the provided method (the coordinatewise sum), and one more on the first element under the flaw
+        let mask = self.codec(pp).space().mask();
+        out.fill(0);
+        if cells.iter().any(|c| c.len() != out.len()) {
+            return;
+        }
+        for cell in cells {
+            for (o, v) in out.iter_mut().zip(*cell) {
+                *o = o.wrapping_add(*v) & mask;
+            }
+        }
+        if self.has(BffFlaw::NonSumMerge) {
+            if let Some(o) = out.first_mut() {
+                *o = o.wrapping_add(1) & mask;
+            }
+        }
+    }
+}

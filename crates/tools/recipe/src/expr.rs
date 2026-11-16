@@ -1,4 +1,4 @@
-//! The adapter-expression grammar of design `07` section 3 (D35, D66).
+//! The adapter-expression grammar (D35, D66).
 //!
 //! ```text
 //! expr   := ident [ '{' [ params ] '}' ] [ '(' expr ')' ]
@@ -979,7 +979,7 @@ pub fn lookup(id: &str) -> Option<&'static IdDef> {
     IDS.iter().find(|d| d.id == id)
 }
 
-/// The PIR flavor that decides what `auto` means (D24, `07` section 3).
+/// The PIR flavor that decides what `auto` means (D24).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Flavor {
     /// `SimplePIR` (square matrix): `rho=fit_square(0.99), l0=0`. Also used for `mock`.

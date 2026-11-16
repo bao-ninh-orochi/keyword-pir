@@ -47,7 +47,11 @@ lane by a public hash, so the fullest lane (balls into bins, spread about `sqrt(
 
 The default test uses `m = 2^12`, `L` in {4, 16} and five seeds. The `m = 2^14` point is a pair of `#[ignore]`
 variants (about 85 s and 15 s), passed once by hand. The paper's own scale, `m = 10^6`, is the `expand`
-subcommand of the bench (`expand.rs`); its numbers are a bench output, not a test result.
+subcommand of the bench (`expand.rs`); its numbers are a bench output, not a test result. **No paper-scale
+expansion CSV exists in this repository:** the archived AWS run (`results/aws-20261011`) has no `expansion.csv`
+(`REPRODUCIBILITY.md`, "Not claimed"), so the values of the paper's Figure 7 are not reproduced from an archived output
+and are not mechanically checked here; the `#[ignore]` variant at `m = 2^20` checks only the claim's thresholds (the
+chosen lane at most 1.02, the hashed lane at least 0.01 above it), by hand.
 
 ## Known gaps
 

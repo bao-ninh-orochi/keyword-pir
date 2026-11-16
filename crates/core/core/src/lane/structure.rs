@@ -34,7 +34,7 @@ pub trait LaneRecords {
     fn write_record(&self, pos: usize, out: &mut [u16]);
 }
 
-/// A lane structure under an any-lane placement (paper Def. 8; D25, D61): what one lane holds and how an item is
+/// A lane structure under an any-lane placement (D25, D61; the paper defines none, Fig. 6 shows the placement): what one lane holds and how an item is
 /// accepted, solved and queried. Laws T1-T4 are enforced by `lane_structure_conformance!`.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not a lane structure",

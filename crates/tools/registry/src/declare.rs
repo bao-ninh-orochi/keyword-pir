@@ -7,7 +7,7 @@
 //!    declared flags with the autoref probe of the concrete type (`crate::probe`).
 //! 3. **Behaviour is tested.** `conformance: [index_pir_conformance as suite, ..]` invokes the named testkit
 //!    macros at the call site, which resolves them (the registry itself does not depend on the testkit).
-//! 4. **Matrix versus reality** is the catalogue's `matrix_agrees_with_erased_build` (PR 10).
+//! 4. **Matrix versus reality** is the catalogue's `matrix_agrees_with_erased_build`.
 //!
 //! The over-claim control for the macro itself: `MockIndexOnly` is only an `IndexPir`, so declaring `Additive`
 //! for it does not compile; declaring nothing does.

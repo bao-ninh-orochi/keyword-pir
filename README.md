@@ -3,8 +3,10 @@
 A Rust framework in which a keyword PIR scheme is assembled from an **index PIR**, an
 **adapter** and one of the paper's **generic constructions**. It is the artifact of the
 CSF 2027 paper "Aligning Probes with Answers: Keyword PIR at the Cost of Index PIR": the
-framework regenerates the paper's tables, and the same code runs typed (for the numbers) and
-erased (for the command line).
+framework reproduces the paper's Tables II to V from the archived AWS run (`results/aws-20261011`,
+`keyword-pir-bench report --verify`), and the same code runs typed (the zoo, used by the bench
+and by `run` and `trace` where a typed arm exists) and erased (the registry and the rest of the
+command line).
 
 ## The triple model
 
@@ -58,23 +60,26 @@ gigabytes, so pass a small `--m` as above for a quick check), checks present and
 the composition identities, and prints indicative timings (never contract numbers). `trace`
 defaults to at most 20 000 pairs. Other commands: `list`, `show`, `matrix`, `why-not`,
 `explain`, `explain-expr`, `estimate` (plan only), `trace`, `docs`. `expansion`, `bench` and
-`reproduce` are not CLI commands: use `keyword-pir-bench` and `scripts/reproduce-paper.sh`.
+`reproduce` are not CLI commands: use `keyword-pir-bench`, `scripts/cloud/run-set.sh` and `scripts/reproduce-paper.sh`.
 
 The full local gate (what CI runs) is in `CONTRIBUTING.md`. Adding a PIR or an adapter starts
 from the template crates and is described there too.
 
 ## Reproducing the paper
 
-`REPRODUCIBILITY.md` describes the measurement contract, the machine, and
-`scripts/reproduce-paper.sh` (`--dev` rehearses it in minutes). The ID-to-CSV map is
-`docs/paper-numbers.md`; the claim-to-test map is `docs/math.md`.
+`REPRODUCIBILITY.md` describes the measurement contract and the AWS run that produced the
+paper's numbers (`scripts/cloud/run-set.sh`: one session of one instance type, the framework's
+own implementations for every scheme). `keyword-pir-bench report` produces Tables II to V from
+`results/aws-20261011`, and `docs/paper-numbers.md` maps every ID to its CSV column. The optional
+two-session pipeline `scripts/reproduce-paper.sh` (`--dev` rehearses it in minutes) and the
+authors' baselines are cross-checks, not part of that run. The claim-to-test map is `docs/math.md`.
 
 ## Status
 
 Version 1 is complete: the two LWE index PIRs, six adapters, the four constructions with their
 compilers, the recipes and typed zoo, the bench and report, the erased layer and registry,
-the claim pages and the conformance suites. Deferred, with the reason each is non-breaking in
-`implement-design/14-future-extensions.md`: Spiral and Respire, client-preprocessing PIRs
+the claim pages and the conformance suites. Deferred (the list is `docs/decisions.md`, Part 3; the
+longer rationale lived in a design document that is not part of this repository): Spiral and Respire, client-preprocessing PIRs
 (Piano, Plinko), hintless PIRs, two-server PIRs, the shared-secret Sigma_hom, weighted queries,
 updatable and batch keyword PIR, `HashedLanes` and `HashedSlots`, a RecSplit MPHF, Python and
 WASM bindings.

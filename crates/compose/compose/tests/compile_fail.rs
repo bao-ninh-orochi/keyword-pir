@@ -1,4 +1,4 @@
-//! Compile-fail tests (design `08` section 7, trybuild =1.0.119, D41): the combinations the compatibility matrix
+//! Compile-fail tests (trybuild =1.0.119, D41): the combinations the compatibility matrix
 //! rejects must not compile, and the error must name the fix. One test binary; every case has a passing control
 //! in `compile_pass/` (D43a): the same code with the one offending line fixed, which also runs and must exit 0.
 //!

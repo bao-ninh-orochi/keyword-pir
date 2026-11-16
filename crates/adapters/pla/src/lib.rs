@@ -1,7 +1,7 @@
 //! # keyword-pir-pla
 //!
-//! The piecewise-linear-approximation adapter [`Pla`] (KPIR-index's layout; design `05`
-//! section 3.5, decisions D46, D79). The server sorts the 64-bit key digests and learns an
+//! The piecewise-linear-approximation adapter [`Pla`] (KPIR-index's layout; decisions
+//! D46, D79). The server sorts the 64-bit key digests and learns an
 //! optimal `eps`-PLA of digest to rank (the greedy convex-hull learner of the PGM index, a
 //! port of the `mpc4j` `PlaModel`). The sorted payloads `fp(k) || v` form one array of `m`
 //! cells, in rank order, so a key with estimate `est` lies within `eps + 1` of position
@@ -125,7 +125,7 @@ impl PlaPublic {
         self.map.num_segments()
     }
 
-    /// Bytes of the map: `num_segments * 24` (the "map" column of the paper's comparison).
+    /// Bytes of the map: `num_segments * 24` (the client map that the caption of the final paper's Table III quotes).
     pub fn map_bytes(&self) -> usize {
         self.map.wire_byte_size()
     }

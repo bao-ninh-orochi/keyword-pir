@@ -1,4 +1,4 @@
-//! `lane_structure_conformance!`: the laws T1-T4 of 05 section 1.8.
+//! `lane_structure_conformance!`: the laws T1-T4.
 use super::*;
 use crate::data::below;
 use crate::toys::VecRecords;

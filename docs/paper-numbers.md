@@ -54,7 +54,7 @@ separately, with `KWPIR_BLESS=1`.
 
 ## 1. Conventions
 
-- **Row selection (design 09 section 8).** Only rows of the `answer` and `setup`
+- **Row selection.** Only rows of the `answer` and `setup`
   benches with `contract = 1`, `path = typed` and `insecure = 0` reach a table; a
   blank or unparseable flag excludes the row, with its own reason in `summary.md`
   (a hand-edited CSV never gets in by leaving a flag out). A row that claims

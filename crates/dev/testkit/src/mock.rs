@@ -1,4 +1,4 @@
-//! `MockPir`: an INSECURE, exact index PIR for tests (design `08` section 2).
+//! `MockPir`: an INSECURE, exact index PIR for tests.
 //!
 //! It implements [`IndexPir`], [`AdditivePir`] and [`LinearAnswerPir`] for any `kappa` in `1..=16`. The query is
 //! the dense row selector in the clear next to an 8-byte nonce drawn from the client `rng` (so rule S2 is

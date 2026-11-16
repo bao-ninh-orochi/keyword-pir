@@ -1,4 +1,4 @@
-//! Erased wire values: [`ErasedWire`], [`Msg`] and [`DynPublic`] (`04` section 9, D51, D62).
+//! Erased wire values: [`ErasedWire`], [`Msg`] and [`DynPublic`] (D51, D62).
 //!
 //! A message is either a typed object (no encode and decode on the dyn path) or, when it comes from a transport,
 //! raw bytes that the typed side decodes lazily. Both have the same self-delimiting wire form

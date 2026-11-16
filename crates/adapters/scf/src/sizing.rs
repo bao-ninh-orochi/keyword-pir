@@ -1,4 +1,5 @@
 // PORTED-FROM: RisePIR crates/segmented-cuckoo/src/filter.rs @ fcfb2b540c1cfa92c2de5ec818db3aa9fc817395 (Apache-2.0)
+// Note (header only): the PORTED-FROM line names `filter.rs`; `next_power_of_2` comes from `util.rs` of the same source (NOTICE.md lists both).
 // Changed: only `MAX_KICKS_DEFAULT`, the `MAX_LOAD_FACTOR` table and `target_load_factor` (clamped to arity 4 for arities above 4, which the source does not tabulate) are taken; `next_power_of_2` comes from `util.rs` (returns `None` instead of panicking above 2^63). `SegmentRule::Pow2AtMostLoad` is new (D79): the source has only the `from_num_items` rule.
 
 //! Segment sizing: how many buckets each of the `arity` segments gets (D45, D66).

@@ -1,5 +1,5 @@
 // PORTED-FROM: LanePIR crates/lanepir-keyword/src/codec.rs @ 13b6a5a4cc3f17970893baf998638be9bd0509ad (Apache-2.0)
-// Changed: `RecordCodec` renamed `PayloadCodec` (04 section 6, D56): kappa comes from `PlainSpace`, cells are `u16`, a single `encode`, errors are core `Error`, `Wire` form added (16 bytes, width revalidated). The bit-stream rule, width formula and accessors keep their behaviour; the fingerprint width is stored as the hash crate's validated `FingerprintBits` (`fp_bits`).
+// Changed: `RecordCodec` renamed `PayloadCodec` (D56): kappa comes from `PlainSpace`, cells are `u16`, a single `encode`, errors are core `Error`, `Wire` form added (16 bytes, width revalidated). The bit-stream rule, width formula and accessors keep their behaviour; the fingerprint width is stored as the hash crate's validated `FingerprintBits` (`fp_bits`).
 
 //! `PayloadCodec`: the LanePIR `RecordCodec` rules (D6, D56).
 //!

@@ -1,6 +1,6 @@
 //! # keyword-pir-cli
 //!
-//! The `keyword-pir` command line (`07` section 5): look at the catalogue (`list`, `show`, `zoo`), read the
+//! The `keyword-pir` command line: look at the catalogue (`list`, `show`, `zoo`), read the
 //! compatibility matrix (`matrix`, `why-not`), resolve and plan a composition (`explain`, `explain-expr`,
 //! `estimate`), build and check one on a small store (`run`, `trace`), and keep the generated documents fresh
 //! (`docs`).

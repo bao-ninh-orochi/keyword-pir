@@ -1,4 +1,4 @@
-//! The opt-in `grow_on_fail` (design 05 section 3.4): after every reseed fails the segment
+//! The opt-in `grow_on_fail`: after every reseed fails the segment
 //! doubles, and the grown table decodes like any other.
 mod common;
 use common::*;

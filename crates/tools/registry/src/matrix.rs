@@ -1,4 +1,4 @@
-//! The compatibility matrix (`07` section 1.4). Evaluation never builds a scheme: an adapter expression is folded
+//! The compatibility matrix. Evaluation never builds a scheme: an adapter expression is folded
 //! through the compiler functors over the leaf's facts at a reference store size, then checked against the
 //! construction and the PIR.
 use crate::entry::{AdapterShape, DecodeKind, ShapeHint};

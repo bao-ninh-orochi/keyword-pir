@@ -1,4 +1,4 @@
-//! Erased adapters (`05` section 1.7, D33a, D63): [`DynAdapter`] implements only [`Adapter`]; each marker
+//! Erased adapters (D33a, D63): [`DynAdapter`] implements only [`Adapter`]; each marker
 //! capability is a **checked newtype** with a `try_new` that verifies the capability bits.
 //!
 //! An erased object that implemented every marker trait would have to panic, or claim a property it cannot check.

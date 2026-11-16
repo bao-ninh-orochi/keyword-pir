@@ -6,8 +6,9 @@ status: statistical
 
 # Proposition 5: any-lane Ribbon placement
 
-The code still labels this claim `Prop. 4` (`Basis::Proven("Prop. 4")`, a label the emitted bounds carry); the paper
-numbered it 4 before `prop:rect` was added, and the label `prop:anylane` is stable (D71).
+The code labels this claim `Prop. 5` (`Basis::Proven("Prop. 5")`, the label the emitted bounds carry), the number of
+the final paper. The paper numbered it 4 before `prop:rect` was added, so the label was `Prop. 4` until the review round
+of 2026-11-12 (no archived output carries the string); the label `prop:anylane` is stable (D71).
 
 ## Statement
 

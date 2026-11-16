@@ -1,4 +1,4 @@
-//! Plan-only models (`06` section 6.7, D64): the two PIR families of `sim/cost.py` as catalogue entries with
+//! Plan-only models (D64): the two PIR families of `sim/cost.py` as catalogue entries with
 //! `build = None`, and the plan-only adapter `index`. They have no `Setup`; `show` and the estimator read their
 //! `plan`. Their unit is one 4-byte element, with the LWE dimension taken as 1, so the columns are comparable
 //! relative costs and not byte counts of a real scheme.

@@ -12,7 +12,7 @@
 // Changed: `FrodoParams`/`SimpleParams`'s `DEFAULT_LWE_DIM`/`DEFAULT_SIGMA` become associated
 // constants (`LweScheme::DEFAULT_LWE_DIM`, `Simple::SIGMA`) on the two zero-sized marker types
 // `Simple`/`Frodo`, instead of fields on a runtime-constructed params value; adds
-// `DEFAULT_CENTERING` (new, not in IKPIR: Appendix C's centering split). The `FrodoConfig`/
+// `DEFAULT_CENTERING` (new, not in IKPIR: SimplePIR's Appendix C centering split). The `FrodoConfig`/
 // `SimpleConfig` user-facing-knob split, and the runtime `seed`/`plaintext_bits` fields IKPIR's
 // `FrodoParams`/`SimpleParams` carried, are dropped: seed and shape live in this crate's
 // `PublicParams`/`Database`, not in the scheme marker.

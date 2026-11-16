@@ -1,4 +1,4 @@
-//! `additive_conformance!`: the laws of `AdditivePir` (04 section 7.2, 08 section 3).
+//! `additive_conformance!`: the laws of `AdditivePir`.
 #![allow(clippy::needless_range_loop)]
 use super::*;
 use crate::data::add_cells;

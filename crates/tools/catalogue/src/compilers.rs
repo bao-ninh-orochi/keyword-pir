@@ -1,4 +1,4 @@
-//! The compilers of the catalogue as functors on adapter descriptions (`07` section 1.3). Each declaration lists
+//! The compilers of the catalogue as functors on adapter descriptions. Each declaration lists
 //! witness pairs (the compiler applied to a concrete adapter); the declared signature must equal what the type
 //! system and the autoref probe say about every pair.
 use keyword_pir_bff::Bff;
@@ -82,7 +82,7 @@ const WHOLEROWS: &[ParamSpec] = &[
 declare_compiler! {
     module: interleave_decl,
     id: "interleave", name: "Interleave", maturity: Maturity::Reference, cites: NOCITE,
-    summary: "interleaved partitioning: a windowed adapter becomes d-partite (Fig. 4, Prop. 1)",
+    summary: "interleaved partitioning: a windowed adapter becomes d-partite (Prop. 1, Fig. 9)",
     notes: "Keeps the decode kind; the result is no longer windowed.",
     crate_name: COMPOSE,
     input: Probe, output: Probe,
@@ -141,7 +141,7 @@ declare_compiler! {
 declare_compiler! {
     module: anylane_decl,
     id: "anylane", name: "AnyLane", maturity: Maturity::Reference, cites: NOCITE,
-    summary: "any-lane placement: the server picks the lane, the query is a vector over all lanes (Sec. V)",
+    summary: "any-lane placement: the server picks the lane, the query is a vector over all lanes (Sec. VII-A, Fig. 6)",
     notes: "Takes a lane structure; `ribbon` under it means `ribbon-lane` (D99).",
     crate_name: COMPOSE,
     input: LaneStructure, output: Linear,

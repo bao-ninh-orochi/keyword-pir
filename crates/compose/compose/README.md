@@ -1,7 +1,7 @@
 # keyword-pir-compose
 
 The compilers, the four reductions and the composition of Theorems 1-4 into bounds and of the cost columns into a
-`CostReport` (design `05` section 2 and `06`). Depends on `keyword-pir-core` and `keyword-pir-hash` only; the
+`CostReport`. Depends on `keyword-pir-core` and `keyword-pir-hash` only; the
 testkit is a dev-dependency.
 
 ## Compilers (adapter to adapter)
@@ -29,7 +29,7 @@ constant-time comparison of `keyword_pir_core::ct`.
 | `HomomorphicReduction<P, A>` | Sigma_hom, Thm 3 | `P: AdditivePir`, `A: Adapter + Partite + Mergeable`; alignment rules A1-A3 |
 | `LinearReduction<P, A>` | Sigma_lane, Thm 4 | `P: LinearAnswerPir`, `A: LinearAdapter` |
 
-Comments carry the step tags of the figures (`[F2.S1]`, ...). `Public` types are named structs and carry the store
+Comments carry the step tags of the figures (`[F2.S1]`, ...; `[F3h.*]` for the shaded Sigma_hom lines of Fig. 3). `Public` types are named structs and carry the store
 size `m` (8 bytes, counted in `adapter_seed_bytes`) so that a built `pp` can report its own expansion.
 `compose_bounds` and `compose_costs` take a `ComponentInputs` built from plans (`KeywordPir::plan`) or from a
 built `pp` (`bounds`, `cost`), so planned and built byte columns agree exactly once the built shape is substituted.

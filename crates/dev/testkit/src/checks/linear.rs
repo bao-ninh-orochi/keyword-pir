@@ -1,4 +1,4 @@
-//! `linear_answer_conformance!`: the laws of `LinearAnswerPir` (04 section 7.3, 08 section 3). The reference
+//! `linear_answer_conformance!`: the laws of `LinearAnswerPir`. The reference
 //! product `x . DB mod 2^kappa` is the testkit's own naive loop.
 use super::*;
 use crate::data::{const_cells, naive_product};

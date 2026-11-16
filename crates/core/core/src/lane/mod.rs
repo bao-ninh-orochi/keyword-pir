@@ -1,4 +1,4 @@
-//! Lane placement in core (`04` section 8, D61): the generic [`Placer`] over a [`LaneStructure`], the placement and
+//! Lane placement in core (D61): the generic [`Placer`] over a [`LaneStructure`], the placement and
 //! rho policies, and the rho-fit utilities [`fit_square`] and [`target_load_no_bump`].
 //!
 //! Placement and rho fitting are generic over the lane structure, so the plain Ribbon adapter (policy

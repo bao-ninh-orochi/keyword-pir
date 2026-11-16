@@ -56,7 +56,10 @@ delta_target = "none"             # "none" or a negative log2 (a probability bel
 Unknown fields are errors, and so are values out of range: `pir.kappa` outside 1..=16,
 `pir.n` above 8192, `delta_target` of 0 or more, a value size of 0, a sweep `jobs` or
 `trials` of 0. `label:<text>` derives the master seed from a fixed root; a hex seed is used
-as it is.
+as it is. A recipe's `master = "label:keyword-pir/<id>"` is a **public label**: the LWE matrix `A`, the lane
+free rows and the solver seed all derive from it and anyone can derive them. That is what reproducibility needs and
+it is enough for an honest-but-curious server; a deployment must use a uniformly random, secret master seed
+(`SECURITY.md`).
 
 Tags: `paper` obliges a typed zoo arm and is the bench's default selection, so the
 non-sweep recipes tagged `paper` are the 13 schemes of Table II of the final paper

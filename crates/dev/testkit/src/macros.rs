@@ -1,4 +1,4 @@
-//! The conformance macros (design `08` section 3): one-line wrappers that expand to a `mod $suite` of
+//! The conformance macros: one-line wrappers that expand to a `mod $suite` of
 //! `#[test]` functions, one per property, each calling a generic check function of [`crate::checks`].
 //!
 //! ```text
@@ -166,7 +166,7 @@ macro_rules! __kp_twin {
     };
 }
 
-/// The laws of `IndexPir` (08 section 3): `roundtrip`, `edge_errors`, `setup_is_pure`,
+/// The laws of `IndexPir`: `roundtrip`, `edge_errors`, `setup_is_pure`,
 /// `client_secrets_from_rng_only`, `wire`, `state_single_use`, `server_pure`, `query_shape_independent`,
 /// `stateful_budget`, `metadata_total`, `plan_matches_pp`, `client_init_ok`.
 #[macro_export]

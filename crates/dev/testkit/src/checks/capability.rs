@@ -1,5 +1,5 @@
 //! Capability checks: `Partite` (P1), `Windowed` (W1, W2), `UnitWindowed` (U1), `PickDecode` (K1),
-//! `SumDecode` (S1, S2) and `Mergeable` (M1) of 05 section 1.8.
+//! `SumDecode` (S1, S2) and `Mergeable` (M1).
 use super::adapter::{build, cells_of};
 use super::*;
 use crate::kv::SyntheticKv;
@@ -520,8 +520,9 @@ pub fn not_mergeable_has_nonunit<A: SumDecode>(a: &A, k: &Knobs) -> Check {
     PASS
 }
 
-/// M1: all coefficients are 1 for every key; `decode == check . merge`; `merge` is a function of the cells
-/// alone; `slot_aligned()` is false for every v1 adapter.
+/// M1: all coefficients are 1 for every key; `merge` is the coordinatewise sum mod `p` (`HomomorphicReduction` sums the
+/// answers and never calls `merge`, D16); `decode == check . merge`; `merge` is a function of the cells alone;
+/// `slot_aligned()` is false for every v1 adapter.
 pub fn mergeable<A: Mergeable>(a: &A, k: &Knobs) -> Check {
     const PROP: &str = "mergeable";
     let m = k.store_m();
@@ -567,6 +568,23 @@ pub fn mergeable<A: Mergeable>(a: &A, k: &Knobs) -> Check {
             0,
             m1 == m2,
             "merge is not a function of the cells"
+        );
+        // Sigma_hom adds the answers and applies `check`: a `merge` that is not the sum decodes wrongly there.
+        let mask = a.codec(pp).space().mask();
+        let mut sum = vec![0u16; w];
+        for cell in &cells {
+            for (s, v) in sum.iter_mut().zip(*cell) {
+                *s = s.wrapping_add(*v) & mask;
+            }
+        }
+        kp_ensure!(
+            k,
+            PROP,
+            FailureKind::MergeNotOne,
+            0,
+            m1 == sum,
+            "merge is not the coordinatewise sum mod p (key {})",
+            crate::data::hex(&key)
         );
         kp_ensure!(
             k,

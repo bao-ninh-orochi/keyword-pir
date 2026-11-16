@@ -71,7 +71,7 @@ mod tests {
         assert!(tiny < h);
     }
 
-    /// Edge cases of the impossible event and of huge counts (review #120).
+    /// Edge cases of the impossible event and of huge counts.
     #[test]
     fn zero_and_huge_counts() {
         assert_eq!(Log2Prob::ZERO.union(Log2Prob::ZERO), Log2Prob::ZERO);
