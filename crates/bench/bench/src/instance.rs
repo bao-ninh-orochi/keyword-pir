@@ -124,7 +124,7 @@ pub fn hex(digest: &[u8]) -> String {
     s
 }
 
-/// The seed label of the harness RNG ([`rng_of`]); also the parity check's.
+/// The seed label of the harness RNG (the untimed preamble and the pool); the parity check uses it too.
 pub const RNG_LABEL: &str = "bench/rng";
 
 /// The RNG of the untimed preamble and of the pool: derived from the recipe's seed, which is public. A client's
