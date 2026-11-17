@@ -64,7 +64,7 @@ texts are reproduced at the end of this file.
 | `packing.rs` | `packing.rs` | `precompute_pack`, `pack_using_precomp_vals`, `pack_many_lwes`, `prep_pack_*`, tables, scalar and safe; condensed words stored as `d` per polynomial; deterministic automorphism tables; every node reduced |
 | `packing_ref.rs` | `packing.rs` | test builds only: the recursive and non-recursive oracles and the upstream packing tests |
 | `server.rs` | `server.rs` | the SP parts; `Vec<u16>` database; the hint per instance without transposes; deterministic fake keys; no throwaway client |
-| `client.rs` | `client.rs`, fork `client.rs` | the SP parts; own secret (sparse ternary, the code's distribution) and `encrypt_scaled`; the caller's `CryptoRng` |
+| `client.rs` | `client.rs`, fork `client.rs` | the SP parts; own secret (the paper's discrete Gaussian of the error's width, P16, in place of the code's sparse ternary one) and `encrypt_scaled`; the caller's `CryptoRng` |
 | `modswitch.rs` | `modulus_switch.rs` | free functions, safe bit stream, typed errors on malformed input |
 | `noise.rs` | `noise_analysis.rs` | the ring pass of SP only, with the measurement |
 

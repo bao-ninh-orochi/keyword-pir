@@ -127,7 +127,7 @@ Single-server RLWE index PIR with silent preprocessing: no hint, no client uploa
 - build: yes
 - cites: menon2024ypir
 
-Stateless (P9): every query draws a fresh secret and fresh packing keys, which travel in the query and count in its size (about 0.47 MB of keys at d = 2048). Hintless, not additive, not linear-answer. A cell is bit-packed into a row of 14-bit digits and the whole row comes back, so one answer holds several cells and Sigma_hom would need slot alignment. The parameters are the reference implementation's (ring degree 2048, p = 2^14) and carry no 128-bit claim yet; the sparse ternary secret is the code's, not the paper's Gaussian.
+Stateless (P9): every query draws a fresh secret and fresh packing keys, which travel in the query and count in its size (about 0.47 MB of keys at d = 2048). Hintless, not additive, not linear-answer. A cell is bit-packed into a row of 14-bit digits and the whole row comes back, so one answer holds several cells and Sigma_hom would need slot alignment. The parameters are the reference implementation's (ring degree 2048, p = 2^14) with the paper's discrete Gaussian secret in place of the code's sparse ternary one (P16): a 128-bit claim from the full lattice estimator, 131.5 bits (D145); the correctness bound carries a factor 2 on the noise variance (measured spread) and is about 2^-47 to 2^-49 for 256 to 1024-byte cells.
 
 | parameter | type | default | range | meaning |
 |---|---|---|---|---|
