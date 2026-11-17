@@ -7,7 +7,7 @@
 // (`rand` is a dev-dependency only). The stream is the one of rand 0.10.3 (a test compares it with
 // `rand::seq::SliceRandom`), which is also the one of rand 0.9 that spiral-rs' ternary-key
 // generation used. The `u64` fallback for longer slices is dropped (the callers shuffle one
-// polynomial of 2048 coefficients). Ported because upstream spiral-rs shuffles the ternary secret
+// ring polynomial, 4096 coefficients in this crate; the doc line below names the same). Ported because upstream spiral-rs shuffles the ternary secret
 // with `rand`'s `shuffle`.
 
 use keyword_pir_core::rand_core::Rng;
@@ -93,7 +93,7 @@ impl<'a, R: Rng + ?Sized> IncreasingUniform<'a, R> {
 /// Shuffle `slice` in place (Durstenfeld's Fisher-Yates), as `rand::seq::SliceRandom::shuffle`.
 ///
 /// The slice must be shorter than `u32::MAX` (debug-asserted); the only caller shuffles one ring
-/// polynomial of 2048 coefficients.
+/// ring polynomial (4096 coefficients at the crate's ring degree).
 pub fn shuffle<T>(slice: &mut [T], rng: &mut (impl Rng + ?Sized)) {
     let len = slice.len();
     if len <= 1 {

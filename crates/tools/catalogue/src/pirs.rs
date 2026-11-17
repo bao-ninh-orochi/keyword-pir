@@ -248,7 +248,7 @@ pub mod spiral {
         ty: ParamTy::Str,
         default: ParamDefault::Str("l256"),
         range: None,
-        doc: "named configuration (provisional, pending the security ruling P10): l256 (cells of 256 bytes, kappa 7), l1024 (cells of 1024 bytes, kappa 7) or tiny (a test set, kappa 8, not a deployment set)",
+        doc: "named configuration: l256 (cells of 256 bytes, kappa 4), l1024 (cells of 1024 bytes, kappa 5) or tiny (a test set, kappa 8, not a deployment set)",
         suggest: &[],
     }];
 
@@ -281,13 +281,13 @@ pub mod spiral {
     }];
 
     // The conformance instance is the default preset (`l256`), not `tiny`: the declaration's wiring test plans with the
-    // default parameters over the plain space of the instance, and `tiny` has `kappa = 8` against `l256`'s 7. The
+    // default parameters over the plain space of the instance, and `tiny` has `kappa = 8` against `l256`'s 4. The
     // crate's own `tests/conformance.rs` runs the laws on `tiny`; here they run on `l256` (about 3 s).
     declare_index_pir! {
         module: spiral_decl, ty: SpiralPir,
         id: "spiral", name: "Spiral", maturity: Maturity::Experimental, cites: SPIRAL_CITES,
         summary: "Single-server RLWE index PIR with no hint: the client uploads its evaluation keys once, each query is one ciphertext",
-        notes: "Client-keyed (D144): setup draws the client's secret key and the server stores the evaluation keys derived from it, uploaded once and counted as upload_bytes, not in the public parameters. Hintless. Not additive and not linear-answer: no AdditivePir until a shared key exists. Parameter sets are provisional pending the security ruling P10; no security claim is made.",
+        notes: "Client-keyed (D144): setup draws the client's secret key and the server stores the evaluation keys derived from it, uploaded once and counted as upload_bytes, not in the public parameters. Hintless. Not additive and not linear-answer: no AdditivePir until a shared key exists. Ring degree d = 4096: a 128-bit claim from the full lattice estimator (D145), 244.8 bits for this lattice; the parameter sets are the ones of the d = 4096 study and meet 2^-40 in both correctness bounds.",
         crate_name: SPIRAL,
         caps: [], flags: Caps::HINTLESS.union(Caps::CLIENT_KEYS),
         serves: ShapeSupport::TALL,

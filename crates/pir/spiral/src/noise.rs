@@ -1,6 +1,6 @@
 // PORTED-FROM: interleaved-bff-pir crates/ibff-spiral/src/noise.rs @ 7e440a716e416635608548d506045081bfbf953b (Apache-2.0)
-// Changed: doc comments only: the invariant about the presets (`tests/presets.rs` of the source, not ported) and the
-// related-files line (`presets.rs`, `docs/math/lemma-rlwe-spiral.md`) are reworded; the code and the tests are unchanged. Phase 2: one more doc line (the per-preset values are checked in `tests/bounds.rs`).
+// Changed: doc comments: the invariant about the presets (`tests/presets.rs` of the source, not ported) and the
+// related-files line (`presets.rs`, `docs/math/lemma-rlwe-spiral.md`) are reworded. Phase 2: one more doc line (the per-preset values are checked in `tests/bounds.rs`). P14: the ring degree, the error width, the secret weight, `q` and `ceil(log2 q)` are the crate constant `params::LATTICE` (d = 4096; the values of the other constants are unchanged); `base` is the gadget digit the vendored code uses, `2^(floor(q_bits / t) + 1)` (`gadget::get_bits_per`), not `2^ceil(q_bits / t)`, which is one bit too small whenever `t` divides `q_bits` (the finding of `P-SPIRAL-study.md`); the two tests that compared the model with the vendored estimator and with the Python port use a configuration whose gadgets do not divide `q_bits`, where both digits agree, and a new test pins the digit against `get_bits_per`.
 
 //! Noise estimators of the Spiral merge: the failure bound `log2 δ` of a
 //! parameter set when `d` pre-switch answers are summed.
@@ -16,11 +16,13 @@
 //!
 //! One error model, three variants:
 //!
-//! - [`Model::Rust`](crate::noise::Model::Rust): the vendored estimator as shipped (the key-switching
-//!   terms of the expansion omit the factor `d = 2048` the paper has);
+//! - [`Model::Rust`](crate::noise::Model::Rust): the vendored estimator (the key-switching
+//!   terms of the expansion omit the factor `d = 4096` the paper has), with the gadget digit the code uses
+//!   ([`base`] below: the shipped estimator took one bit less whenever the gadget length divides `ceil(log2 q)`, and
+//!   under-stated the measured pre-switch variance by up to 3 bits);
 //! - [`Model::Rust5b`](crate::noise::Model::Rust5b): the same with a `×32` (+5 bit) allowance on the
-//!   pre-switch variance (the measured gap between the estimator and the
-//!   real noise reached 4.3 bits);
+//!   pre-switch variance (the measured gap between the shipped estimator and the
+//!   real noise reached 4.3 bits, which the exact digit now explains; the allowance stays as margin);
 //! - [`Model::Paper`](crate::noise::Model::Paper): the paper-conservative variant (factor `d` restored in
 //!   the expansion terms, the GSW term scaled by `d·(5σ)²`).
 //!
@@ -34,7 +36,7 @@
 //! models the negative control (finished answers added): every term,
 //! including the rounding, scales with `s`.
 //!
-//! The failure probability is a union bound over the `n²·2048·instances`
+//! The failure probability is a union bound over the `n²·d·instances`
 //! decoded coefficients: `log2 δ = (ln 2 − π·t²/denominator + ln(union))/ln 2`
 //! with threshold `t = 1/4 − (1/8)·(4p/q)`.
 //!
@@ -42,7 +44,8 @@
 //!
 //! - `s = 1` in the `Rust` model reproduces the vendored
 //!   `Params::estimate_log2_err_prob` exactly for a power-of-two first
-//!   dimension (tested).
+//!   dimension when no gadget length divides `ceil(log2 q)` (tested); where one does, the vendored estimate is
+//!   the smaller (tested).
 //! - The unit tests reproduce the reference values of the study's Python port
 //!   (`spiral_est.py`) at one configuration; the study's per-preset values are
 //!   checked against `plan` in `tests/bounds.rs`.
@@ -54,18 +57,19 @@
 
 use std::f64::consts::PI;
 
-use crate::params::SpiralConfig;
+use crate::params::{LATTICE, SpiralConfig};
 use crate::spiral::params::Q2_VALUES;
 
 /// Target failure probability exponent: `log2 δ ≤ −40`.
 pub const TARGET_LOG2_DELTA: f64 = -40.0;
 
-const RING_DEGREE: f64 = 2048.0;
-const SIGMA: f64 = 6.4;
-const HAMMING_WEIGHT: f64 = 256.0;
+const RING_DEGREE: f64 = LATTICE.ring_degree as f64;
+const SIGMA: f64 = LATTICE.error_width;
+const HAMMING_WEIGHT: f64 = LATTICE.hamming_weight as f64;
 /// `q = 268369921 · 249561089`, the ring modulus (about `2^56`).
-const Q: f64 = 268369921.0 * 249561089.0;
-const Q_BITS: f64 = 56.0;
+const Q: f64 = LATTICE.modulus() as f64;
+/// `ceil(log2 q)`, the vendored `modulus_log2`.
+const Q_BITS: u32 = LATTICE.modulus_bits();
 
 /// Which of the three estimators to use; see the module docs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -87,8 +91,15 @@ pub enum SumPoint {
     PostSwitch,
 }
 
-fn base(t: u32) -> f64 {
-    2f64.powf((Q_BITS / f64::from(t)).ceil())
+/// The gadget digit base `2^b` the vendored code uses for a gadget of length `t`: `b = floor(q_bits / t) + 1`, and
+/// `b = 1` when `t = q_bits` (`gadget::get_bits_per`; `q_bits = ceil(log2 q)`).
+///
+/// The vendored estimator (`noise_estimate::get_base`) takes `ceil(q_bits / t)`, one bit less whenever `t` divides
+/// `q_bits`; every gadget of the presets does, and the real pre-switch variance was 8 times the shipped estimate
+/// (+3 bits) at `t = 8/4/8/28`.
+pub fn base(t: u32) -> f64 {
+    let bits = if t == Q_BITS { 1 } else { Q_BITS / t + 1 };
+    2f64.powi(bits as i32)
 }
 
 fn ceil_log2(x: u64) -> u32 {
@@ -189,24 +200,39 @@ pub fn meets_target(cfg: &SpiralConfig, summed: u32) -> bool {
 mod tests {
     use super::*;
     use crate::params::SpiralParams;
+    use crate::spiral::gadget::get_bits_per;
     use crate::spiral::noise_estimate::NoiseEstimator;
 
+    /// A configuration whose gadget lengths (9/5/9/11) do not divide `ceil(log2 q) = 56`, so the shipped digit
+    /// `ceil(56 / t)` and the digit of the code `floor(56 / t) + 1` agree and the vendored estimator applies as is.
     fn cfg() -> SpiralConfig {
         SpiralConfig {
             n: 2,
             kappa: 8,
             dim0: 512,
             nu2: 6,
-            t_gsw: 8,
-            t_conv: 4,
-            t_exp_left: 8,
-            t_exp_right: 56,
+            t_gsw: 9,
+            t_conv: 5,
+            t_exp_left: 9,
+            t_exp_right: 11,
             q2_bits: 20,
         }
     }
 
-    /// Upstream's own test configuration (`CFG_20_256`); the reference values
-    /// are those of the study's Python port (`spiral_est.py`).
+    /// The configuration of the shipped tests (`CFG_20_256`): gadgets 8/4/8/56 all divide 56 (or are 56).
+    fn cfg_dividing() -> SpiralConfig {
+        SpiralConfig {
+            t_gsw: 8,
+            t_conv: 4,
+            t_exp_left: 8,
+            t_exp_right: 56,
+            ..cfg()
+        }
+    }
+
+    /// The reference values are those of the study's Python port (`spiral_est.py`) with `D = 4096`, the
+    /// `q2` of `Q2_VALUES` and, in the second test, the exact digit; the first one also equals the vendored
+    /// `Params::estimate_log2_err_prob` where the digits agree.
     #[test]
     fn reproduces_the_vendored_estimator_and_the_studys_reference_point() {
         let c = cfg();
@@ -216,17 +242,56 @@ mod tests {
             .vendored()
             .estimate_log2_err_prob();
         assert!((rust - vendored).abs() < 1e-9, "{rust} vs {vendored}");
-        assert!((rust - -113.385).abs() < 0.01, "{rust}");
-        for (d, want) in [(1, -20.327), (2, -5.83), (4, 3.25)] {
+        assert!((rust - -94.7234).abs() < 0.001, "{rust}");
+        for (d, want) in [(1, 14.9691), (2, 14.9846), (4, 14.9923)] {
             let paper = log2_failure(&c, d, Model::Paper);
-            assert!((paper - want).abs() < 0.01, "paper d = {d}: {paper}");
+            assert!((paper - want).abs() < 0.001, "paper d = {d}: {paper}");
+        }
+        for (d, want) in [(1, -92.5214), (2, -90.3391), (4, -86.23)] {
+            let v = log2_failure(&c, d, Model::Rust5b);
+            assert!((v - want).abs() < 0.001, "x32 d = {d}: {v}");
         }
         // The pre-switch Rust estimate is almost independent of d
-        // (rounding-dominated): -113.39, -113.30, -113.21, -113.12.
-        for (d, want) in [(2, -113.30), (3, -113.21), (4, -113.12)] {
+        // (rounding-dominated): -94.72, -94.65, -94.58, -94.51.
+        for (d, want) in [(2, -94.651), (3, -94.5787), (4, -94.5064)] {
             let v = log2_failure(&c, d, Model::Rust);
-            assert!((v - want).abs() < 0.01, "rust d = {d}: {v}");
+            assert!((v - want).abs() < 0.001, "rust d = {d}: {v}");
         }
+    }
+
+    /// Finding 1 of the Spiral parameter study: where a gadget length divides `ceil(log2 q)` the vendored estimator
+    /// uses a digit one bit too small, and `Model::Rust` (the digit of the code) is the larger.
+    #[test]
+    fn the_vendored_estimator_is_optimistic_where_a_gadget_divides_q_bits() {
+        let c = cfg_dividing();
+        let rust = log2_failure(&c, 1, Model::Rust);
+        let vendored = SpiralParams::new(c)
+            .unwrap()
+            .vendored()
+            .estimate_log2_err_prob();
+        // Python port, exact digit and shipped digit, `D = 4096`, `q2` of 20 bits.
+        assert!((rust - -91.8313).abs() < 0.001, "{rust}");
+        assert!((vendored - -94.5759).abs() < 0.001, "{vendored}");
+        assert!((log2_failure(&c, 1, Model::Rust5b) - -43.1534).abs() < 0.001);
+        assert!((log2_failure(&c, 1, Model::Paper) - 13.4275).abs() < 0.001);
+    }
+
+    /// `base` is the digit `gadget::get_bits_per` gives the gadgets the code builds, for every gadget length.
+    #[test]
+    fn the_digit_is_the_one_of_the_vendored_gadget() {
+        let params = SpiralParams::new(cfg()).unwrap();
+        for t in 1..=56u32 {
+            let bits = get_bits_per(params.vendored(), t as usize);
+            assert_eq!(base(t), 2f64.powi(bits as i32), "t = {t}");
+        }
+        // The shipped estimate `ceil(q_bits / t)` is one bit short exactly when `t` divides `q_bits` (and is not
+        // `q_bits` itself).
+        for t in 1..=55u32 {
+            let shipped = 2f64.powf((f64::from(Q_BITS) / f64::from(t)).ceil());
+            let short = Q_BITS % t == 0;
+            assert_eq!(base(t) == 2.0 * shipped, short, "t = {t}");
+        }
+        assert_eq!(base(56), 2.0);
     }
 
     #[test]

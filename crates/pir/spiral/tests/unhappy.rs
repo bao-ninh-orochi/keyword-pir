@@ -35,9 +35,10 @@ fn kind<T>(r: Result<T, Error>) -> ErrorKind {
 #[test]
 fn indices_out_of_range_are_errors() {
     let pir = SpiralPir::tiny();
-    let (mut s, _) = setup(&pir, 683, 3, 1);
+    // 1366 cells of 3 elements at Lambda = 4096 / 3 = 1365 cells per item: 2 items.
+    let (mut s, _) = setup(&pir, 1366, 3, 1);
     let cells = pir.plan_for(&s.public).unwrap().arrangement.cells();
-    assert_eq!(cells, 2 * 682);
+    assert_eq!(cells, 2 * 1365);
     for bad in [cells, cells + 1, u64::MAX] {
         assert_eq!(
             kind(pir.query(&s.public, &mut s.client, bad, &mut rng(2))),
@@ -100,12 +101,12 @@ fn a_database_or_key_of_another_shape_is_a_mismatch() {
     let pir = SpiralPir::tiny();
     let (mut one, _) = setup(&pir, 5, 3, 1);
     let (many, _) = setup(&pir, 4097, 3, 1);
-    // `Public` of 7 items against the key of 1 item.
+    // `Public` of 4 items against the key of 1 item.
     assert_eq!(
         kind(pir.query(&many.public, &mut one.client, 0, &mut rng(2))),
         ErrorKind::Mismatch
     );
-    // A query for 1 item answered on the database of 7.
+    // A query for 1 item answered on the database of 4.
     let (q, _) = pir
         .query(&one.public, &mut one.client, 0, &mut rng(2))
         .unwrap();
@@ -173,7 +174,7 @@ fn malformed_answers_are_errors() {
     let good = a.to_bytes();
     assert_eq!(SpiralAnswer::from_bytes(&good).unwrap(), a);
     // Length claims: beyond the cap, not a multiple of 8, longer than the input.
-    for claim in [u32::MAX, 110_600, 12, 1 << 20] {
+    for claim in [u32::MAX, layout::MAX_ANSWER_BYTES as u32 + 8, 12, 1 << 20] {
         let mut m = good.clone();
         m[..4].copy_from_slice(&claim.to_le_bytes());
         assert_eq!(kind(SpiralAnswer::from_bytes(&m)), ErrorKind::Wire);
@@ -186,9 +187,9 @@ fn malformed_answers_are_errors() {
         kind(pir.recover(&s.public, &mut s.client, st, &short)),
         ErrorKind::ShapeMismatch
     );
-    // An entry of the first row at or above q2 is a range error. The tiny set has q2_bits = 20.
+    // An entry of the first row at or above q2 is a range error. The tiny set has q2_bits = 22.
     let mut m = good[4..].to_vec();
-    m[..3].copy_from_slice(&[0xFF, 0xFF, 0x0F]);
+    m[..3].copy_from_slice(&[0xFF, 0xFF, 0x3F]);
     let big =
         SpiralAnswer::from_bytes(&[(m.len() as u32).to_le_bytes().to_vec(), m].concat()).unwrap();
     let (_, st) = pir.query(&s.public, &mut s.client, 1, &mut rng(2)).unwrap();
@@ -234,18 +235,18 @@ fn bad_database_shapes_are_typed_errors() {
         width,
         space,
     };
-    // A cell wider than one item (2048 elements for n = 1).
+    // A cell wider than one item (4096 elements for n = 1).
     assert_eq!(
-        kind(pir.plan(&shape(4, 2049, space))),
+        kind(pir.plan(&shape(4, 4097, space))),
         ErrorKind::ShapeMismatch
     );
-    let wide = CellArray::zeros(space, 2049, 2).unwrap();
+    let wide = CellArray::zeros(space, 4097, 2).unwrap();
     assert_eq!(
         kind(pir.setup(wide, &mut BuildCtx::new(Seed::from_u64(1)), &mut rng(1))),
         ErrorKind::ShapeMismatch
     );
-    // More cells than the template holds: 128 * 4 items of 682 cells.
-    let cap = 128 * 4 * 682;
+    // More cells than the template holds: 128 * 4 items of 1365 cells.
+    let cap = 128 * 4 * 1365;
     assert!(pir.plan(&shape(cap, 3, space)).is_ok());
     assert_eq!(
         kind(pir.plan(&shape(cap + 1, 3, space))),
@@ -276,8 +277,10 @@ fn a_configuration_out_of_range_is_rejected_at_construction() {
         SpiralConfig { n: 0, ..t },
         SpiralConfig { n: 5, ..t },
         SpiralConfig { kappa: 17, ..t },
-        SpiralConfig { dim0: 1025, ..t },
+        SpiralConfig { dim0: 2049, ..t },
         SpiralConfig { q2_bits: 13, ..t },
+        SpiralConfig { q2_bits: 15, ..t },
+        SpiralConfig { q2_bits: 31, ..t },
         SpiralConfig { t_gsw: 0, ..t },
     ] {
         assert_eq!(

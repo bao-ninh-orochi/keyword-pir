@@ -44,7 +44,7 @@ pub fn store(m: usize, value_bytes: usize) -> VecKv {
 }
 
 /// Tiny PIR parameters: `n = 64` keeps the toy bounds far below 2^-30. `rms24` has no LWE dimension (its defaults);
-/// `spiral` has none either: its `tiny` preset, whose bound is below 2^-100 at these sizes; `respire` has a fixed
+/// `spiral` has none either: its `tiny` preset, whose bound is below 2^-60 at these sizes; `respire` has a fixed
 /// plaintext space and no `tiny` preset: its smallest one is `dev` (4096 records, below 2^-60 at these sizes).
 pub fn tiny_pir(r: &Registry, id: &str) -> keyword_pir_erased::DynPir {
     let p = match id {

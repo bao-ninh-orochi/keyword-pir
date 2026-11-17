@@ -4,11 +4,11 @@
 //! answers pays the switch's rounding noise `d` times and the error rate
 //! grows with `d`.
 //!
-//! Technique: the study's stress parameters, where the rounding term
-//! dominates: `n = 2`, `ν1 = 9`, `ν2 = 1`, `p = 256`, `q2` of 14 bits,
-//! `t_gsw/conv/left/right = 8/4/8/56`; `1024` random items of
-//! `n²·2048 = 8192` coefficients per database; two seeded trials of `d = 4`
-//! queries to `4` different databases under one key (`2 · 8192` decoded
+//! Technique: stress parameters, where the rounding term
+//! dominates (the smallest `q2` the ring admits, 16 bits, and `p = 1024`): `n = 2`, `ν1 = 9`, `ν2 = 1`, `κ = 10`,
+//! `t_gsw/conv/left/right = 9/5/9/11`; `1024` random items of
+//! `n²·4096 = 16384` coefficients per database; two seeded trials of `d = 4`
+//! queries to `4` different databases under one key (`2 · 16384` decoded
 //! coefficients per `d'`). For each prefix `d' = 1..4` the same partial
 //! answers are (a) summed coefficientwise modulo
 //! `q`, packed and switched once (`aggregate`, the merge) and (b) switched one
@@ -17,8 +17,8 @@
 //! the decode mismatches against `Σ items mod p`. The pre-switch count must
 //! stay at the `d' = 1` level (it is the single rounding's error), the
 //! post-switch count must grow and be far larger at `d' = 4`. Measured with
-//! the fixed seeds (mismatches out of 16384 coefficients, `d' = 1..4`):
-//! pre-switch `[16, 13, 23, 23]`, post-switch `[16, 371, 1004, 1701]`. The
+//! the fixed seeds (mismatches out of 32768 coefficients, `d' = 1..4`):
+//! pre-switch `[173, 143, 161, 174]`, post-switch `[173, 1562, 3390, 5318]`. The
 //! estimator's view of the same gap is `noise::log2_failure_at`.
 //!
 //! The assertions use wide margins around the measured, seed-determined
@@ -40,16 +40,19 @@ use keyword_pir_spiral::spiral::util::write_arbitrary_bits;
 use rand::RngExt;
 use rand_chacha::ChaCha20Rng;
 
+/// `p = 2^KAPPA`: the plaintext modulus of the stress parameters.
+const KAPPA: u32 = 10;
+
 const CFG: SpiralConfig = SpiralConfig {
     n: 2,
-    kappa: 8,
+    kappa: KAPPA,
     dim0: 512,
     nu2: 1,
-    t_gsw: 8,
-    t_conv: 4,
-    t_exp_left: 8,
-    t_exp_right: 56,
-    q2_bits: 14,
+    t_gsw: 9,
+    t_conv: 5,
+    t_exp_left: 9,
+    t_exp_right: 11,
+    q2_bits: 16,
 };
 
 /// The negative control: switch every partial answer on its own (`pack`,
@@ -100,7 +103,7 @@ fn pre_switch_sum_stays_at_the_single_answer_level_post_switch_sum_grows_with_d(
     const D: usize = 4;
     const TRIALS: usize = 2;
     let params = SpiralParams::new(CFG).unwrap();
-    let width = params.config().item_coefficients() as u32; // 8192
+    let width = params.config().item_coefficients() as u32; // 16384
     let rows = params.config().num_items() as u32; // 1024
     let mut rng = ChaCha20Rng::seed_from_u64(2026);
 
@@ -108,9 +111,9 @@ fn pre_switch_sum_stays_at_the_single_answer_level_post_switch_sum_grows_with_d(
     let mut dbs = Vec::new();
     for _ in 0..D {
         let c: Vec<u16> = (0..rows * width)
-            .map(|_| rng.random_range(0..256u32) as u16)
+            .map(|_| rng.random_range(0..1u32 << KAPPA) as u16)
             .collect();
-        let rm = records(8, rows, width, c.clone()).unwrap();
+        let rm = records(KAPPA, rows, width, c.clone()).unwrap();
         dbs.push(SpiralDb::from_records(&params, &rm).unwrap());
         cells.push(c);
     }
@@ -136,7 +139,7 @@ fn pre_switch_sum_stays_at_the_single_answer_level_post_switch_sum_grows_with_d(
                     (0..d)
                         .map(|j| u32::from(cells[j][picked[j] as usize * w + t]))
                         .sum::<u32>()
-                        % 256
+                        % (1 << KAPPA)
                 })
                 .collect();
 
@@ -160,8 +163,8 @@ fn pre_switch_sum_stays_at_the_single_answer_level_post_switch_sum_grows_with_d(
         pre[0], post[0],
         "with one answer both are the same ciphertext"
     );
-    // Pre-switch: the error stays at the single-answer level (measured 13 to
-    // 23 per 16384 coefficients at every d; allow a wide factor).
+    // Pre-switch: the error stays at the single-answer level (measured 143 to
+    // 174 per 32768 coefficients at every d; allow a wide factor).
     let base = pre[0].max(8);
     for d in 1..D {
         assert!(
@@ -170,7 +173,7 @@ fn pre_switch_sum_stays_at_the_single_answer_level_post_switch_sum_grows_with_d(
         );
     }
     // Post-switch: grows with d and is far above the pre-switch count at
-    // d = 4 (measured: 1701 against 23).
+    // d = 4 (measured: 5318 against 174).
     assert!(
         post.windows(2).all(|w| w[0] <= w[1]),
         "post-switch mismatches must grow with d: {post:?}"

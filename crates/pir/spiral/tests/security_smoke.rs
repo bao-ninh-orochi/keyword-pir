@@ -120,7 +120,7 @@ fn smoke_fresh_randomness_per_query() {
     let (wa, wb) = (words_of(&a.to_bytes()), words_of(&b.to_bytes()));
     assert!(wa[..8].iter().zip(&wb[..8]).all(|(x, y)| x != y));
     let same = wa[8..].iter().zip(&wb[8..]).filter(|(x, y)| x == y).count();
-    // The 2048 high halves are below 2^24, so a few equal words by chance are fine; hundreds are not.
+    // The 4096 high halves are below 2^24, so a few equal words by chance are fine; hundreds are not.
     assert!(same < 8, "{same} words repeat across two queries");
 }
 

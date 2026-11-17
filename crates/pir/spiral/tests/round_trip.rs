@@ -32,15 +32,15 @@ fn check(pir: &SpiralPir, cells: u64, width: u32, indices: &[u64]) {
 #[test]
 fn tiny_covers_the_layout_cases() {
     let pir = SpiralPir::tiny();
-    // 1 item; 682 cells per item: first, middle and last slot, then the padding (a zero cell).
+    // 1 item; 1365 cells per item (4096 / 3): first, middle and last slot, then the padding (a zero cell).
     check(&pir, 5, 3, &[0, 4]);
     // 2 items (nu2 = 1, dim0 = 1); 3 items (nu2 = 2, dim0 = 1); 7 items (nu2 = 2, dim0 = 2, the free first
     // dimension); the last cell of each.
-    check(&pir, 683, 3, &[0, 681, 682]);
-    check(&pir, 3 * 682, 3, &[0, 682, 3 * 682 - 1]);
-    check(&pir, 7 * 682 - 5, 3, &[0, 1363, 6 * 682, 7 * 682 - 6]);
+    check(&pir, 1366, 3, &[0, 1364, 1365]);
+    check(&pir, 3 * 1365, 3, &[0, 1365, 3 * 1365 - 1]);
+    check(&pir, 7 * 1365 - 5, 3, &[0, 1364, 6 * 1365, 7 * 1365 - 6]);
     // A cell as wide as an item: Lambda = 1.
-    check(&pir, 3, 2048, &[0, 1, 2]);
+    check(&pir, 3, 4096, &[0, 1, 2]);
 }
 
 #[test]
@@ -62,15 +62,15 @@ fn indices_in_the_padding_of_the_last_item_read_zero_cells() {
 #[test]
 fn l256_round_trips_across_slots_and_the_fold_dimension() {
     let pir = SpiralPir::l256();
-    // 100 cells of 302 elements: 4 items (27 cells each), nu2 = 2, dim0 = 1.
-    check(&pir, 100, 302, &[0, 26, 27, 99]);
-    // 27 * 70 cells: 70 items, nu2 = 6, dim0 = 2 (the free first dimension).
-    check(&pir, 27 * 70, 302, &[0, 27 * 64, 27 * 70 - 1]);
+    // 100 cells of 528 elements (kappa = 4): 4 items (31 cells each), nu2 = 2, dim0 = 1.
+    check(&pir, 100, 528, &[0, 30, 31, 99]);
+    // 31 * 70 cells: 70 items, nu2 = 6, dim0 = 2 (the free first dimension).
+    check(&pir, 31 * 70, 528, &[0, 31 * 64, 31 * 70 - 1]);
 }
 
 #[test]
 fn l1024_round_trips() {
     let pir = SpiralPir::l1024();
-    // 20 cells of 1180 elements: 4 items (6 cells each).
-    check(&pir, 20, 1180, &[0, 5, 6, 19]);
+    // 28 cells of 1652 elements (kappa = 5): 4 items (9 cells each).
+    check(&pir, 28, 1652, &[0, 8, 9, 27]);
 }

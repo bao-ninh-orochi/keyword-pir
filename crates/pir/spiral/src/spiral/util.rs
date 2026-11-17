@@ -1,5 +1,5 @@
 // PORTED-FROM: interleaved-bff-pir crates/ibff-spiral/src/spiral/util.rs @ 7e440a716e416635608548d506045081bfbf953b (MIT, Copyright (c) 2023, Blyss Inc.)
-// Changed: rand_core 0.10: `SeedableRng` is `keyword_pir_core::rand_core::SeedableRng` (`test_rng` is the same stream).
+// Changed: rand_core 0.10: `SeedableRng` is `keyword_pir_core::rand_core::SeedableRng` (`test_rng` is the same stream). The ring degree, the two moduli and the error width are the crate constant `crate::params::LATTICE` (d = 4096; P14) instead of the literals `2048`, `[268369921, 249561089]` and `6.4`: in `params_from_spec`, in the test constructors `get_test_params`, `get_short_keygen_params` and in the test `params_from_spec_correct`; the item-size default of `params_from_spec` uses `LATTICE.ring_degree`.
 // PORTED-FROM: blyssprivacy/sdk lib/spiral-rs/src/util.rs @ fdb7206 (MIT, Copyright (c) 2023, Blyss Inc.)
 // Changed:
 //  - `crate::` paths become `crate::spiral::` (the vendored modules live under
@@ -17,6 +17,7 @@
 //    version}` removed); `reorient_reg_ciphertexts` reorients the real `dim0` rows (free first
 //    dimension).
 
+use crate::params::LATTICE;
 use crate::spiral::{arith::*, params::*, poly::*};
 use keyword_pir_core::rand_core::SeedableRng;
 use rand_chacha::ChaCha20Rng;
@@ -50,9 +51,9 @@ pub fn decompose_index(indices: &mut [usize], index: usize, lengths: &[usize]) {
 
 pub fn get_test_params() -> Params {
     Params::init(
-        2048,
-        &vec![268369921u64, 249561089u64],
-        6.4,
+        LATTICE.ring_degree,
+        &LATTICE.moduli,
+        LATTICE.error_width,
         2,
         256,
         20,
@@ -69,9 +70,9 @@ pub fn get_test_params() -> Params {
 
 pub fn get_short_keygen_params() -> Params {
     Params::init(
-        2048,
-        &vec![268369921u64, 249561089u64],
-        6.4,
+        LATTICE.ring_degree,
+        &LATTICE.moduli,
+        LATTICE.error_width,
         2,
         256,
         20,
@@ -128,7 +129,7 @@ pub fn test_rng(seed: u64) -> ChaCha20Rng {
 
 /// The fields of a Spiral parameter set (the JSON object of upstream,
 /// without the JSON): `params_from_spec` fills in the fixed ring, moduli and
-/// noise width of the Blyss version.
+/// noise width of the crate's lattice (`crate::params::LATTICE`).
 #[derive(Clone, Copy, Debug)]
 pub struct ParamSpec {
     pub n: usize,
@@ -141,7 +142,7 @@ pub struct ParamSpec {
     pub t_exp_left: usize,
     pub t_exp_right: usize,
     pub instances: usize,
-    /// `0` means "all `n^2 * 2048 * ceil(log2 p) / 8` bytes of the item", as upstream.
+    /// `0` means "all `n^2 * d * ceil(log2 p) / 8` bytes of the item" (`d` the ring degree), as upstream.
     pub db_item_size: usize,
 }
 
@@ -150,12 +151,12 @@ pub fn params_from_spec(spec: &ParamSpec) -> Params {
     let mut db_item_size = spec.db_item_size;
     if db_item_size == 0 {
         db_item_size = spec.instances * spec.n * spec.n;
-        db_item_size = db_item_size * 2048 * log2_ceil(spec.p) as usize / 8;
+        db_item_size = db_item_size * LATTICE.ring_degree * log2_ceil(spec.p) as usize / 8;
     }
     Params::init(
-        2048,
-        &vec![268369921u64, 249561089u64],
-        6.4,
+        LATTICE.ring_degree,
+        &LATTICE.moduli,
+        LATTICE.error_width,
         spec.n,
         spec.p,
         q2_bits,
@@ -258,9 +259,9 @@ mod test {
             db_item_size: 2048,
         });
         let c = Params::init(
-            2048,
-            &vec![268369921u64, 249561089u64],
-            6.4,
+            LATTICE.ring_degree,
+            &LATTICE.moduli,
+            LATTICE.error_width,
             2,
             256,
             20,

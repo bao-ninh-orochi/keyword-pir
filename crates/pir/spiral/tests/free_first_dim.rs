@@ -23,7 +23,7 @@ use rand::RngExt;
 use rand_chacha::ChaCha20Rng;
 
 const P: u32 = 32; // p = 2^kappa, kappa = 5
-const WIDTH: u32 = 8192;
+const WIDTH: u32 = 8192; // half an item: n^2 * 4096 = 16384
 
 fn config(dim0: u32) -> SpiralConfig {
     SpiralConfig {

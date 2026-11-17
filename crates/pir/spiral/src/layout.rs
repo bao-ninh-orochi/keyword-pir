@@ -7,18 +7,19 @@
 //!
 //! # Layout
 //!
-//! One Spiral item is `n^2 * 2048` coefficients of `Z_p`. A cell of `w` elements sits at coefficients
-//! `[slot * w, (slot + 1) * w)` of an item, and an item holds `Lambda = floor(n^2 * 2048 / w)` cells side by
+//! One Spiral item is `n^2 * d` coefficients (`d = 4096`, `params::LATTICE`) of `Z_p`. A cell of `w` elements sits at coefficients
+//! `[slot * w, (slot + 1) * w)` of an item, and an item holds `Lambda = floor(n^2 * d / w)` cells side by
 //! side. Cell `i` is item `i / Lambda`, slot `i % Lambda`: the arrangement `rows = items`, `lanes = Lambda`,
 //! `width = w`.
 
 use keyword_pir_core::{Error, Limits, MatrixShape, PlainSpace, Result};
 
-use crate::params::{POLY_LEN, SpiralConfig};
+use crate::params::{LATTICE, POLY_LEN, SpiralConfig};
 use crate::spiral::arith::log2_ceil_usize;
+use crate::spiral::params::MAX_Q2_BITS;
 
-/// The ring modulus `q = q1 * q2' = 268369921 * 249561089` (about `2^56`): `spiral/util.rs:157`.
-pub const Q: u64 = 268_369_921 * 249_561_089;
+/// The ring modulus `q = 268369921 * 249561089` (about `2^56`): `params::LATTICE`.
+pub const Q: u64 = LATTICE.modulus();
 
 /// Bytes of a seed (`spiral/client.rs` `SEED_LENGTH`).
 pub const SEED_BYTES: u64 = 32;
@@ -26,7 +27,7 @@ pub const SEED_BYTES: u64 = 32;
 /// Bytes of a `u64` coefficient on the wire (native endianness: the crate builds on little-endian targets only).
 const WORD: u64 = 8;
 
-/// CRT moduli of `q`: an NTT polynomial is `2 * 2048` words.
+/// CRT moduli of `q`: an NTT polynomial is `2 * d` words.
 const CRT: u64 = 2;
 
 fn ring() -> u64 {
@@ -54,11 +55,11 @@ pub fn stop_round(cfg: &SpiralConfig) -> usize {
 /// Bytes of a query: a seed and one polynomial. Independent of everything but the ring (`Params::query_bytes`).
 #[must_use]
 pub const fn query_bytes() -> u64 {
-    SEED_BYTES + 2048 * WORD
+    SEED_BYTES + POLY_LEN as u64 * WORD
 }
 
 /// Bytes of one encoded answer (`Params::response_bytes`): `q2_bits`-bit entries of the first row
-/// (`n * 2048`), `log2(4p) = kappa + 2`-bit entries of the others (`n^2 * 2048`), rounded up to 64 bits.
+/// (`n * d`), `log2(4p) = kappa + 2`-bit entries of the others (`n^2 * d`), rounded up to 64 bits.
 #[must_use]
 pub fn response_bytes(cfg: &SpiralConfig) -> u64 {
     let (n, kappa, q2) = (
@@ -89,7 +90,7 @@ pub fn setup_bytes(cfg: &SpiralConfig) -> u64 {
 }
 
 /// Bytes of the evaluation keys as the server stores them: the seed and every matrix in NTT form, both CRT
-/// residues (`2 * 2048` words per polynomial).
+/// residues (`2 * d` words per polynomial).
 #[must_use]
 pub fn stored_key_bytes(cfg: &SpiralConfig) -> u64 {
     SEED_BYTES + key_polys(cfg).1 * ring() * CRT * WORD
@@ -101,7 +102,7 @@ pub fn built_items(cfg: &SpiralConfig) -> u64 {
     cfg.num_items()
 }
 
-/// `u64` words of the preprocessed database: `n^2 * dim0 * 2^nu2 * 2048` (`server::db_words`).
+/// `u64` words of the preprocessed database: `n^2 * dim0 * 2^nu2 * d` (`server::db_words`).
 #[must_use]
 pub fn db_words(cfg: &SpiralConfig) -> u64 {
     built_items(cfg).saturating_mul(cfg.item_coefficients())
@@ -109,15 +110,16 @@ pub fn db_words(cfg: &SpiralConfig) -> u64 {
 
 /// Bytes the client holds for its secret: `sk_gsw` (`n x 1`), `sk_reg` (`1 x 1`), their `[. | I]` extensions
 /// (`n x (n+1)` and `1 x 2`) over `q`, and the decode copy of `sk_gsw` over `q2` in NTT form (`n x 1`), one
-/// polynomial of 2048 words each.
+/// polynomial of `d` words each.
 #[must_use]
 pub fn client_secret_bytes(cfg: &SpiralConfig) -> u64 {
     let n = u64::from(cfg.n);
     (n + 1 + n * (n + 1) + 2 + n) * ring() * WORD
 }
 
-/// `log2 q2`-independent cap on the length of an answer: `n = 4`, `q2_bits = 36`, `kappa = 16`.
-pub const MAX_ANSWER_BYTES: u64 = (36 * 4 * 2048 + 18 * 16 * 2048) / 8;
+/// Cap on the length of an answer, whatever the configuration: `n = 4`, `q2_bits = 30`, `kappa = 16`: `d * (30 * 4 +
+/// 18 * 16) / 8 = 208 896` bytes (`response_bytes` at its largest `validate`d configuration).
+pub const MAX_ANSWER_BYTES: u64 = POLY_LEN as u64 * (MAX_Q2_BITS * 4 + 18 * 16) / 8;
 
 /// A database shape resolved against a configuration (see the module docs).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -166,12 +168,12 @@ impl Layout {
         let capacity = config.item_coefficients();
         if u64::from(width) > capacity {
             return Err(Error::ShapeMismatch {
-                what: "cell width (n^2 * 2048 elements at most)",
+                what: "cell width (n^2 * ring-degree elements at most)",
                 expected: capacity,
                 got: u64::from(width),
             });
         }
-        // `capacity <= 4^2 * 2048`, so `lambda` fits a `u32`.
+        // `capacity <= 4^2 * 4096`, so `lambda` fits a `u32`.
         let lambda = u32::try_from(capacity / u64::from(width)).unwrap_or(u32::MAX);
         let items = cells.div_ceil(u64::from(lambda));
         let max_items = config.num_items();
@@ -249,10 +251,10 @@ mod tests {
             (1, 2, 1),
             (1, 7, 2),
             (2, 25, 2),
-            (2, 655, 6),
+            (2, 505, 6),
             (2, 1024, 6),
             (3, 100, 3),
-            (4, 1024, 1),
+            (4, 2048, 1),
         ] {
             let c = cfg(n, dim0, nu2);
             let p = SpiralParams::new(c).unwrap();
@@ -277,9 +279,10 @@ mod tests {
             t_conv: 1,
             t_exp_left: 1,
             t_exp_right: 1,
-            q2_bits: 36,
+            q2_bits: 30,
         };
         assert_eq!(response_bytes(&c), MAX_ANSWER_BYTES);
+        assert_eq!(MAX_ANSWER_BYTES, 208_896);
     }
 
     #[test]
@@ -287,19 +290,19 @@ mod tests {
         let space = PlainSpace::pow2(7).unwrap();
         let limits = Limits::DEFAULT;
         let template = cfg(1, 128, 2);
-        // 2048 elements per item, w = 3: Lambda = 682.
+        // 4096 elements per item, w = 3: Lambda = 1365.
         let one = Layout::resolve(&template, &limits, space, 1, 3).unwrap();
         assert_eq!(
             (one.lambda, one.items, one.cfg.dim0, one.cfg.nu2),
-            (682, 1, 1, 0)
+            (1365, 1, 1, 0)
         );
-        let seven = Layout::resolve(&template, &limits, space, 4097, 3).unwrap();
+        let seven = Layout::resolve(&template, &limits, space, 8191, 3).unwrap();
         assert_eq!((seven.items, seven.cfg.dim0, seven.cfg.nu2), (7, 2, 2));
         let a = seven.arrangement();
-        assert_eq!((a.rows, a.lanes, a.width), (7, 682, 3));
-        assert!(a.cells() >= 4097);
+        assert_eq!((a.rows, a.lanes, a.width), (7, 1365, 3));
+        assert!(a.cells() >= 8191);
         // The largest database of the template, and one item more.
-        let max_cells = template.num_items() * 682;
+        let max_cells = template.num_items() * 1365;
         let full = Layout::resolve(&template, &limits, space, max_cells, 3).unwrap();
         assert_eq!((full.cfg.dim0, full.cfg.nu2), (128, 2));
         assert!(matches!(
@@ -324,10 +327,10 @@ mod tests {
             ));
         }
         assert!(matches!(
-            Layout::resolve(&template, &l, space, 4, 2049),
+            Layout::resolve(&template, &l, space, 4, 4097),
             Err(Error::ShapeMismatch { .. })
         ));
-        for (cells, width) in [(u64::MAX, 3), (1 << 40, u32::MAX), (u64::MAX, 2048)] {
+        for (cells, width) in [(u64::MAX, 3), (1 << 40, u32::MAX), (u64::MAX, 4096)] {
             assert!(Layout::resolve(&template, &l, space, cells, width).is_err());
         }
         let tiny_limit = Limits {

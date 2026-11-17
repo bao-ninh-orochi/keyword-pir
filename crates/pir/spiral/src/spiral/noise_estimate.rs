@@ -1,5 +1,5 @@
 // PORTED-FROM: interleaved-bff-pir crates/ibff-spiral/src/spiral/noise_estimate.rs @ 7e440a716e416635608548d506045081bfbf953b (MIT, Copyright (c) 2023, Blyss Inc.)
-// Changed: comment only: the `ibff_spiral` paths of the kept header below are `keyword_pir_spiral` here; the body is unchanged.
+// Changed: the `ibff_spiral` paths of the kept header below are `keyword_pir_spiral` here; the body outside the test is unchanged. P14: the test `get_noise_from_paramset_correct` builds its parameters at ring degree 2048 explicitly (`Params::init`, the crate's moduli and error width) instead of `params_from_spec`, which is at the crate's ring degree 4096: the configuration of the test is correct at 2048, not at 4096.
 // PORTED-FROM: blyssprivacy/sdk lib/spiral-rs/src/noise_estimate.rs @ fdb7206 (MIT, Copyright (c) 2023, Blyss Inc.)
 // Changed:
 //  - `crate::` paths become `crate::spiral::` (the vendored modules live under
@@ -145,25 +145,29 @@ impl NoiseEstimator for Params {
 
 #[cfg(test)]
 mod test {
-    use crate::spiral::util::*;
+    use crate::params::LATTICE;
 
     use super::*;
 
     #[test]
     fn get_noise_from_paramset_correct() {
-        let params = params_from_spec(&ParamSpec {
-            n: 2,
-            nu_1: 9,
-            nu_2: 5,
-            p: 256,
-            q2_bits: 22,
-            t_gsw: 7,
-            t_conv: 3,
-            t_exp_left: 5,
-            t_exp_right: 5,
-            instances: 4,
-            db_item_size: 32768,
-        });
+        // Ring degree 2048, as upstream's test: this configuration is correct at 2048 and not at 4096.
+        let params = Params::init(
+            2048,
+            &LATTICE.moduli,
+            LATTICE.error_width,
+            2,
+            256,
+            22,
+            3,
+            5,
+            5,
+            7,
+            9,
+            5,
+            4,
+            32768,
+        );
         let p_err = params.estimate_log2_err_prob();
         assert!(p_err <= -40.0);
     }

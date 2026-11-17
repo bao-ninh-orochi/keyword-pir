@@ -27,7 +27,7 @@ const CFG: SpiralConfig = SpiralConfig {
     t_exp_right: 8,
     q2_bits: 20,
 };
-const WIDTH: u32 = 8192; // n^2 * 2048
+const WIDTH: u32 = 8192; // half an item: n^2 * 4096 = 16384
 
 struct World {
     params: SpiralParams,
