@@ -133,6 +133,43 @@ pub fn plan_matches_pp<P: IndexPir>(p: &P, k: &Knobs) -> Check {
     PASS
 }
 
+/// A client-keyed PIR (`Caps::CLIENT_KEYS`, D144) reports a one-time upload, and only such a PIR does:
+/// `plan_for(pp).sizes.upload > 0` iff the flag is declared (the planned `plan(shape)` equals `plan_for(pp)`, law
+/// `plan_matches_pp`).
+pub fn upload_matches_caps<P: IndexPir>(p: &P, k: &Knobs) -> Check {
+    const PROP: &str = "upload_matches_caps";
+    let space = p.plain_space();
+    let mut rng = k.rng(PROP, 0);
+    let src = kp_try!(
+        k,
+        PROP,
+        FailureKind::PlanMismatch,
+        0,
+        random_cells(space, W, 7, &mut rng)
+    );
+    let inst = kp_try!(
+        k,
+        PROP,
+        FailureKind::PlanMismatch,
+        0,
+        setup_inst(p, src, k.seed_u64(PROP, 0), 1, &mut rng)
+    );
+    let upload = kp_try!(k, PROP, FailureKind::PlanMismatch, 0, p.plan_for(&inst.pp))
+        .sizes
+        .upload;
+    let keyed = p.info().caps.contains(Caps::CLIENT_KEYS);
+    kp_ensure!(
+        k,
+        PROP,
+        FailureKind::PlanMismatch,
+        0,
+        (upload > 0) == keyed,
+        "sizes.upload is {upload} but CLIENT_KEYS is {}declared: a PIR has an upload iff it declares CLIENT_KEYS",
+        if keyed { "" } else { "not " }
+    );
+    PASS
+}
+
 /// PIR-I8: a client rebuilt from the serialised `Public` recovers (when `client_init` is supported).
 pub fn client_init_ok<P: IndexPir>(p: &P, k: &Knobs) -> Check {
     const PROP: &str = "client_init_ok";

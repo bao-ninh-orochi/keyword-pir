@@ -50,7 +50,7 @@ ids of the adapter-family laws (`P1, W1, W2, U1, K1, S1, S2, M1, L1-L3, T1-T4`).
 
 | Macro | Properties (law) |
 |---|---|
-| `index_pir_conformance!` | `roundtrip` (I1), `edge_errors` (I6), `setup_is_pure` (I3, S1), `client_secrets_from_rng_only` (S2), `wire` (I2, D51), `state_single_use` (I5), `server_pure`, `query_shape_independent` (I7), `stateful_budget`, `metadata_total` (I6, I9), `plan_matches_pp` (I4, I9), `client_init_ok` (I8) |
+| `index_pir_conformance!` | `roundtrip` (I1), `edge_errors` (I6), `setup_is_pure` (I3, S1; keyed variant, D144), `client_secrets_from_rng_only` (S2; keyed variant, D144), `wire` (I2, D51), `state_single_use` (I5), `server_pure`, `query_shape_independent` (I7), `stateful_budget`, `metadata_total` (I6, I9), `plan_matches_pp` (I4, I9), `client_init_ok` (I8), `upload_matches_caps` (D144) |
 | `additive_conformance!` | `answer_eq_finalize` (A1), `agg_sum` (A2), `d_one`, `order_free`, `sum_before_finalize` (A3, A7; hook `hand_sum`), `alignment` (A4), `sizes_match` (A5), `sum_bound` (A6, D15, D57), `available` |
 | `linear_answer_conformance!` | `matvec` (N1), `setup_law` (N2, D18), `unit_is_row` (N3), `coefficient_range`, `sparse_normal_form` (N4, D19), `query_len_support_independent`, `edge_values`, `bound_all_columns` (N5) |
 | `adapter_conformance!` | `present_decode`, `absent_fp_rate` (A4), `public_only` (A1, A6), `deterministic` (A5), `locate_total` (A2, R4), `plan_matches_build` (A3, A8), `edge_stores` (A7), `no_panic_lite` (A7), `config_mismatch` (A9, R1) |

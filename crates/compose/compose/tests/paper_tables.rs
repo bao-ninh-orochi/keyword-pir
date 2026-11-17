@@ -92,6 +92,7 @@ fn lwe_plan(fx: &Fixed, rho: u32, lanes: u32, width: u32) -> Plan {
             public: hint + 52,
             client_resident: 0,
             server_resident: 0,
+            upload: 0,
         },
         work: Work {
             macs: 0,

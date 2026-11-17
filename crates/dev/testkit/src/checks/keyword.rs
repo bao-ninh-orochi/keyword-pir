@@ -446,8 +446,13 @@ pub fn bounds_formula<K: KeywordPir>(kp: &K, k: &Knobs) -> Check {
 /// answer one fixed query (made by the first client) with identical bytes, for a present and an absent key. A
 /// reduction that draws a part seed, an adapter seed or any `Public` data from the client rng fails here: it
 /// would also leak client randomness into public data.
+///
+/// Over a client-keyed index PIR (`Caps::CLIENT_KEYS` in [`KeywordPir::index_caps`], D144) the keys of the setup rng
+/// live in `DB~`, so the servers are compared across two setups with the same setup rng and threads 1 and 4, and
+/// `Public` is compared across another setup rng as before.
 pub fn setup_is_pure<K: KeywordPir>(kp: &K, k: &Knobs) -> Check {
     const PROP: &str = "setup_is_pure";
+    let keyed = kp.index_caps().contains(Caps::CLIENT_KEYS);
     let seed = k.seed_u64(PROP, 0);
     let mut a = kp_try!(
         k,
@@ -456,19 +461,33 @@ pub fn setup_is_pure<K: KeywordPir>(kp: &K, k: &Knobs) -> Check {
         0,
         setup_with(kp, &k.suite, 100, seed, 1, 1)
     );
+    // Unkeyed: `b` has another setup rng and serves both halves. Keyed: `b` has the rng of `a` for the answers and
+    // `other` has another rng for `Public`.
     let b = kp_try!(
         k,
         PROP,
         FailureKind::SetupImpure,
         0,
-        setup_with(kp, &k.suite, 100, seed, 2, 4)
+        setup_with(kp, &k.suite, 100, seed, if keyed { 1 } else { 2 }, 4)
     );
+    let other = if keyed {
+        Some(kp_try!(
+            k,
+            PROP,
+            FailureKind::SetupImpure,
+            0,
+            setup_with(kp, &k.suite, 100, seed, 2, 4)
+        ))
+    } else {
+        None
+    };
+    let pub_b = other.as_ref().unwrap_or(&b);
     kp_ensure!(
         k,
         PROP,
         FailureKind::SetupImpure,
         0,
-        a.pp.to_bytes() == b.pp.to_bytes(),
+        a.pp.to_bytes() == pub_b.pp.to_bytes(),
         "Public differs for the same (config, store, seed) under another setup rng and threads 4"
     );
     for (case, key) in [SyntheticKv::key(3), SyntheticKv::absent_key(3)]

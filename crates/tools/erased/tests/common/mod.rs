@@ -106,7 +106,8 @@ impl IndexPir for ToyPir {
                 | Caps::SAME_SLOT_MERGE
                 | Caps::HINTLESS
                 | Caps::STATEFUL_CLIENT
-                | Caps::MULTI_SERVER,
+                | Caps::MULTI_SERVER
+                | Caps::CLIENT_KEYS,
             servers: 1,
             profile: Profile::Reference,
             security: None,

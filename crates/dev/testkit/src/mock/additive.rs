@@ -7,7 +7,7 @@ impl AdditivePir for MockPir {
     type Partial = MockPartial;
 
     fn additive_available(&self) -> Result<()> {
-        if self.has(Flaw::LyingAvailable) {
+        if self.keyed || self.has(Flaw::LyingAvailable) {
             return Err(Error::unsupported("additive"));
         }
         Ok(())

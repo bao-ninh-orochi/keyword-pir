@@ -284,7 +284,7 @@ pub fn explain(ctx: &Ctx, a: &TargetArgs) -> CmdResult {
 }
 
 fn cost_json(c: &CostReport) -> Value {
-    json!({
+    let mut v = json!({
         "construction": construction_id(c.construction), "pir": c.pir, "adapter": c.adapter,
         "m": c.m, "value_bytes": c.value_bytes, "kappa": c.kappa, "w": c.w, "instances": c.instances,
         "queries": c.queries, "answers": c.answers, "n_cells": c.n_cells, "expansion": c.expansion,
@@ -295,7 +295,12 @@ fn cost_json(c: &CostReport) -> Value {
         "pir_public_bytes": c.pir_public_bytes, "client_key_bytes": c.client_key_bytes,
         "adapter_seed_bytes": c.adapter_seed_bytes, "client_map_bytes": c.client_map_bytes,
         "server_storage_bytes": c.server_storage_bytes,
-    })
+    });
+    // Only a client-keyed PIR (`Caps::CLIENT_KEYS`, D144) has an upload; the other outputs stay as they were.
+    if c.upload_bytes > 0 {
+        v["upload_bytes"] = json!(c.upload_bytes);
+    }
+    v
 }
 
 fn estimate_table(t: &Target, p: &KeywordPlan) -> String {
@@ -375,6 +380,12 @@ fn estimate_table(t: &Target, p: &KeywordPlan) -> String {
         ),
     );
     row("server storage", kb(c.server_storage_bytes));
+    if c.upload_bytes > 0 {
+        row(
+            "client key upload",
+            format!("{} (once, at setup)", kb(c.upload_bytes)),
+        );
+    }
     let b = &p.bounds;
     row(
         "bounds",

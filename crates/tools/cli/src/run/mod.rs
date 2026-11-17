@@ -224,10 +224,23 @@ mod tests {
             hint_bytes: 0,
             pir_public_bytes: 0,
             client_key_bytes: 0,
+            upload_bytes: 0,
             adapter_seed_bytes: 0,
             client_map_bytes: 311_280,
             server_storage_bytes: 0,
         }
+    }
+
+    /// D144: `run.json` carries `upload_bytes` only for a client-keyed PIR; every other record is unchanged.
+    #[test]
+    fn upload_is_in_the_run_record_only_when_there_is_one() {
+        let mut c = built();
+        assert!(!sidecar::cost_map(&c).contains_key("upload_bytes"));
+        c.upload_bytes = 8;
+        assert!(matches!(
+            sidecar::cost_map(&c).get("upload_bytes"),
+            Some(keyword_pir_recipe::result::Scalar::Int(8))
+        ));
     }
 
     fn pins() -> PinTable {

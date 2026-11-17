@@ -13,11 +13,14 @@
 //!
 //! Options: [`MockPir::with_lanes`] packs `L` cells per row (a SimplePIR-like `SameSlot` PIR), [`with_failure`]
 //! injects recovery errors with a known probability and reports the matching `Log2Prob`s, [`stateful`] adds a
-//! client query budget, and [`sizes`] pads the public parameters to the LWE hint size.
+//! client query budget, [`sizes`] pads the public parameters to the LWE hint size, and [`keyed`] models a
+//! client-keyed PIR (D144): a client key drawn from the setup rng, its evaluation key stored in `DB~`, the query
+//! masked with the client key so that a server holding another client's evaluation key answers wrongly.
 //!
 //! [`with_failure`]: MockPir::with_failure
 //! [`stateful`]: MockPir::stateful
 //! [`sizes`]: MockPir::sizes
+//! [`keyed`]: MockPir::keyed
 use keyword_pir_core::num::u64_of;
 use keyword_pir_core::rand_core::CryptoRng;
 use keyword_pir_core::wire::{get_u32s, put_u32s, take};
@@ -41,6 +44,10 @@ pub const INSECURE: bool = true;
 const HEADER_BYTES: u64 = 36;
 /// Label of the public salt seed (`ctx.seed().derive(SALT_LABEL)`).
 const SALT_LABEL: &str = "mock/salt";
+/// Label of the seed a [`Flaw::KeyFromSeed`] mock derives its client key from.
+const KEY_LABEL: &str = "mock/client-key";
+/// Bytes of the evaluation key a keyed mock uploads at setup (`Sizes::upload`).
+const EVAL_KEY_BYTES: u64 = 8;
 
 /// How recovery errors are injected.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -81,6 +88,14 @@ pub enum Flaw {
     /// The query nonce is a hash of the public salt and a per-client counter, not of the rng
     /// (`client_secrets_from_rng_only`): two queries of one client differ, two fresh clients repeat.
     SecretFromCounter,
+    /// The client key of a keyed mock comes from the build seed, not from the setup rng
+    /// (`client_secrets_from_rng_only`, keyed variant).
+    KeyFromSeed,
+    /// The client key of a keyed mock is the public salt, so it sits in `Public` and depends on the setup rng
+    /// (`setup_is_pure`, keyed variant).
+    KeyInPublic,
+    /// A keyed mock declares `CLIENT_KEYS` but plans `upload = 0` (`upload_matches_caps`).
+    UploadZero,
     /// `recover` reads the lane of the client's last query instead of the one in its state
     /// (`state_single_use`, on a packing mock).
     RecoverUsesLastQuery,
@@ -153,6 +168,7 @@ pub struct MockPir {
     equal_parts: bool,
     failure: FailureModel,
     stateful: Option<u64>,
+    keyed: bool,
     size: SizeModel,
     flaw: Option<Flaw>,
     strict: bool,
@@ -183,6 +199,7 @@ impl MockPir {
             equal_parts: false,
             failure: FailureModel::None,
             stateful: None,
+            keyed: false,
             size: SizeModel::Compact,
             flaw: None,
             strict: true,
@@ -216,6 +233,18 @@ impl MockPir {
     #[must_use]
     pub fn stateful(mut self, queries: u64) -> Self {
         self.stateful = Some(queries);
+        self
+    }
+
+    /// Model a client-keyed PIR (D144): `setup` draws a client key from `rng` and keeps it in `ClientPriv`, the
+    /// evaluation key derived from it goes into `DB~` and is counted in `Sizes::upload`, and `Public` stays a
+    /// function of the seed. The query is masked with the client key, and `answer` unmasks it with the evaluation
+    /// key of `DB~`, so a server holding another client's evaluation key answers wrongly. The mock then declares
+    /// `Caps::CLIENT_KEYS` and neither `Caps::ADDITIVE` nor `Caps::LINEAR_ANSWER`, and `client_init` is
+    /// unsupported (the key is not in `pp`).
+    #[must_use]
+    pub fn keyed(mut self) -> Self {
+        self.keyed = true;
         self
     }
 
@@ -267,6 +296,33 @@ impl MockPir {
         z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
         z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
         (z ^ (z >> 31)) as u32
+    }
+
+    /// The evaluation key of the client key `key`: what the client uploads and the server keeps in `DB~`.
+    fn eval_key(key: u64) -> u64 {
+        hash_u64("testkit/mock-evalkey", &[0u8; 32], 0, &key.to_le_bytes())
+    }
+
+    /// The mask of row `r` under the evaluation key `ek`: the client adds it to the selector, the server removes
+    /// it (zero unless keyed).
+    fn key_mask(&self, ek: u64, r: usize) -> u32 {
+        if !self.keyed {
+            return 0;
+        }
+        let mut z = ek ^ (r as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        z = z.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        (z ^ (z >> 31)) as u32
+    }
+
+    /// The one-time upload of the planned instance, in bytes.
+    fn upload(&self) -> u64 {
+        if self.keyed && !self.has(Flaw::UploadZero) {
+            EVAL_KEY_BYTES
+        } else {
+            0
+        }
     }
 
     fn lwe_n(&self) -> u32 {
@@ -350,7 +406,11 @@ impl MockPir {
             .checked_add(if self.has(Flaw::WireLenLiar) { 4 } else { 0 })
             .ok_or_else(too_large)?;
         let rows_omega = u64::from(s.rows).checked_mul(omega).ok_or_else(too_large)?;
-        let resident = rows_omega.checked_mul(2).ok_or_else(too_large)?;
+        let upload = self.upload();
+        let resident = rows_omega
+            .checked_mul(2)
+            .and_then(|r| r.checked_add(upload))
+            .ok_or_else(too_large)?;
         let p = self.p_cell(s.rows);
         Ok(Plan {
             sizes: Sizes {
@@ -361,6 +421,7 @@ impl MockPir {
                 public: HEADER_BYTES.saturating_add(hint),
                 client_resident: 0,
                 server_resident: resident,
+                upload,
             },
             work: Work {
                 macs: rows_omega,
@@ -430,6 +491,13 @@ impl MockPir {
         rng: &mut R,
     ) -> Result<(MockQuery, MockState)> {
         self.consume(cp)?;
+        let mut x = x;
+        if self.keyed {
+            let ek = Self::eval_key(cp.key);
+            for (r, c) in x.iter_mut().enumerate() {
+                *c = c.wrapping_add(self.key_mask(ek, r));
+            }
+        }
         let nonce = if self.has(Flaw::SecretReuse) {
             pp.salt.to_le_bytes()
         } else if self.has(Flaw::SecretFromCounter) {
@@ -488,16 +556,22 @@ impl MockPir {
         }
         let omega = usize::try_from(s.omega()).map_err(|_| Error::invalid("omega"))?;
         let mut acc = vec![0u32; omega];
+        // The selector, with the mask of the client key removed by the evaluation key of `DB~` (a no-op unless keyed).
+        let sel: Vec<u32> =
+            q.x.iter()
+                .enumerate()
+                .map(|(r, &c)| c.wrapping_sub(self.key_mask(db.1, r)))
+                .collect();
         let visited = if self.has(Flaw::ProcessesHalfRows) {
-            q.x.len() / 2
+            sel.len() / 2
         } else {
-            q.x.len()
+            sel.len()
         };
         self.cells_worked.fetch_add(
             (visited as u64).saturating_mul(u64::from(s.lanes)),
             Ordering::Relaxed,
         );
-        for (r, &c) in q.x.iter().enumerate().take(visited) {
+        for (r, &c) in sel.iter().enumerate().take(visited) {
             if c == 0 {
                 continue;
             }
@@ -560,13 +634,15 @@ wire_struct!(MockPublic {
     hint
 });
 
-/// The server's matrix.
+/// The server's matrix and, for a keyed mock, the evaluation key of the client (zero otherwise).
 #[derive(Clone, Debug)]
-pub struct MockDb(pub CellMatrix);
+pub struct MockDb(pub CellMatrix, u64);
 
 /// The client: its remaining query budget, if stateful.
 #[derive(Clone, Debug)]
 pub struct MockClient {
+    /// The client key of a keyed mock (zero otherwise).
+    key: u64,
     remaining: Option<u64>,
     broken: bool,
     /// Queries made so far (read only by [`Flaw::SecretFromCounter`]).

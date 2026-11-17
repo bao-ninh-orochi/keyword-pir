@@ -69,6 +69,21 @@ combo!(
     GenericReduction::new(mock(9, 4), Interleave::new(ToyRibbon::default()))
 );
 
+// A client-keyed index PIR (D144) under Sigma_gen and Sigma_part: the keyword laws take the keyed variant of
+// `setup_is_pure` through `KeywordPir::index_caps`. Sigma_hom and Sigma_lane need an additive or linear-answer PIR, which a keyed
+// PIR does not declare yet.
+fn keyed_mock(kappa: u32) -> Counting<MockPir> {
+    Counting::with_mock_probe(MockPir::new(kappa).keyed())
+}
+combo!(
+    gen_bff_keyed,
+    GenericReduction::new(keyed_mock(8), ToyBff::default())
+);
+combo!(
+    part_il_bff_keyed,
+    PartiteReduction::new(keyed_mock(8), Interleave::new(ToyBff::default()))
+);
+
 // Sigma_part: partite adapters.
 combo!(
     part_il_bff,

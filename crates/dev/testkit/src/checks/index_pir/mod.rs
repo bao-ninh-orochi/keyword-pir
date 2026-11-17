@@ -21,7 +21,7 @@ mod purity;
 mod roundtrip;
 mod wire_state;
 
-pub use metadata::{client_init_ok, metadata_total, plan_matches_pp};
+pub use metadata::{client_init_ok, metadata_total, plan_matches_pp, upload_matches_caps};
 pub use purity::{
     client_secrets_from_rng_only, query_shape_independent, server_pure, setup_is_pure,
 };

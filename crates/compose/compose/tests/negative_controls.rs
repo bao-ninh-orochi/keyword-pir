@@ -387,6 +387,44 @@ fn part() -> Part {
     PartiteReduction::new(MockPir::new(8), Interleave::new(ToyBff::default()))
 }
 
+/// D144: over a client-keyed index PIR the keyword-level `setup_is_pure` takes its keyed variant through
+/// `KeywordPir::index_caps`: the honest keyed construction passes, a key that leaks into `Public` and a reduction
+/// that draws the build seed from the client rng still trip it.
+#[test]
+fn keyed_keyword_setup_is_pure() {
+    use keyword_pir_testkit::mock::Flaw;
+    let k = knobs("ctl-keyed-keyword");
+    let keyed = |flaw: Option<Flaw>| {
+        let pir = MockPir::new(8).keyed();
+        PartiteReduction::new(
+            match flaw {
+                Some(f) => pir.with_flaw(f),
+                None => pir,
+            },
+            Interleave::new(ToyBff::default()),
+        )
+    };
+    assert!(keyed(None).index_caps().contains(Caps::CLIENT_KEYS));
+    assert!(!part().index_caps().contains(Caps::CLIENT_KEYS));
+    // The one-time upload reaches the cost report (one evaluation key per instance), and only for a keyed PIR.
+    let store = StoreShape {
+        m: 100,
+        value_bytes: 16,
+    };
+    let up = keyed(None).plan(&store).unwrap().cost;
+    assert_eq!(up.upload_bytes, 8 * u64::from(up.instances));
+    assert_eq!(part().plan(&store).unwrap().cost.upload_bytes, 0);
+    keyword::setup_is_pure(&keyed(None), &k).unwrap();
+    trips(
+        keyword::setup_is_pure(&keyed(Some(Flaw::KeyInPublic)), &k),
+        FailureKind::SetupImpure,
+    );
+    trips(
+        keyword::setup_is_pure(&KwMutant::new(keyed(None), KwFlaw::SetupSeedFromRng), &k),
+        FailureKind::SetupImpure,
+    );
+}
+
 #[test]
 fn keyword_mutants_trip_their_checks() {
     let k = knobs("ctl-keyword");

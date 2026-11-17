@@ -157,6 +157,10 @@ impl<P: IndexPir, A: Adapter> KeywordPir for GenericReduction<P, A> {
         ConstructionKind::Generic
     }
 
+    fn index_caps(&self) -> Caps {
+        self.pir.info().caps
+    }
+
     fn plan(&self, store: &StoreShape) -> Result<KeywordPlan> {
         let space = self.pir.plain_space();
         let codec = PayloadCodec::new(self.adapter.fingerprint_bits(), store.value_bytes, space)?;

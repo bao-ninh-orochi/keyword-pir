@@ -53,6 +53,7 @@ pub fn compose_costs(i: &ComponentInputs) -> Result<CostReport> {
     };
     let dd = u64::from(d);
     let (queries, answers, query_bytes, answer_bytes, hint, public, key, storage, cells, extra);
+    let upload;
     match i.kind {
         ConstructionKind::Generic => {
             one("Sigma_gen runs one PIR instance")?;
@@ -64,6 +65,7 @@ pub fn compose_costs(i: &ComponentInputs) -> Result<CostReport> {
             public = first.sizes.public.saturating_sub(first.sizes.hint);
             key = first.sizes.client_resident;
             storage = first.sizes.server_resident;
+            upload = first.sizes.upload;
             cells = dd.saturating_mul(first.work.cells_processed);
             extra = 0;
         }
@@ -75,6 +77,7 @@ pub fn compose_costs(i: &ComponentInputs) -> Result<CostReport> {
             public = sum(&|p| p.sizes.public.saturating_sub(p.sizes.hint));
             key = sum(&|p| p.sizes.client_resident);
             storage = sum(&|p| p.sizes.server_resident);
+            upload = sum(&|p| p.sizes.upload);
             cells = sum(&|p| p.work.cells_processed);
             if i.kind == ConstructionKind::Partite {
                 answers = d;
@@ -109,6 +112,7 @@ pub fn compose_costs(i: &ComponentInputs) -> Result<CostReport> {
             public = first.sizes.public.saturating_sub(first.sizes.hint);
             key = first.sizes.client_resident;
             storage = first.sizes.server_resident;
+            upload = first.sizes.upload;
             cells = first.work.cells_processed;
             extra = 0;
         }
@@ -148,5 +152,6 @@ pub fn compose_costs(i: &ComponentInputs) -> Result<CostReport> {
         adapter_seed_bytes: seed + PUBLIC_EXTRA_BYTES,
         client_map_bytes: map,
         server_storage_bytes: storage.saturating_add(aux),
+        upload_bytes: upload,
     })
 }

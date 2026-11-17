@@ -146,6 +146,7 @@ impl<S: LweScheme> LwePir<S> {
             public: size::public_bytes(n, shape),
             client_resident: size::client_resident_bytes(n, shape),
             server_resident: size::database_bytes(shape),
+            upload: 0,
         };
         Ok(Plan {
             sizes,
