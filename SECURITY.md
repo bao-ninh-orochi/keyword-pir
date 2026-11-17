@@ -49,6 +49,14 @@ user data.
   seed) are private only if a deployment uses a uniformly random, secret master
   seed. A deployment must not reuse a recipe's label seed.
 
+## Lattice security estimates
+
+The lattice PIRs claim 128 bits of security only for the parameters recorded in `docs/security/`: the minimum over all
+attacks of the lattice estimator (malb/lattice-estimator at commit 7d59f86, default cost model) is at least 128, and the
+shipped parameters give at least 128.5 (D145). The record covers the LWE problem only; it does not model circular or
+key-dependent-message assumptions (the Respire and Spiral key-switching keys), noise, or side channels, and the estimator
+itself is a model of the best known attacks, not a proof.
+
 ## Known limitations
 
 - Setup is a trusted, offline, server-side computation; side channels in Setup

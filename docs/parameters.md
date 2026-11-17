@@ -18,6 +18,16 @@ schema is in `docs/recipes.md`; the plans and bounds are computed by the crates 
 Flavor and shape are orthogonal: LanePIR-F is Frodo noise on `Lanes(4)`, LanePIR-S is Simple noise on `Square`,
 ChalametPIR is Frodo on `OnePerRow`.
 
+## Security yardstick
+
+"128-bit security" of a lattice PIR means the minimum over all attacks of malb/lattice-estimator (commit 7d59f86, default
+cost model MATZOV) is at least 128, with parameters chosen for at least 128.5 (D145). Core-SVP is recorded next to it and
+is not the gate. The script, the numbers and the grids behind the chosen widths are in `docs/security/` (`README.md`,
+`results.md`, `results.json`, `estimate.py`); a `PirInfo.security` claim of 128 bits is made only for parameters listed
+there: FrodoPIR n = 1566 (154.5), SimplePIR n = 1275 (153.1), DoublePIR n = 1088 (129.4), the Respire widths (128.8 at ring 1,
+128.9 for the vectorisation key, 129.7 at ring 2 with D2 = 512) and the Spiral ring d = 4096 (244.8). The estimate covers the
+LWE problem only: it models neither noise (the failure bounds below do) nor circular-security assumptions.
+
 ## Adapters
 
 | Adapter | Parameters and policy |

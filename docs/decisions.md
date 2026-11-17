@@ -1075,6 +1075,13 @@ record rules that the round's code states, and D137 lists what the round leaves 
   declare no `AdditivePir` until then. The keyed client-secret law also applies to `STATEFUL_CLIENT` PIRs, which draw
   their client secrets in setup (RMS24), whether or not they upload anything; `setup_is_pure` stays keyed only for
   `CLIENT_KEYS`, because `DB~` of a PIR without an upload is client-independent.
+- **D145 (U, L, 2026-11-17) — The 128-bit yardstick: the full lattice estimator.** "128-bit security" for a lattice PIR means:
+  the minimum over all attacks of malb/lattice-estimator (commit 7d59f86, default cost model MATZOV) is at least 128; the
+  lead's margin rule chooses parameters giving at least 128.5. Core-SVP (0.292 beta) is recorded next to it but is not the
+  gate. The record and the script are in `docs/security/`. FrodoPIR n = 1566 (154.5) and SimplePIR n = 1275 (153.1) pass;
+  DoublePIR moves from the paper's n = 1024 (121.5) to 1088 (129.4); Respire's error widths move to std 4.5 (ring 1, 128.8)
+  and 110 (ring 2 at D2 = 512, 129.7); Spiral moves to ring d = 4096 (244.8; at d = 2048 the shipped set gives 118.3 and the
+  paper's Gaussian secret 124.9). A `PirInfo.security` claim of 128 is made only for parameters recorded there.
 
 *Notes 2026-11-13 on earlier entries (their text is not rewritten):*
 
