@@ -128,8 +128,11 @@ fn sizes_follow_the_formulas_and_the_wire() {
     p.recover(&s.public, &mut s.client, st, &a).unwrap();
 }
 
-/// The plans at paper scale (`N = 10^6` cells, `kappa = 9`, `n = 1024`): the reference's dimensions
-/// (`m >= 64 n`), the sizes, the number of LWE samples of each level and the failure bound.
+/// The plans at paper scale (`N = 10^6` cells, `kappa = 9`, `n = 1088`, D145): the reference's
+/// dimensions (`m >= 64 n = 69,632`), the sizes, the number of LWE samples of each level and the failure
+/// bound. Derived by hand from the closed forms (`hint = 4 w n^2 delta`, `query = 4 (m + l/w)`,
+/// `answer = 4 delta w (2n + 1)`, `delta = 4`) and the tail of `bounds.rs`; the same formulas at
+/// `n = 1024` give the previous values (3,942,645,760 and -63.26 at `w = 235`).
 #[test]
 fn paper_scale_plans() {
     let p = DoublePir::new(space(9)).unwrap();
@@ -143,48 +146,53 @@ fn paper_scale_plans() {
         .unwrap()
     };
     let a = at(235);
-    // l = 3760 = 16 * 235 rows, m = 65536 columns: A1 has 65536 rows (level 1 exposes m samples), A2 has l/w = 16.
+    // m = 64 n = 69632 (the square shape has m < 69632); l = ceil(2.35e8 / 69632) = 3375, rounded up to a
+    // multiple of 235: 3525 = 15 * 235 rows. A1 has 69632 rows (level 1 exposes m samples), A2 has l/w = 15.
     assert_eq!(
         a.arrangement,
         MatrixShape {
-            rows: 16,
-            lanes: 65_536,
+            rows: 15,
+            lanes: 69_632,
             width: 235,
             space: space(9)
         }
     );
-    assert_eq!(a.sizes.query, 262_208);
-    assert_eq!(a.sizes.answer, 7_704_240);
-    assert_eq!(a.sizes.hint, 3_942_645_760);
-    assert_eq!(a.sizes.public, 3_942_645_844);
-    assert_eq!(a.sizes.client_resident, 4_211_146_752);
-    assert_eq!(a.sizes.server_resident, 351_739_008);
-    assert_eq!(a.work.macs, 277_232_320);
+    assert_eq!(a.sizes.query, 278_588);
+    assert_eq!(a.sizes.answer, 8_185_520);
+    assert_eq!(a.sizes.hint, 4_450_877_440);
+    assert_eq!(a.sizes.public, 4_450_877_524);
+    assert_eq!(a.sizes.client_resident, 4_753_981_184);
+    assert_eq!(a.sizes.server_resident, 347_794_780);
+    assert_eq!(a.work.macs, 276_148_500);
     assert!(
-        (a.bounds.paper.delta.log2() + 63.26).abs() < 0.01,
+        (a.bounds.paper.delta.log2() + 59.02).abs() < 0.01,
         "{:?}",
         a.bounds.paper
     );
-    let b = at(918);
-    assert_eq!(
-        b.arrangement,
-        MatrixShape {
-            rows: 16,
-            lanes: 65_536,
+    // At w = 918 and n = 1088 the hint is 918 * 1088 * 4 * 1088 = 4,346,707,968 words (17.4 GB), above the
+    // `u32` word count of the wire (4,294,967,295): the plan is refused, where it fitted at n = 1024
+    // (3,850,371,072 words, 15.4 GB). Records of w = 918 elements are out of DoublePIR's range at the
+    // default n.
+    let err = p
+        .plan(&DbShape {
+            cells: 1_000_000,
             width: 918,
-            space: space(9)
-        }
-    );
-    assert_eq!(b.sizes.query, 262_208);
-    assert_eq!(b.sizes.answer, 30_095_712);
-    assert_eq!(b.sizes.hint, 15_401_484_288);
-    assert_eq!(b.sizes.server_resident, 1_373_812_992);
+            space: space(9),
+        })
+        .unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::TooLarge, "{err}");
     assert!(
-        (b.bounds.paper.delta.log2() + 61.29).abs() < 0.01,
-        "{:?}",
-        b.bounds.paper
+        p.clone()
+            .with_lwe_dim(1024)
+            .plan(&DbShape {
+                cells: 1_000_000,
+                width: 918,
+                space: space(9),
+            })
+            .is_ok(),
+        "the same record width fits at the paper's n = 1024"
     );
-    // Setup at w = 918 would need 4 * 15.4 GB of words: refused by the default limits, before allocating.
+    // Setup at w = 918 is refused by the same limit, before allocating.
     let tiny_src = random_cells(space(9), 918, 3, &mut rng(1)).unwrap();
     let mut ctx = BuildCtx::new(Seed::from_u64(1));
     let err = p
@@ -192,6 +200,26 @@ fn paper_scale_plans() {
         .map(|_| ())
         .unwrap_err();
     assert_eq!(err.kind(), ErrorKind::TooLarge, "{err}");
+}
+
+/// D145: the 128-bit claim belongs to the recorded parameters only, the default `n = 1088`
+/// (`docs/security/results.md`: 129.44 bits); any other `n` (including the paper's 1024, which the
+/// estimator puts at 121.53) has no claim.
+#[test]
+fn security_claim_only_at_the_default_n() {
+    assert_eq!(DoublePir::DEFAULT_LWE_DIM, 1088);
+    let p = DoublePir::new(space(9)).unwrap();
+    let claim = p.info().security.expect("the default n carries a claim");
+    assert_eq!(claim.bits, 128.0);
+    assert!(claim.assumption.contains("7d59f86"), "{}", claim.assumption);
+    assert!(claim.assumption.contains("1088"), "{}", claim.assumption);
+    for n in [64u32, 1024, 1087, 1089, 1152] {
+        assert!(
+            p.clone().with_lwe_dim(n).info().security.is_none(),
+            "n = {n}"
+        );
+    }
+    assert!(p.with_lwe_dim(1088).info().security.is_some());
 }
 
 #[test]

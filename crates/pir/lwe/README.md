@@ -156,7 +156,7 @@ decodes the first-level answer, so answers do not add and the answer is not `y =
 |---|---|---|
 | ciphertext modulus `q` | `2^32` (`u32` wrapping) | paper Appendix E.1, `params.csv` `log(q)` |
 | error | discrete Gaussian, sigma = 6.4; uniform secret | paper Appendix E.1, `params.csv` `sigma`; the samplers are `Simple`'s |
-| LWE dimension `n` | `DoublePir::DEFAULT_LWE_DIM = 1024`, `with_lwe_dim(n)` | `params.csv` `log(n) = 10`, paper Section 4.2; P2 may change the constant |
+| LWE dimension `n` | `DoublePir::DEFAULT_LWE_DIM = 1088`, `with_lwe_dim(n)` | D145: the smallest multiple of 64 with a full lattice-estimator minimum of at least 128.5 bits (129.44; `docs/security/results.md` section 2.4). The paper and `params.csv` use `n = 1024` (`log(n) = 10`, Section 4.2), which the same estimator puts at 121.53 |
 | plaintext `p` | `2^kappa`, `kappa` in `1..=10` | the caller's; the reference picks a non-power-of-two `p` from `params.csv`. The packed database holds three 10-bit entries per word (`Basis = 10`, `Squishing = 3` in `database.go`), so `p <= 2^10` |
 | digits `delta` | `ceil(32 / kappa)` | `params.go`, `delta()` |
 | `Delta` | `2^(32 - kappa)` | `params.go`, `Delta()` |
@@ -182,9 +182,10 @@ With `delta = ceil(32 / kappa)`, `rho = l / w`, `m3 = ceil(m / 3)`, `rho3 = ceil
 | client resident | `4 (m + rho) n + hint` while `A1` and `A2` are resident |
 
 The hint grows with `w` (the reference runs the scheme once per element of a record: `X = Ne`); at `w = 235`, `kappa = 9`,
-`n = 1024` it is 3.94 GB, at `w = 918` it is 15.4 GB and `setup` refuses it under `Limits::DEFAULT` (2^31 words) before
-allocating; `plan` still reports it (a hint above `u32::MAX` words is refused at plan, as for `LwePir`). Work per run of
-Answer: `l m + delta l (2 n + 1)` multiply-adds, on a packed database of `l m3` words.
+`n = 1088` it is 4.45 GB. At `w = 918` it is `918 * 1088 * 4 * 1088 = 4,346,707,968` words (17.4 GB), above the `u32`
+word count of the wire (4,294,967,295), so `plan` and `setup` refuse it (`TooLarge`) at the default `n`; at the paper's
+`n = 1024` it was 3,850,371,072 words (15.4 GB), which `plan` reported and `setup` refused under `Limits::DEFAULT` (2^31
+words). Work per run of Answer: `l m + delta l (2 n + 1)` multiply-adds, on a packed database of `l m3` words.
 
 ### Correctness bound
 
@@ -196,17 +197,24 @@ centered Gaussian tail of the table above). For `w = 1` and `l = m` it is the pa
 and nothing else); `bounds.alt` is `None`. At the rows of `params.csv` (`n = 1024`, `l = m = 2^(log m)`) the largest `p`
 with failure at most `2^-40` is `p_double` or `p_double + 1` (test
 `params_csv_double_rows_agree_with_the_bound`); the paper's table after Theorem E.1 (`p = 929, 781, 657, 464, 328, 231` at
-`N = 2^26 .. 2^42`) meets `2^-40` and `p + 2` does not. At `N = 10^6`, `kappa = 9`, `n = 1024`: `-63.3` at `w = 235`
-(`l = 3760`, `m = 65536`) and `-61.3` at `w = 918` (`l = 14688`, `m = 65536`).
+`N = 2^26 .. 2^42`) meets `2^-40` and `p + 2` does not. The `params.csv` agreement tests stay at an explicit `n = 1024`. At `N = 10^6`, `kappa = 9`, `n = 1088`: `-59.0` at `w = 235`
+(`l = 3525`, `m = 69632`); at `w = 918` the plan is refused (above). The previous default `n = 1024` gave `-63.3` at
+`w = 235` (`l = 3760`, `m = 65536`) and `-61.3` at `w = 918`.
 
 ### LWE samples (for the security estimate)
 
 Level 1 exposes `m` samples (the rows of `A1`, one query `q1 = A1 s1 + e1 + ..`), level 2 exposes `l / w` samples (the rows of
-`A2`); each query uses a fresh secret per level. At `N = 10^6` both widths have `m = 65536` and `l / w = 16`.
+`A2`); each query uses a fresh secret per level. At `N = 10^6`, `n = 1088` and `w = 235` it is `m = 69632` and `l / w = 15`.
 
 ### Security claim
 
-`PirInfo.security` is `None` until the lattice-estimator run of P2.
+`PirInfo.security` is `128 bits` with the assumption string `LWE, lattice-estimator 7d59f86 full (MATZOV) 129.4 bits at
+n = 1088 (D145)`, exactly for the default `n = 1088` and `None` for any other `n` (as D105 does for `LwePir`). The number is
+the minimum over all attacks of malb/lattice-estimator at commit 7d59f86 for `q = 2^32`, error sigma = 6.4, secret in normal
+form, `m = 2^17` samples (the estimate does not depend on `m` between `2^16` and `2^17`): `docs/security/results.md`
+sections 1 and 2.4, script `docs/security/estimate.py`. The paper's `n = 1024` is 121.53 bits and carries no claim. The
+second level uses the same `q`, sigma and `n` with fewer samples (`l / w`); the estimate covers the LWE problem at that
+`n`, not the paper's argument for composing the two levels.
 
 ### What is not ported
 

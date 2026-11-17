@@ -1,0 +1,396 @@
+{
+ "estimator_commit": "7d59f866655362ea8eab803dbc833710c2bc362a",
+ "results": [
+  {
+   "name": "frodopir_n1566",
+   "n": 1566,
+   "q": 4294967296,
+   "m": 1048576,
+   "src": "keyword-pir crates/pir/lwe: n=1566, q=2^32, ternary secret and error. NOTE: bounded noise, Arora-Ge limits m on one secret to <= 2^24 (S0 report 3.4)",
+   "attacks": {
+    "usvp": {
+     "rop": 157.28651568719462,
+     "beta": "447"
+    },
+    "bdd": {
+     "rop": 155.76123608475874,
+     "beta": "440"
+    },
+    "bdd_hybrid": {
+     "rop": 155.76957932608903,
+     "beta": "440"
+    },
+    "bdd_mitm_hybrid": {
+     "rop": 228.4230748825537,
+     "beta": 447
+    },
+    "dual": {
+     "rop": 160.58942644694503,
+     "beta": 455
+    },
+    "dual_hybrid": {
+     "rop": 154.4784341630991,
+     "beta": "433"
+    },
+    "bkw": {
+     "rop": 307.9939736467946,
+     "beta": null
+    },
+    "arora-gb": {
+     "rop": 304.29356970618136,
+     "beta": null
+    }
+   },
+   "min": 154.4784341630991,
+   "core_svp_min": 128.19197717802265,
+   "rough": {
+    "usvp": {
+     "rop": 130.524,
+     "beta": "447"
+    },
+    "dual_hybrid": {
+     "rop": 128.19197717802265,
+     "beta": "439"
+    }
+   }
+  },
+  {
+   "name": "simplepir_n1275",
+   "n": 1275,
+   "q": 4294967296,
+   "m": 65536,
+   "src": "keyword-pir crates/pir/lwe SimplePIR default: n=1275, q=2^32, uniform secret estimated as normal form, error std 6.4 (SimplePIR.pdf 4.2)",
+   "attacks": {
+    "usvp": {
+     "rop": 154.84595150402544,
+     "beta": "439"
+    },
+    "bdd": {
+     "rop": 153.04908035863525,
+     "beta": 431
+    },
+    "bdd_hybrid": {
+     "rop": 153.06257247216334,
+     "beta": 431
+    },
+    "bdd_mitm_hybrid": {
+     "rop": 313.40592949025233,
+     "beta": 439
+    },
+    "dual": {
+     "rop": 158.05569402064998,
+     "beta": 447
+    },
+    "dual_hybrid": {
+     "rop": 158.25329288931545,
+     "beta": "447"
+    },
+    "bkw": {
+     "rop": 371.262125070089,
+     "beta": null
+    },
+    "arora-gb": {
+     "rop": null,
+     "beta": null
+    }
+   },
+   "min": 153.04908035863525,
+   "core_svp_min": 128.188,
+   "rough": {
+    "usvp": {
+     "rop": 128.188,
+     "beta": "439"
+    },
+    "dual_hybrid": {
+     "rop": 131.10800025479222,
+     "beta": "449"
+    }
+   }
+  },
+  {
+   "name": "doublepir_n1088",
+   "n": 1088,
+   "q": 4294967296,
+   "m": 131072,
+   "src": "DoublePIR first level: m = 65536 rows (>= 64 n), n chosen by the margin rule (S0 follow-up)",
+   "attacks": {
+    "usvp": {
+     "rop": 131.04770479331378,
+     "beta": "354"
+    },
+    "bdd": {
+     "rop": 129.4386366499964,
+     "beta": 347
+    },
+    "bdd_hybrid": {
+     "rop": 129.46099635104594,
+     "beta": 347
+    },
+    "bdd_mitm_hybrid": {
+     "rop": 246.30585314622277,
+     "beta": 355
+    },
+    "dual": {
+     "rop": 133.88027581639253,
+     "beta": "360"
+    },
+    "dual_hybrid": {
+     "rop": 134.366424383259,
+     "beta": "363"
+    },
+    "bkw": {
+     "rop": 338.65982695603503,
+     "beta": null
+    },
+    "arora-gb": {
+     "rop": null,
+     "beta": null
+    }
+   },
+   "min": 129.4386366499964,
+   "core_svp_min": 103.368,
+   "rough": {
+    "usvp": {
+     "rop": 103.368,
+     "beta": "354"
+    },
+    "dual_hybrid": {
+     "rop": 105.99603359199995,
+     "beta": "363"
+    }
+   }
+  },
+  {
+   "name": "respire_ring1_std4.5",
+   "n": 2048,
+   "q": 66974689739603969,
+   "m": "oo",
+   "src": "Respire ring 1: d1=2048, q1=Q1, secret U[-7,7] (paper; the code samples [-7,6], same estimate), error std 4.5 (width 11.28); the threshold std 4.3 is in results.md 2.1",
+   "attacks": {
+    "usvp": {
+     "rop": 129.77597161871176,
+     "beta": "346"
+    },
+    "bdd": {
+     "rop": 128.77097889862412,
+     "beta": 341
+    },
+    "bdd_hybrid": {
+     "rop": 128.78577284054484,
+     "beta": 341
+    },
+    "bdd_mitm_hybrid": {
+     "rop": 234.75117927772175,
+     "beta": 347
+    },
+    "dual": {
+     "rop": 131.64526764664015,
+     "beta": 349
+    },
+    "dual_hybrid": {
+     "rop": 131.51851976964738,
+     "beta": "348"
+    }
+   },
+   "min": 128.77097889862412,
+   "core_svp_min": 101.032,
+   "rough": {
+    "usvp": {
+     "rop": 101.032,
+     "beta": "346"
+    },
+    "dual_hybrid": {
+     "rop": 101.90802138463516,
+     "beta": "349"
+    }
+   }
+  },
+  {
+   "name": "respire_vec_std4.5",
+   "n": 2048,
+   "q": 66974689739603969,
+   "m": "oo",
+   "src": "Respire vectorisation key: secret and error DG std 4.5 (presets.rs ties SECRET_WIDTH_VEC to ERROR_WIDTH_VEC); the threshold std 4.3 is in results.md 2.2",
+   "attacks": {
+    "usvp": {
+     "rop": 129.80016752394326,
+     "beta": "346"
+    },
+    "bdd": {
+     "rop": 128.87604170624994,
+     "beta": "342"
+    },
+    "bdd_hybrid": {
+     "rop": 128.89501634083734,
+     "beta": "342"
+    },
+    "bdd_mitm_hybrid": {
+     "rop": 237.96766791438242,
+     "beta": 347
+    },
+    "dual": {
+     "rop": 131.64583355535973,
+     "beta": 349
+    },
+    "dual_hybrid": {
+     "rop": 131.61360292328305,
+     "beta": "349"
+    }
+   },
+   "min": 128.87604170624994,
+   "core_svp_min": 101.032,
+   "rough": {
+    "usvp": {
+     "rop": 101.032,
+     "beta": "346"
+    },
+    "dual_hybrid": {
+     "rop": 102.20000463763995,
+     "beta": "350"
+    }
+   }
+  },
+  {
+   "name": "respire_ring2_d512_std110.0",
+   "n": 512,
+   "q": 16760833,
+   "m": "oo",
+   "src": "Respire ring 2 single query: d2=512, q2=16760833, secret and error DG std 110.0 (width 275.7); the compression key the code builds is this instance with D1/D2 times the samples; the threshold std 106 is in results.md 2.3",
+   "attacks": {
+    "usvp": {
+     "rop": 132.07382080304654,
+     "beta": "361"
+    },
+    "bdd": {
+     "rop": 129.65302274340155,
+     "beta": "350"
+    },
+    "bdd_hybrid": {
+     "rop": 129.68273489627066,
+     "beta": "350"
+    },
+    "bdd_mitm_hybrid": {
+     "rop": 255.13085657984232,
+     "beta": 361
+    },
+    "dual": {
+     "rop": 136.2615800556931,
+     "beta": 372
+    },
+    "dual_hybrid": {
+     "rop": 157.87712985569485,
+     "beta": "453"
+    }
+   },
+   "min": 129.65302274340155,
+   "core_svp_min": 105.41199999999999,
+   "rough": {
+    "usvp": {
+     "rop": 105.41199999999999,
+     "beta": "361"
+    },
+    "dual_hybrid": {
+     "rop": 132.27602833102026,
+     "beta": "453"
+    }
+   }
+  },
+  {
+   "name": "respire_ring2_d2048_q249857",
+   "n": 2048,
+   "q": 249857,
+   "m": "oo",
+   "src": "Respire batch ring 2: d2=2048, q2=249857, width 2.001 (refs/respire respire_harness.rs:106-108)",
+   "attacks": {
+    "usvp": {
+     "rop": 372.91685717926197,
+     "beta": "1218"
+    },
+    "bdd": {
+     "rop": 369.43895872992647,
+     "beta": 1203
+    },
+    "bdd_hybrid": {
+     "rop": 369.4530468196835,
+     "beta": 1203
+    },
+    "bdd_mitm_hybrid": {
+     "rop": 999.2524501139391,
+     "beta": 1219
+    },
+    "dual": {
+     "rop": 386.0179085937449,
+     "beta": 1261
+    },
+    "dual_hybrid": {
+     "rop": 355.264564795022,
+     "beta": "1150"
+    },
+    "bkw": {
+     "rop": 449.2509669800523,
+     "beta": null
+    },
+    "arora-gb": {
+     "error": "TIMEOUT"
+    }
+   },
+   "min": 355.264564795022,
+   "core_svp_min": 336.05062001530035,
+   "rough": {
+    "usvp": {
+     "rop": 355.656,
+     "beta": "1218"
+    },
+    "dual_hybrid": {
+     "rop": 336.05062001530035,
+     "beta": "1150"
+    }
+   }
+  },
+  {
+   "name": "spiral_d4096_sp256",
+   "n": 4096,
+   "q": 66974689739603969,
+   "m": "oo",
+   "src": "Spiral: ring d=4096, q=268369921*249561089, error width 6.4 (std 2.553), sparse ternary 256/256 (the S0 row v_sp_ii_d4096_sp256); at d=2048 the same set gives 118.3 (FAIL)",
+   "attacks": {
+    "usvp": {
+     "rop": 254.40414920827308,
+     "beta": 790
+    },
+    "bdd": {
+     "rop": 253.25858516025932,
+     "beta": 785
+    },
+    "bdd_hybrid": {
+     "rop": 253.27279718769654,
+     "beta": 785
+    },
+    "bdd_mitm_hybrid": {
+     "rop": 268.9213718236482,
+     "beta": 763
+    },
+    "dual": {
+     "rop": 258.0071907968097,
+     "beta": 799
+    },
+    "dual_hybrid": {
+     "rop": 244.807105145101,
+     "beta": "752"
+    }
+   },
+   "min": 244.807105145101,
+   "core_svp_min": 221.05799705039172,
+   "rough": {
+    "usvp": {
+     "rop": 230.67999999999998,
+     "beta": 790
+    },
+    "dual_hybrid": {
+     "rop": 221.05799705039172,
+     "beta": "756"
+    }
+   }
+  }
+ ]
+}
