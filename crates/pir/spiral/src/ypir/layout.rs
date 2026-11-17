@@ -70,7 +70,7 @@ pub fn client_resident_bytes(degree: usize) -> u64 {
     8 * degree as u64
 }
 
-/// Bytes the server holds: the digit matrix (`u16`), and per instance the gadget digits of the `2d - 1` tree nodes
+/// Bytes the server holds: the digit matrix (`u16`), and per instance the gadget digits of the `d - 1` tree nodes
 /// (`t` polynomials of `d` condensed words each), the public part of the packed ciphertext (`2 * 2d` words) and the
 /// `log2 d` automorphism tables (`d` `usize` each); and once the `2 log2 d` constants `Y`, `-Y` (`2d` words each) and
 /// the `log2 d` fake keys (`2 t` polynomials of `2d` words). Equals `YpirServerDb::resident_bytes` (tested).
@@ -79,7 +79,7 @@ pub fn server_resident_bytes(degree: usize, rows: u64, instances: u64) -> u64 {
     let lg = log2(degree) as u64;
     let t = T_EXP_LEFT as u64;
     let db = 2 * rows * instances * d;
-    let per_instance = (2 * d - 1) * t * d * 8 + 4 * d * 8 + lg * d * size_of::<usize>() as u64;
+    let per_instance = (d - 1) * t * d * 8 + 4 * d * 8 + lg * d * size_of::<usize>() as u64;
     let once = 2 * lg * 2 * d * 8 + lg * 2 * t * 2 * d * 8;
     db + instances * per_instance + once
 }

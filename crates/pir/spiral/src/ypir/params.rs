@@ -174,10 +174,10 @@ impl YpirShape {
             .checked_mul(cols)
             .ok_or_else(|| Error::invalid("ypir: database size overflows"))?;
         limits.check_u16("ypir database", cells)?;
-        // the first pass holds the CRT-packed query (u64 per row) and the CDKS tables (3 polys of d u64 per node)
+        // the first pass holds the CRT-packed query (u64 per row) and the CDKS tables (3 polys of d u64 per node, d - 1 nodes)
         limits.check("ypir query", 2 * rows as u64)?;
         let tables = (instances as u64)
-            .checked_mul(2 * 3 * degree as u64 * (2 * degree as u64 - 1))
+            .checked_mul(2 * 3 * degree as u64 * (degree as u64 - 1))
             .ok_or_else(|| Error::invalid("ypir: instance count overflows"))?;
         limits.check("ypir packing tables", tables)?;
         Ok(Self {

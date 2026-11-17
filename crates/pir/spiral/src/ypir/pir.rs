@@ -69,10 +69,21 @@ impl YpirSp {
     ///
     /// [`Error::InvalidParams`] when `kappa` is not in `1..=16`.
     pub fn new(kappa: u32) -> Result<Self> {
-        Self::with_degree(kappa, YPIR_LATTICE.ring_degree)
+        Self::with_ring_degree(kappa, YPIR_LATTICE.ring_degree)
     }
 
-    fn with_degree(kappa: u32, degree: usize) -> Result<Self> {
+    /// YPIR+SP on a ring of another degree (a power of two in `64..=4096`; the moduli are `1 mod 8192`). For the
+    /// conformance and the layout tests: **no hardness is claimed** for any degree but the lattice's own.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidParams`] when `kappa` is not in `1..=16` or the degree is out of range.
+    pub fn with_ring_degree(kappa: u32, degree: usize) -> Result<Self> {
+        if !degree.is_power_of_two() || !(64..=4096).contains(&degree) {
+            return Err(Error::invalid(
+                "ypir: the ring degree must be a power of two in 64..=4096",
+            ));
+        }
         Ok(YpirSp {
             degree,
             limits: Limits::DEFAULT,
