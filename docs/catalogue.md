@@ -111,11 +111,11 @@ Single-server RLWE index PIR with no hint: the client uploads its evaluation key
 - build: yes
 - cites: menon2022spiral
 
-Client-keyed (D144): setup draws the client's secret key and the server stores the evaluation keys derived from it, uploaded once and counted as upload_bytes, not in the public parameters. Hintless. Not additive and not linear-answer: no AdditivePir until a shared key exists. Parameter sets are provisional pending the security ruling P10; no security claim is made.
+Client-keyed (D144): setup draws the client's secret key and the server stores the evaluation keys derived from it, uploaded once and counted as upload_bytes, not in the public parameters. Hintless. Not additive and not linear-answer: no AdditivePir until a shared key exists. Ring degree d = 4096: a 128-bit claim from the full lattice estimator (D145), 244.8 bits for this lattice; the parameter sets are the ones of the d = 4096 study and meet 2^-40 in both correctness bounds.
 
 | parameter | type | default | range | meaning |
 |---|---|---|---|---|
-| preset | string | l256 | - | named configuration (provisional, pending the security ruling P10): l256 (cells of 256 bytes, kappa 7), l1024 (cells of 1024 bytes, kappa 7) or tiny (a test set, kappa 8, not a deployment set) |
+| preset | string | l256 | - | named configuration: l256 (cells of 256 bytes, kappa 4), l1024 (cells of 1024 bytes, kappa 5) or tiny (a test set, kappa 8, not a deployment set) |
 
 ## Leaf adapters
 
