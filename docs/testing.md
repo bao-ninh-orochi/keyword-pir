@@ -13,7 +13,7 @@ every macro and knob.
 | Claims | `tests/thm_*.rs`, `prop_*.rs`, `cor_*.rs`, `lem_*.rs`, `fig_*.rs`, `app_*.rs` (named by paper label) | One test file per claim of `docs/math.md`; `scripts/check-claims.sh` checks the files, the pages and (with `--paper`) the paper's labels. |
 | Negative controls | `crates/dev/testkit/tests/negative_controls.rs`, `crates/compose/compose/tests/negative_controls.rs` | Each check fails with its specific `FailureKind` on a deliberately broken subject. Not covered: the D96 `map_bytes(pp)` hook, `plan_matches_build` for `HashBins` and `Mphf`, and mutation testing (deferred). |
 | Compile-fail | `crates/compose/compose/tests/compile_fail/` (CF1-CF10, CF12, CF9b), `crates/tools/registry/tests/compile_fail/` (CF11 `declare_overclaim`) | trybuild `=1.0.119`; each case has a passing control in `compile_pass/`; `.stderr` files change with the toolchain, and the CF11 snapshot also when a `Mergeable` implementor is added to a crate the registry tests link. |
-| Security smoke | `tests/security_smoke.rs` of `keyword-pir-lwe`, `keyword-pir-compose`, `keyword-pir-zoo` | Gross leaks only (below). |
+| Security smoke | `tests/security_smoke.rs` of `keyword-pir-lwe`, `keyword-pir-spiral`, `keyword-pir-respire`, `keyword-pir-rms24`, `keyword-pir-compose`, `keyword-pir-zoo` | Gross leaks only (below). |
 | Heavy | `#[ignore]` tests, `KWPIR_TESTKIT_PROFILE=heavy` | More than about 10 s or 2 GB; never run in parallel. |
 
 `KWPIR_TESTKIT_PROFILE=tiny|small|heavy` selects the sizes (default `tiny`, the CI tier).
@@ -31,6 +31,26 @@ the typed arms (`crates/tools/zoo/tests/security_smoke_arms.rs`) does so: 3 roun
 default (about 0.8 s for the file), 6 rounds of 1500 samples and 400 mutations at Small and Heavy (about 8.6 s); its
 negative control over `MockPir` keeps the full game in every tier. A claim's named test always exists and runs in the
 default tier (`scripts/check-claims.sh`).
+
+The same rule trims the tests of the client-keyed and the DoublePIR crates, where one run of `Answer` costs 0.1 s to 2 s
+(measured alone in the test profile on a loaded 8-core machine, before and after):
+
+- `keyword-pir-spiral`: the games of `security_smoke.rs` (3 rounds of 100 queries by default, 6 of 400 at Small; 12.8 s to
+  about 2 s), `sum_before_switch.rs` (the stress parameters on 256 items by default, on the 1024 items of the full
+  shape at Small; 19 s to 5.5 s), `lemma_rlwe_spiral.rs` (2 index tuples per `d` by default, 6 at Small; 15 s to 5.7 s),
+  `q2_table.rs` (the sizes 16, 19 and 30 by default, all of 16 to 30 at Small; 11 s to 2.3 s), `free_first_dim.rs` (3 rows
+  by default, 6 at Small) and `round_trip.rs` (the 70-item case of `l256` at Small only).
+- `keyword-pir-respire`: `sum_before_compress.rs` (2 and 4 trials by default, 6 and 12 at Small; 11 s to 4.8 s),
+  `lemma_rlwe_respire.rs` (fewer tuples and `gamma` patterns by default) and `conformance.rs`: the testkit's
+  `edge_errors` answers about 300 mutants of a valid query, so the default tier skips it and runs
+  `edge_errors_with_fewer_mutants` (the same law with 40 mutants; 34 s to 14 s for the file), and the Small and Heavy
+  tiers run the testkit's check (the suite is capped at Tiny, so only that skip is conditional).
+- `keyword-pir-rms24` and the DoublePIR smoke of `keyword-pir-lwe`: the game against the real PIR is 2 rounds of 200
+  (rms24) and 3 rounds of 75 (DoublePIR) by default; the negative controls keep the full game.
+- `keyword-pir-catalogue`: `agree` assembles every valid cell of a client-keyed PIR but round-trips a store through only
+  four of them by default (`KEYED_ROUNDTRIP_TINY` in `crates/tools/catalogue/tests/common/mod.rs`: the cheapest generic
+  and partite cell of `spiral` and of `respire`), and through the six of `KEYED_ROUNDTRIP` at Small (`matrix.rs`: 57 s to
+  16 s).
 
 Both larger tiers run under the workspace profile `heavy` (`cargo test --profile heavy`, defined in the
 root `Cargo.toml`): the `test` profile's overflow checks and debug assertions stay on (an accidental `+` on
@@ -96,7 +116,8 @@ The families are `index_pir_conformance!`, `additive_conformance!`, `linear_answ
 on the index, a secret copied into a public value, or a decoder that trusts a count. They say
 nothing about the hardness of LWE. Every function is named `smoke_*`, and each file's module doc
 starts with that sentence. Subjects: `LwePir` (both flavors) at its conformance parameters
-(n = 64, kappa = 8), Sigma_lane over `MockPir` (compose) and over LWE (zoo, typed arm
+(n = 64, kappa = 8), `DoublePir`, `SpiralPir::tiny()`, `RespirePir` at the toy shape and `Rms24Pir` (each in its
+own file), Sigma_lane over `MockPir` (compose) and over LWE (zoo, typed arm
 `LinearReduction<LwePir<Frodo>, LanePlacement<RibbonLanes<u128>>>`). Compose's smoke also covers the client paths of
 all four reductions (`smoke_client_paths_of_the_four_reductions`: mutated `Public`s through `client_init`, `query` and
 `recover`, mutated answers through `recover`), the compiler `Public`s (`smoke_compiler_publics`,
