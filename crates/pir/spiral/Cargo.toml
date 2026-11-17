@@ -1,0 +1,22 @@
+[package]
+name        = "keyword-pir-spiral"
+description = "Spiral (SpiralPack) index PIR, ported from spiral-rs"
+
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+authors.workspace      = true
+repository.workspace   = true
+license.workspace      = true
+publish.workspace      = true
+
+[lints]
+workspace = true
+
+[dependencies]
+keyword-pir-core = { workspace = true }
+rand_chacha = { workspace = true }
+subtle = { workspace = true }
+
+[dev-dependencies]
+rand = { workspace = true }
