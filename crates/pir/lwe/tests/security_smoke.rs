@@ -12,8 +12,8 @@
 use keyword_pir_core::*;
 use keyword_pir_erased::erase;
 use keyword_pir_lwe::{
-    Centering, ErrorDist, Frodo, FrodoPir, LweAnswer, LwePir, LwePublic, LweQuery, LweScheme,
-    ShapePolicy, Simple, SimplePir,
+    Centering, DoublePir, ErrorDist, Frodo, FrodoPir, LweAnswer, LwePir, LwePublic, LweQuery,
+    LweScheme, ShapePolicy, Simple, SimplePir,
 };
 use keyword_pir_testkit::MockPir;
 use keyword_pir_testkit::data::{random_cells, rng};
@@ -345,4 +345,223 @@ fn smoke_client_checks_public_params() {
             "recover accepted a tampered {name}"
         );
     }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// DoublePIR. The tiny configuration (n = 64, kappa = 8) still has a query of at least 64 n = 4096 entries per level
+// (the reference's lower bound on the database width), so these tests run fewer queries per game than the LwePir
+// ones; each query is 4096+ words, so the byte histograms stay large.
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Queries per index and trial in the DoublePIR games.
+const DOUBLE_QUERIES: usize = 150;
+
+fn double_words(q: &<DoublePir as IndexPir>::Query) -> Vec<u32> {
+    let mut v = q.first().to_vec();
+    v.extend_from_slice(q.second());
+    v
+}
+
+#[test]
+fn smoke_doublepir_query_indistinguishable() {
+    let pir = DoublePir::tiny();
+    let mut s = build(&pir, 21);
+    let last = N - 1;
+    let adv = advantage(TRIALS, DOUBLE_QUERIES, &mut |which, tag| {
+        let idx = if which == 0 { 0 } else { last };
+        let (q, _) = pir
+            .query(&s.public, &mut s.client, idx, &mut rng(tag))
+            .expect("query");
+        double_words(&q)
+    });
+    assert_eq!(
+        (adv.alt_rejects, adv.null_rejects),
+        (0, 0),
+        "doublepir: a statistic separates the queries of two indices: {adv:?}"
+    );
+    // Both vectors look uniform, bytewise.
+    let mut s = build(&pir, 22);
+    let words: Vec<u32> = (0..DOUBLE_QUERIES as u64)
+        .flat_map(|t| {
+            let (q, _) = pir
+                .query(&s.public, &mut s.client, t % N, &mut rng(800_000 + t))
+                .expect("query");
+            double_words(&q)
+        })
+        .collect();
+    let p = chi2_uniform_p(&byte_hist(&words));
+    assert!(
+        p >= ALPHA,
+        "doublepir: query bytes are not uniform (p = {p:e})"
+    );
+
+    // Negative control: the same game on a query in the clear, `Delta * u_index` in both levels, has the same
+    // length and is flagged.
+    let m = s.public.lanes() as usize;
+    let rows = s.public.rows() as usize;
+    let delta = 1u32 << 24;
+    let adv = advantage(TRIALS, DOUBLE_QUERIES, &mut |which, tag| {
+        let idx = if which == 0 { 0 } else { last } as usize;
+        let mut v = vec![0u32; m + rows];
+        v[idx % m] = delta;
+        v[m + idx / m] = delta;
+        // A little noise from the tag keeps the samples distinct, the signal stays in the clear.
+        v[(tag as usize) % m] ^= 1;
+        v
+    });
+    assert!(
+        adv.value() > 0.99,
+        "clear-text control not flagged: {adv:?}"
+    );
+}
+
+#[test]
+fn smoke_doublepir_shape_independent() {
+    let pir = DoublePir::tiny();
+    let mut s = build(&pir, 23);
+    let mut shapes = std::collections::BTreeSet::new();
+    for idx in (0..N).step_by(5) {
+        let (q, st) = pir
+            .query(&s.public, &mut s.client, idx, &mut rng(idx))
+            .expect("query");
+        let a = pir.answer(&s.public, &s.server, &q).expect("answer");
+        shapes.insert((
+            q.encoded_len(),
+            q.payload_len(),
+            a.encoded_len(),
+            a.payload_len(),
+        ));
+        let cell = pir
+            .recover(&s.public, &mut s.client, st, &a)
+            .expect("recover");
+        assert_eq!(cell.len(), 1);
+    }
+    assert_eq!(
+        shapes.len(),
+        1,
+        "message lengths depend on the index: {shapes:?}"
+    );
+    let plan = pir.plan_for(&s.public).expect("plan");
+    let (q_enc, q_pay, a_enc, a_pay) = *shapes.iter().next().expect("one shape");
+    assert_eq!(q_pay as u64, plan.sizes.query);
+    assert_eq!(a_pay as u64, plan.sizes.answer);
+    assert_eq!((q_enc, a_enc), (q_pay + 8, a_pay + 12));
+}
+
+#[test]
+fn smoke_doublepir_no_secret_in_public() {
+    const WINDOW: usize = 8;
+    let pir = DoublePir::tiny();
+    let mut s = build(&pir, 24);
+    let pp_bytes = s.public.to_bytes();
+    let (n, m) = (64usize, s.public.lanes() as usize);
+    for tag in [41u64, 42] {
+        // The query samples `s1`, `e1` (m entries), `s2`, `e2` from the rng in this order.
+        let mut r = rng(tag);
+        let (mut s1, mut e1, mut s2) = (vec![0u32; n], vec![0u32; m], vec![0u32; n]);
+        Simple::sample_secret(&mut r, &mut s1);
+        Simple::sample_error(&mut r, &mut e1);
+        Simple::sample_secret(&mut r, &mut s2);
+        let (q, _) = pir
+            .query(&s.public, &mut s.client, 5, &mut rng(tag))
+            .expect("query");
+        let q_bytes = q.to_bytes();
+        let mut planted = q_bytes.clone();
+        planted.extend(s2.iter().flat_map(|x| x.to_le_bytes()));
+        assert!(contains_window(&planted, &s2, WINDOW), "search control");
+        for (what, hay) in [("Public", &pp_bytes), ("Query", &q_bytes)] {
+            for (name, v) in [("secret 1", &s1), ("secret 2", &s2)] {
+                let neg: Vec<u32> = v.iter().map(|x| x.wrapping_neg()).collect();
+                for (sign, x) in [("", v), ("negated ", &neg)] {
+                    assert!(
+                        !contains_window(hay, x, WINDOW),
+                        "the {sign}{name} occurs in the {what}"
+                    );
+                }
+            }
+        }
+        assert_ne!(s1, s2);
+    }
+}
+
+#[test]
+fn smoke_doublepir_wire_hardening() {
+    const ROUNDS: u32 = 1_000;
+    let pir = DoublePir::tiny();
+    let mut s = build(&pir, 25);
+    let (q, st) = pir
+        .query(&s.public, &mut s.client, 3, &mut rng(1))
+        .expect("query");
+    let a = pir.answer(&s.public, &s.server, &q).expect("answer");
+    let (pp_bytes, q_bytes, a_bytes) = (s.public.to_bytes(), q.to_bytes(), a.to_bytes());
+    drop(st);
+    let h = wire_hardening::<keyword_pir_lwe::DoublePublic, _>(
+        "DoublePublic",
+        &mut rng(10),
+        &pp_bytes,
+        ROUNDS,
+        |pp| {
+            let _ = pir.plan_for(pp);
+            let _ = pir.client_init(pp);
+        },
+    );
+    assert!(h.rejected > 0, "{h:?}");
+    wire_hardening::<keyword_pir_lwe::DoubleQuery, _>(
+        "DoubleQuery",
+        &mut rng(11),
+        &q_bytes,
+        ROUNDS,
+        |q| {
+            let _ = pir.answer(&s.public, &s.server, q);
+        },
+    );
+    wire_hardening::<keyword_pir_lwe::DoubleAnswer, _>(
+        "DoubleAnswer",
+        &mut rng(12),
+        &a_bytes,
+        ROUNDS,
+        |a| {
+            let mut c = pir.client_init(&s.public).expect("client");
+            let (_, st) = pir.query(&s.public, &mut c, 3, &mut rng(2)).expect("query");
+            let _ = pir.recover(&s.public, &mut c, st, a);
+        },
+    );
+}
+
+/// A `Public` with another plaintext space than the client's is refused by every client entry. (Another `n`
+/// changes the hint count, so it only decodes with the matching hint; the decoder refuses the rest.)
+#[test]
+fn smoke_doublepir_client_checks_public_params() {
+    const KAPPA_AT: usize = 1;
+    let pir = DoublePir::tiny();
+    let mut s = build(&pir, 26);
+    let (q, st) = pir
+        .query(&s.public, &mut s.client, 3, &mut rng(3))
+        .expect("control query");
+    let a = pir.answer(&s.public, &s.server, &q).expect("answer");
+    pir.recover(&s.public, &mut s.client, st, &a)
+        .expect("control recover");
+    let mut bytes = s.public.to_bytes();
+    // kappa 9 has the same number of digits as 8, so the tampered header is still self-consistent.
+    assert_eq!(bytes[KAPPA_AT], 8);
+    bytes[KAPPA_AT] = 9;
+    let bad =
+        keyword_pir_lwe::DoublePublic::from_bytes(&bytes).expect("tampered bytes still decode");
+    let err = pir
+        .query(&bad, &mut s.client, 3, &mut rng(4))
+        .expect_err("kappa")
+        .kind();
+    assert_eq!(err, ErrorKind::Mismatch);
+    let (_, st2) = pir
+        .query(&s.public, &mut s.client, 3, &mut rng(5))
+        .expect("honest query");
+    let err = pir
+        .recover(&bad, &mut s.client, st2, &a)
+        .expect_err("kappa")
+        .kind();
+    assert_eq!(err, ErrorKind::Mismatch);
+    assert_eq!(
+        pir.client_init(&bad).unwrap_err().kind(),
+        ErrorKind::Mismatch
+    );
 }

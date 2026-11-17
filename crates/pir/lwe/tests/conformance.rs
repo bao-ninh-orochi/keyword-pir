@@ -5,7 +5,7 @@
 //! so the "zero failures" statistics apply. The LWE index bound is rho * L (D82 (3)). The `small_*` suites at the
 //! end run every law at `n = 256`, `kappa = 9` in every tier. A Heavy run is manual (`docs/testing.md`).
 use keyword_pir_core::PlainSpace;
-use keyword_pir_lwe::{FrodoPir, ShapePolicy, SimplePir};
+use keyword_pir_lwe::{DoublePir, FrodoPir, ShapePolicy, SimplePir};
 use keyword_pir_testkit::*;
 
 fn small_frodo() -> FrodoPir {
@@ -136,3 +136,14 @@ linear_answer_conformance!(
     small_simple_square_lin,
     small_simple().with_shape(ShapePolicy::Square)
 );
+
+/// DoublePIR (`n = 64`, `kappa = 8` for the tiny suite; the query has at least `64 n = 4096` entries, the
+/// reference's lower bound on the database width). Not additive and not linear-answer: the index suite only.
+fn small_doublepir() -> DoublePir {
+    DoublePir::new(PlainSpace::pow2(9).unwrap())
+        .unwrap()
+        .with_lwe_dim(256)
+}
+
+index_pir_conformance!(doublepir, DoublePir::tiny());
+index_pir_conformance!(small_doublepir_idx, small_doublepir());

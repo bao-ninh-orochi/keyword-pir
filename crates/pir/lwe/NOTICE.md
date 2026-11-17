@@ -33,3 +33,22 @@ Not ported: LanePIR's `README.md` and `CLAUDE.md` (this crate has its own README
 The golden digests in `src/engine_tests/golden.rs` come from LanePIR @ 13b6a5a and an
 independent Python recomputation made during the port; the script is `tests/kat/golden_verify.py` (it recomputes the `D`, `A` and `H` digests, not the query, answer and sampler known answers). LanePIR stored FrodoPIR cells canonical, so the Frodo checks pass
 `Centering::Canonical` explicitly (this crate's FrodoPIR centers by default, D116).
+
+## DoublePIR (MIT)
+
+Source: `ahenzinger/simplepir` @ e9020b03bf2872c75b8954e749e32408b5db87ed, "One Server for the Price of Two:
+Simple and Fast Single-Server PIR" (Henzinger, Hong, Corrigan-Gibbs, Meiklejohn, Vaikuntanathan, USENIX
+Security 2023), MIT License, Copyright (c) 2022, Alexandra Henzinger. The licence text is in the source
+repository (`LICENSE`); the Go and C files were read, never built or run, and the Rust below is a port of their
+algorithms. Each ported file starts with a `PORTED-FROM` header listing its edits.
+
+| File | Source (`simplepir/pir/`) | Changes |
+|---|---|---|
+| `src/double/kernel.rs` | `pir.c`, `matrix.go` | safe scalar Rust; the C kernels keep their loops and 8-way blocking, the last block is shorter instead of reading past the array; `u32` wrapping arithmetic; panics on bad dimensions are typed errors; `basis == 10` and `compression == 3` are both required; samplers, `Unsquish`, `Concat`, `SelectRows`, `RowsDeepCopy` and the printing helpers are not ported |
+| `src/double/protocol.rs` | `double_pir.go`, `database.go` (`ReconstructElem`) | `Setup`, `Query`, `Answer`, `Recover` on the `Matrix` type; single query (no batching); `X = Ne = w`; secrets from the caller's `rng`; query vectors unpadded (`Answer` pads); the offset corrections are computed by `Query` and kept in the state; `Recover` reads rows in place; `Init*`, `FakeSetup`, `GetBW`, `PickParams*`, `Reset` not ported |
+| `src/double/params.rs` | `params.go`, `database.go` (`ApproxDatabaseDims`) | `Params` without `Sigma` and `Logq`; no `PickParams` table lookup (`p = 2^kappa` is the caller's); dimensions for `N` cells of width `w` (the "several Z_p elements per entry" branch only); integer square root; checked products; the `params.csv` `p_double` column (n = 1024) as a test table |
+
+Not ported: the packing branch of `Num_DB_entries` (several entries per `Z_p` element), the `Compressed`
+state variants (the seed travels in `Public`), batching, `simple_pir.go`, the Go samplers (`gauss.go`, `rand.go`:
+this crate's `Simple::sample_secret` and `Simple::sample_error` draw the same distributions) and the benchmarks.
+The correctness bound in `src/double/bounds.rs` is derived from Theorem E.1 of the paper, not from the code.
