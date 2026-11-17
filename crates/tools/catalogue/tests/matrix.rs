@@ -380,7 +380,7 @@ fn every_leaf_under_every_compiler_agrees_with_the_matrix() {
                         continue;
                     };
                     n += 1;
-                    if let Err(e) = agree_or_build(&r, kind, pir, &expr, &v) {
+                    if let Err(e) = agree(&r, kind, pir, &expr, &v) {
                         bad.push(format!("[{}] {e}", construction_id(kind)));
                     }
                 }

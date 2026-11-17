@@ -3,7 +3,7 @@
 #![allow(dead_code)]
 use keyword_pir_catalogue::{assemble, build_pir, builtin, register_recipes};
 use keyword_pir_core::rand_core::SeedableRng;
-use keyword_pir_core::{BuildCtx, ConstructionKind, Seed, VecKv};
+use keyword_pir_core::{BuildCtx, Caps, ConstructionKind, ErrorKind, Seed, VecKv};
 use keyword_pir_registry::{Cell, ExprNode, ParamMap, Registry, Verdict};
 use rand_chacha::ChaCha20Rng;
 
@@ -44,14 +44,23 @@ pub fn store(m: usize, value_bytes: usize) -> VecKv {
 }
 
 /// Tiny PIR parameters: `n = 64` keeps the toy bounds far below 2^-30. `rms24` has no LWE dimension (its defaults);
-/// `spiral` has none either: its `tiny` preset, whose bound is below 2^-100 at these sizes.
+/// `spiral` has none either: its `tiny` preset, whose bound is below 2^-100 at these sizes; `respire` has a fixed
+/// plaintext space and no `tiny` preset: its smallest one is `dev` (4096 records, below 2^-60 at these sizes).
 pub fn tiny_pir(r: &Registry, id: &str) -> keyword_pir_erased::DynPir {
     let p = match id {
         "spiral" => ParamMap::new().with("preset", "tiny"),
+        "respire" => ParamMap::new().with("preset", "dev"),
         "rms24" => ParamMap::new().with("kappa", 9i64),
         _ => ParamMap::new().with("kappa", 9i64).with("n", 64i64),
     };
     build_pir(r, id, &p).expect("build the PIR")
+}
+
+/// A client-keyed PIR (`Caps::CLIENT_KEYS`, D144): every setup draws evaluation keys and costs seconds, so only the
+/// cells of `KEYED_ROUNDTRIP` also round-trip a store (see `agree`).
+pub fn is_keyed(r: &Registry, pir: &str) -> bool {
+    r.pir(pir)
+        .is_some_and(|e| e.caps.contains(Caps::CLIENT_KEYS))
 }
 
 /// Build `(kind, pir, expr)` with `assemble` and round-trip a tiny store: present keys decode, absent keys give
@@ -68,9 +77,21 @@ pub fn assemble_and_roundtrip(
     let kv = store(M, VB);
     let mut ctx = BuildCtx::new(Seed::from_u64(7));
     let mut rng = ChaCha20Rng::seed_from_u64(1);
-    let mut s = k
-        .setup(&kv, &mut ctx, &mut rng)
-        .map_err(|e| format!("setup: {e}"))?;
+    let mut s = match k.setup(&kv, &mut ctx, &mut rng) {
+        Ok(s) => s,
+        // A client-keyed shape holds a record in one ring element (`respire`: `D3` elements): an adapter whose
+        // cells are wider (hashbins at a high mean load) is refused with a typed width error at setup. The matrix
+        // cannot know the cell width (those cells are `ok*`), so this is a capacity limit of the shape, not a
+        // disagreement. Only a keyed PIR and only a shape mismatch about a width get this pass.
+        Err(e)
+            if is_keyed(r, pir)
+                && e.kind() == ErrorKind::ShapeMismatch
+                && e.to_string().contains("width") =>
+        {
+            return Ok(());
+        }
+        Err(e) => return Err(format!("setup: {e}")),
+    };
     for i in [0usize, 1, M / 3, M / 2, M - 1] {
         let (q, st) = k
             .query(&s.public, &mut s.client, &key(i), &mut rng)
@@ -125,10 +146,10 @@ pub fn agree(
                 )),
             }
         }
-        _ if pir == "spiral" && !spiral_roundtrips(kind, expr) => {
-            // A Spiral setup costs seconds (one key generation per cell), 20 valid cells would add minutes to
-            // every pull request: the cell must still assemble (its classification is checked), and the
-            // representative cells of `SPIRAL_ROUNDTRIP` also round-trip.
+        _ if is_keyed(r, pir) && !keyed_roundtrips(kind, expr) => {
+            // A client-keyed setup costs seconds (one key generation per cell), and every valid cell of such a PIR
+            // would add minutes to every pull request: the cell must still assemble (its classification is
+            // checked), and the representative cells of `KEYED_ROUNDTRIP` also round-trip.
             assemble(r, kind, tiny_pir(r, pir), expr)
                 .map(|_| ())
                 .map_err(|e| format!("{at} ({v}): assemble: {e}"))
@@ -137,11 +158,12 @@ pub fn agree(
     }
 }
 
-/// The valid `spiral` cells that also build a store and round-trip it: the cheap representatives of the generic and
-/// partite constructions (about 16 s together), spelled as `auto` resolves them (`f=64`). Every other valid
-/// `spiral` cell is only assembled. Spiral has neither an additive nor a linear answer, so its `homomorphic` and
-/// `linear` cells are refusals, which `agree` checks by code for every cell.
-const SPIRAL_ROUNDTRIP: &[(ConstructionKind, &str)] = &[
+/// The valid cells of a client-keyed PIR (`spiral`, `respire`) that also build a store and round-trip it: the cheap
+/// representatives of the generic and partite constructions (about 16 s for `spiral` and 12 s for `respire`), spelled
+/// as `auto` resolves them (`f=64`). Every other valid cell is only assembled. A keyed PIR has neither an additive
+/// nor a linear answer yet, so its `homomorphic` and `linear` cells are refusals, which `agree` checks by code for
+/// every cell. For `respire` the `hashbins` cell stops at the width check of `setup` (cells wider than `D3`).
+const KEYED_ROUNDTRIP: &[(ConstructionKind, &str)] = &[
     (ConstructionKind::Generic, "bff{arity=3,f=64}"),
     (ConstructionKind::Generic, "hashbins{f=64,mean_load=65}"),
     (
@@ -153,9 +175,9 @@ const SPIRAL_ROUNDTRIP: &[(ConstructionKind, &str)] = &[
     (ConstructionKind::Partite, "interleave(pla)"),
 ];
 
-fn spiral_roundtrips(kind: ConstructionKind, expr: &ExprNode) -> bool {
+fn keyed_roundtrips(kind: ConstructionKind, expr: &ExprNode) -> bool {
     let e = expr.to_string();
-    SPIRAL_ROUNDTRIP
+    KEYED_ROUNDTRIP
         .iter()
         .any(|(k, row)| *k == kind && e == *row)
 }

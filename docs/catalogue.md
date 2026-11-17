@@ -11,6 +11,7 @@ Every plugin of the workspace, sorted by id. A keyword PIR is a triple of a cons
 | `frodo` | FrodoPIR | reference | additive,linear-answer | keyword-pir-lwe | LWE index PIR with ternary secret and error; one record per matrix row by default |
 | `model-linear` | FrodoPIR family (plan only) | experimental | - | keyword-pir-catalogue | unit-cost model: one record per row; the query grows with the rows |
 | `model-sqrt` | SimplePIR family (plan only) | experimental | - | keyword-pir-catalogue | unit-cost model: query, answer and hint grow with sqrt(N) |
+| `respire` | Respire | experimental | hintless,client-keys | keyword-pir-respire | RLWE index PIR for small records: the client uploads evaluation keys once, then each query is a few KB |
 | `rms24` | RMS24 | experimental | stateful-client | keyword-pir-rms24 | Single-server client-preprocessing index PIR from a PRF: the client keeps hints, each query is sublinear |
 | `simple` | SimplePIR | reference | additive,linear-answer,same-slot-merge | keyword-pir-lwe | LWE index PIR with Gaussian error; a near-square matrix by default |
 | `spiral` | Spiral | experimental | hintless,client-keys | keyword-pir-spiral | Single-server RLWE index PIR with no hint: the client uploads its evaluation keys once, each query is one ciphertext |
@@ -51,6 +52,21 @@ unit-cost model: query, answer and hint grow with sqrt(N) (pir).
 - build: plan only (no Setup)
 
 Plan-only: no Setup. Unit: one 4-byte element, LWE dimension 1 (relative costs of sim/cost.py).
+
+### `respire`
+
+RLWE index PIR for small records: the client uploads evaluation keys once, then each query is a few KB (pir).
+
+- caps: hintless,client-keys
+- serves: tall
+- build: yes
+- cites: burton2024respire
+
+Client-keyed (D144): a one-time upload of the evaluation keys, 10.3 MB as serialized (the paper's 5.15 MB is a seed-compressed form that upstream never implemented). The plaintext space is fixed at Z_32 (kappa 5). One record per row. Not additive until a shared key exists. Error widths follow the security ruling P10 (RLWE, full lattice estimator >= 128.5 bits, the lattice part only); the gadget lengths are the parameter study's and the sets stay provisional.
+
+| parameter | type | default | range | meaning |
+|---|---|---|---|---|
+| preset | string | l256d3 | - | shape and parameter set (the lattice widths are P10's, the gadget lengths the study's): l256d3 and l256d4 for 256-byte cells (about 1.1 M records, d = 3 and 4), l1024d3 and l1024d4 for 1024-byte cells (needs a 17 GiB allocation ceiling), dev (4096 records, development set) |
 
 ### `rms24`
 
