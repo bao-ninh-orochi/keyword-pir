@@ -1062,6 +1062,17 @@ record rules that the round's code states, and D137 lists what the round leaves 
 - **D143 (L, 2026-11-16) — The per-PR CI check runs the all-features tests only.** The default-feature test run moves to the
   weekly Small job (D134); the default-feature clippy run stays per PR. Tests whose assertion is statistical or scale-driven
   take their expensive configuration from the Small tier (`Tier::pick`) and keep a small instance in the default tier.
+- **D144 (U, L, 2026-11-17) — Client-keyed index PIRs: a one-time key upload.** RLWE PIRs (Spiral, Respire, YPIR) need
+  client-specific evaluation keys. The author chose the papers' model: the client draws its secret key in `setup` from
+  `rng` and uploads its evaluation keys once; they live in `DB~` (setup simulates the interactive protocol) and never in
+  `Public`, which stays a pure function of `(config, db, seed)`. A PIR declares this with `Caps::CLIENT_KEYS`;
+  `Sizes.upload` is the one-time upload in bytes (0 otherwise; reported in run.json and the CLI, not in the frozen CSV
+  schema v1). The laws S1 and S2 get keyed variants: `Public` is compared across setup rngs as before; answers are
+  compared across two setups with the same client rng; two setups with the same rng and query rng give one query, another
+  setup rng gives another query (keys come from the rng, never from the seed). The alternative, a fresh key sent inside
+  every query, was rejected: it makes Spiral and Respire queries megabytes each, multiplied by the probes of a keyword
+  query. Σ_hom on a keyed PIR needs one key shared by the `d` partitions (`setup_group`, still deferred), so keyed PIRs
+  declare no `AdditivePir` until then.
 
 *Notes 2026-11-13 on earlier entries (their text is not rewritten):*
 

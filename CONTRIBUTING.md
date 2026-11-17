@@ -167,6 +167,19 @@ It is not registered anywhere; yours will be.
    Validate every size from a `Public` against `Limits` before allocating (`Limits` counts `u32` words: use
    `Limits::check_u16` for a count of `u16` elements, which converts it (two per word), and sum the buffers that are
    live together before one check).
+
+   **Client-keyed PIRs (D144).** A scheme whose client uploads evaluation keys once (Spiral, Respire, YPIR) draws the
+   secret key in `setup` from `rng`, keeps it in `ClientPriv`, and puts the evaluation keys into `ServerDb` (`DB~`):
+   `setup` simulates the interactive protocol, so the keys never go into `Public`, which stays a function of
+   `(config, db, ctx.seed())`. Declare it with `Caps::CLIENT_KEYS` (in `info().caps`, and `flags: Caps::CLIENT_KEYS` in
+   the catalogue block of step 5) and report the keys' size in `Sizes::upload` (bytes, one time, in `plan` and
+   `plan_for`; 0 without the flag, which the law `upload_matches_caps` checks). The laws S1 and S2 take their keyed
+   variants automatically: `setup_is_pure` still compares `Public` across two setup rngs but compares answers across two
+   setups with one rng, and `client_secrets_from_rng_only` expects equal first queries from two setups of one rng seed
+   under one query rng, a different query from a setup of another rng seed, and a different query under another query
+   rng. `client_init` stays `Unsupported`, since the keys are not in `pp`. Sigma_hom needs one key shared by the `d`
+   partitions (the deferred `setup_group`), so a keyed PIR declares no `AdditivePir` yet. `MockPir::keyed()` is the
+   testkit's model of such a PIR.
 3. **Add capabilities only if true.** `AdditivePir` (`Partial`, `answer_partial`, `finalize`,
    `aggregate`, `recover_sum`, `alignment(pp)`, `log2_correctness_sum`; the sum happens before the
    final switch) and/or `LinearAnswerPir` (`plan_matrix`, `setup_matrix`, `query_vector`,
