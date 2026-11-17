@@ -45,7 +45,7 @@ pub const CONSTRUCTIONS: [ConstructionKind; 4] = [
 ];
 
 /// The PIR columns of the matrix, in the order of `07`.
-pub const PIRS: [&str; 2] = ["frodo", "simple"];
+pub const PIRS: [&str; 3] = ["frodo", "simple", "rms24"];
 
 /// The id of a construction as recipes and the CLI spell it.
 #[must_use]

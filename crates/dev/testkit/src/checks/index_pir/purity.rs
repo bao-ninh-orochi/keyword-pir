@@ -5,6 +5,15 @@ use crate::data::hex;
 use crate::{kp_ensure, kp_try};
 use keyword_pir_core::rand_core::SeedableRng;
 
+/// Query rngs per comparison of [`client_secrets_from_rng_only`]: a "must differ" check passes if one of this many
+/// queries differs, so a PIR with few possible queries on the law's 7-cell database is not failed by chance.
+const QUERY_RNGS: u64 = 16;
+
+/// True iff the two batches differ in at least one query (compared by wire bytes).
+fn differs_somewhere<T: Wire>(a: &[T], b: &[T]) -> bool {
+    a.iter().zip(b).any(|(x, y)| bytes_differ(x, y))
+}
+
 /// PIR-I3 and RULE-S1: setup is a pure function of `(config, db, seed)` for every `threads` and any client
 /// randomness; another seed gives another `Public`.
 ///
@@ -145,6 +154,11 @@ pub fn setup_is_pure<P: IndexPir>(p: &P, k: &Knobs) -> Check {
 /// `b` under one query rng are identical; (ii) the query of `c` under that same query rng differs (the secrets come
 /// from the setup rng, not from the public seed); (iii) the first query of a fourth client `d`, set up like `a`,
 /// under another query rng differs from the first one (fresh query randomness). The replay half is unchanged.
+///
+/// Every comparison is over a batch of `QUERY_RNGS` (16) rounds: "identical" means identical in all of them,
+/// "differs" means different in at least one, so a PIR with few possible queries on the 7-cell database (RMS24: 8)
+/// is not failed by chance. The keyed variant varies the setup rngs too (`s1 + j`, `s2 + j`), with fresh clients for
+/// every round after the first.
 pub fn client_secrets_from_rng_only<P: IndexPir>(p: &P, k: &Knobs) -> Check {
     const PROP: &str = "client_secrets_from_rng_only";
     let caps = p.info().caps;
@@ -191,43 +205,53 @@ pub fn client_secrets_from_rng_only<P: IndexPir>(p: &P, k: &Knobs) -> Check {
         "Public differs between setups with one seed"
     );
     let seeded = |s: u64| ChaCha20Rng::seed_from_u64(s);
-    let (q1, _) = kp_try!(
-        k,
-        PROP,
-        FailureKind::SecretFromSeed,
-        1,
-        p.query(&a.pp, &mut a.cp, 3, &mut seeded(11))
-    );
-    let (q2, _) = kp_try!(
-        k,
-        PROP,
-        FailureKind::SecretFromSeed,
-        1,
-        p.query(&c.pp, &mut c.cp, 3, &mut seeded(12))
-    );
+    // Each comparison runs over a batch of `QUERY_RNGS` query rngs, so that a PIR whose query has little entropy
+    // on this 7-cell database cannot fail a "must differ" check by chance. The query rngs are `11 + j`; the
+    // "other" rngs of the `c` check are `11 + QUERY_RNGS + j`.
+    let (mut batch_a, mut batch_b, mut batch_c) = (Vec::new(), Vec::new(), Vec::new());
+    for j in 0..QUERY_RNGS {
+        let (qa, _) = kp_try!(
+            k,
+            PROP,
+            FailureKind::SecretFromSeed,
+            1,
+            p.query(&a.pp, &mut a.cp, 3, &mut seeded(11 + j))
+        );
+        let (qc, _) = kp_try!(
+            k,
+            PROP,
+            FailureKind::SecretFromSeed,
+            1,
+            p.query(&c.pp, &mut c.cp, 3, &mut seeded(11 + QUERY_RNGS + j))
+        );
+        let (qb, _) = kp_try!(
+            k,
+            PROP,
+            FailureKind::SecretFromSeed,
+            2,
+            p.query(&b.pp, &mut b.cp, 3, &mut seeded(11 + j))
+        );
+        batch_a.push(qa);
+        batch_b.push(qb);
+        batch_c.push(qc);
+    }
     kp_ensure!(
         k,
         PROP,
         FailureKind::SecretFromSeed,
         1,
-        bytes_differ(&q1, &q2),
+        differs_somewhere(&batch_a, &batch_c),
         "two fresh clients with different rngs gave identical query bytes: the query is not drawn from the rng"
     );
-    let (q3, _) = kp_try!(
-        k,
-        PROP,
-        FailureKind::SecretFromSeed,
-        2,
-        p.query(&b.pp, &mut b.cp, 3, &mut seeded(11))
-    );
     kp_ensure!(
         k,
         PROP,
         FailureKind::SecretFromSeed,
         2,
-        !bytes_differ(&q1, &q3),
+        !differs_somewhere(&batch_a, &batch_b),
         "the same rng gave different query bytes on two fresh clients"
     );
+    let q1 = &batch_a[0];
     if k.stateful.is_none() {
         let (q4, _) = kp_try!(
             k,
@@ -241,7 +265,7 @@ pub fn client_secrets_from_rng_only<P: IndexPir>(p: &P, k: &Knobs) -> Check {
             PROP,
             FailureKind::SecretFromSeed,
             3,
-            !bytes_differ(&q1, &q4),
+            !bytes_differ(q1, &q4),
             "a second query of one client with a replayed rng differs from its first: the query depends on \
              client state, not on the rng alone (declare the PIR `stateful` if that is intended)"
         );
@@ -287,7 +311,7 @@ fn keyed_client_secrets<P: IndexPir>(p: &P, k: &Knobs) -> Check {
         PROP,
         KIND,
         0,
-        setup_inst(p, src, seed, 1, &mut seeded(s1))
+        setup_inst(p, src.clone(), seed, 1, &mut seeded(s1))
     );
     kp_ensure!(
         k,
@@ -297,59 +321,109 @@ fn keyed_client_secrets<P: IndexPir>(p: &P, k: &Knobs) -> Check {
         !bytes_differ(&a.pp, &b.pp) && !bytes_differ(&a.pp, &c.pp),
         "Public differs between setups with one seed"
     );
-    let (q1, _) = kp_try!(
-        k,
-        PROP,
-        KIND,
-        1,
-        p.query(&a.pp, &mut a.cp, 3, &mut seeded(11))
-    );
-    let (q2, _) = kp_try!(
-        k,
-        PROP,
-        KIND,
-        1,
-        p.query(&b.pp, &mut b.cp, 3, &mut seeded(11))
-    );
+    // Each comparison runs over a batch of `QUERY_RNGS` rounds, so that a PIR whose query has little entropy on this
+    // 7-cell database cannot fail a "must differ" check by chance. Round `j` uses the query rng `11 + j` (the "other"
+    // rngs of the `d` check are `11 + QUERY_RNGS + j`) and the setup rngs `s1 + j` (clients `a`, `b`, `d`) and
+    // `s2 + j` (client `c`): a client's query depends on its keys, so the setup rng must vary too, or the batch would
+    // only repeat one key. Round 0 comes from `a`, `b`, `c` and `d` themselves (so `a` is the client of the replay
+    // half below); every other round uses fresh clients set up alike, because a stateful client moves with every
+    // query and this law is about the FIRST query of a client.
+    let (mut batch_a, mut batch_b, mut batch_c, mut batch_d) =
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    for j in 0..QUERY_RNGS {
+        let (qa, qb, qc, qd) = if j == 0 {
+            (
+                kp_try!(
+                    k,
+                    PROP,
+                    KIND,
+                    1,
+                    p.query(&a.pp, &mut a.cp, 3, &mut seeded(11))
+                )
+                .0,
+                kp_try!(
+                    k,
+                    PROP,
+                    KIND,
+                    1,
+                    p.query(&b.pp, &mut b.cp, 3, &mut seeded(11))
+                )
+                .0,
+                kp_try!(
+                    k,
+                    PROP,
+                    KIND,
+                    2,
+                    p.query(&c.pp, &mut c.cp, 3, &mut seeded(11))
+                )
+                .0,
+                kp_try!(
+                    k,
+                    PROP,
+                    KIND,
+                    3,
+                    p.query(&d.pp, &mut d.cp, 3, &mut seeded(11 + QUERY_RNGS))
+                )
+                .0,
+            )
+        } else {
+            let first = |setup_seed: u64, query_seed: u64, case: u32| {
+                let mut x = kp_try!(
+                    k,
+                    PROP,
+                    KIND,
+                    case,
+                    setup_inst(p, src.clone(), seed, 1, &mut seeded(setup_seed))
+                );
+                Ok::<_, Failure>(
+                    kp_try!(
+                        k,
+                        PROP,
+                        KIND,
+                        case,
+                        p.query(&x.pp, &mut x.cp, 3, &mut seeded(query_seed))
+                    )
+                    .0,
+                )
+            };
+            (
+                first(s1.wrapping_add(j), 11 + j, 1)?,
+                first(s1.wrapping_add(j), 11 + j, 1)?,
+                first(s2.wrapping_add(j), 11 + j, 2)?,
+                first(s1.wrapping_add(j), 11 + QUERY_RNGS + j, 3)?,
+            )
+        };
+        batch_a.push(qa);
+        batch_b.push(qb);
+        batch_c.push(qc);
+        batch_d.push(qd);
+    }
     kp_ensure!(
         k,
         PROP,
         KIND,
         1,
-        !bytes_differ(&q1, &q2),
+        !differs_somewhere(&batch_a, &batch_b),
         "two clients set up from one rng seed gave different query bytes under one query rng"
     );
-    let (q3, _) = kp_try!(
-        k,
-        PROP,
-        KIND,
-        2,
-        p.query(&c.pp, &mut c.cp, 3, &mut seeded(11))
-    );
     kp_ensure!(
         k,
         PROP,
         KIND,
         2,
-        bytes_differ(&q1, &q3),
+        differs_somewhere(&batch_a, &batch_c),
         "a client set up from another rng seed gave the same query bytes under one query rng: the client keys do \
          not come from the setup rng"
     );
-    let (q4, _) = kp_try!(
-        k,
-        PROP,
-        KIND,
-        3,
-        p.query(&d.pp, &mut d.cp, 3, &mut seeded(12))
-    );
     kp_ensure!(
         k,
         PROP,
         KIND,
         3,
-        bytes_differ(&q1, &q4),
+        differs_somewhere(&batch_a, &batch_d),
         "a query under another query rng gave the same bytes: the query is not drawn from the rng"
     );
+    let q1 = &batch_a[0];
     if k.stateful.is_none() {
         let (q5, _) = kp_try!(
             k,
@@ -363,7 +437,7 @@ fn keyed_client_secrets<P: IndexPir>(p: &P, k: &Knobs) -> Check {
             PROP,
             KIND,
             4,
-            !bytes_differ(&q1, &q5),
+            !bytes_differ(q1, &q5),
             "a second query of one client with a replayed rng differs from its first: the query depends on \
              client state, not on the rng alone (declare the PIR `stateful` if that is intended)"
         );

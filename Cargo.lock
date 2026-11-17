@@ -586,6 +586,7 @@ dependencies = [
  "keyword-pir-recipe",
  "keyword-pir-registry",
  "keyword-pir-ribbon",
+ "keyword-pir-rms24",
  "keyword-pir-scf",
  "keyword-pir-testkit",
  "keyword-pir-zoo",
@@ -724,6 +725,15 @@ dependencies = [
  "proptest",
  "rand 0.10.3",
  "rand_chacha 0.10.0",
+]
+
+[[package]]
+name = "keyword-pir-rms24"
+version = "0.1.0"
+dependencies = [
+ "keyword-pir-core",
+ "keyword-pir-testkit",
+ "shake",
 ]
 
 [[package]]

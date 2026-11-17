@@ -1,0 +1,21 @@
+[package]
+name        = "keyword-pir-rms24"
+description = "RMS24 single-server client-preprocessing index PIR (ported from the Apache-2.0 spec)"
+
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+authors.workspace      = true
+repository.workspace   = true
+license.workspace      = true
+publish.workspace      = true
+
+[lints]
+workspace = true
+
+[dependencies]
+keyword-pir-core = { workspace = true }
+shake            = { workspace = true }
+
+[dev-dependencies]
+keyword-pir-testkit = { workspace = true }

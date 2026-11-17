@@ -11,6 +11,7 @@ Every plugin of the workspace, sorted by id. A keyword PIR is a triple of a cons
 | `frodo` | FrodoPIR | reference | additive,linear-answer | keyword-pir-lwe | LWE index PIR with ternary secret and error; one record per matrix row by default |
 | `model-linear` | FrodoPIR family (plan only) | experimental | - | keyword-pir-catalogue | unit-cost model: one record per row; the query grows with the rows |
 | `model-sqrt` | SimplePIR family (plan only) | experimental | - | keyword-pir-catalogue | unit-cost model: query, answer and hint grow with sqrt(N) |
+| `rms24` | RMS24 | experimental | stateful-client | keyword-pir-rms24 | Single-server client-preprocessing index PIR from a PRF: the client keeps hints, each query is sublinear |
 | `simple` | SimplePIR | reference | additive,linear-answer,same-slot-merge | keyword-pir-lwe | LWE index PIR with Gaussian error; a near-square matrix by default |
 
 ### `frodo`
@@ -49,6 +50,23 @@ unit-cost model: query, answer and hint grow with sqrt(N) (pir).
 - build: plan only (no Setup)
 
 Plan-only: no Setup. Unit: one 4-byte element, LWE dimension 1 (relative costs of sim/cost.py).
+
+### `rms24`
+
+Single-server client-preprocessing index PIR from a PRF: the client keeps hints, each query is sublinear (pir).
+
+- caps: stateful-client
+- serves: tall
+- build: yes
+- cites: ren2024rms24
+
+Stateful client: the offline phase streams the database once (not counted in the sizes) and serves a fixed number of queries, then returns Exhausted. Not additive, not linear-answer. A keyword query spends one hint per probe. Per-query failure <= 2^-128 at the default lambda 178.
+
+| parameter | type | default | range | meaning |
+|---|---|---|---|---|
+| kappa | int | 9 | 1..=16 | bits per cell element; the plaintext space is Z_{2^kappa}, a cell is the bit string of its elements |
+| lambda | int | 0 | 0..=4096 | statistical parameter: regular hints = lambda * block size, per-query failure about e^(-lambda/2); 0 is the default (178, failure <= 2^-128); 80 is the paper's implementation, 128 the spec's default |
+| backup_hints | int | 0 | 0..=1073741824 | backup hints = queries per offline phase; 0 is the paper's default, half the regular hints (0.5 * lambda * block size) |
 
 ### `simple`
 

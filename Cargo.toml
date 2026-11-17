@@ -22,6 +22,7 @@ publish      = false
 keyword-pir-hash      = { path = "crates/core/hash",         version = "0.1" }
 keyword-pir-core      = { path = "crates/core/core",         version = "0.1" }
 keyword-pir-lwe       = { path = "crates/pir/lwe",           version = "0.1" }
+keyword-pir-rms24     = { path = "crates/pir/rms24",         version = "0.1" }
 keyword-pir-bff       = { path = "crates/adapters/bff",      version = "0.1" }
 keyword-pir-ribbon    = { path = "crates/adapters/ribbon",   version = "0.1" }
 keyword-pir-scf       = { path = "crates/adapters/scf",      version = "0.1" }
