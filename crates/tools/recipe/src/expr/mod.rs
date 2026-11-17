@@ -375,6 +375,7 @@ mod tests {
         assert_eq!(e.chain_ids(), vec!["anylane", "ribbon"]);
         assert_eq!(Flavor::from_pir_id("frodo"), Some(Flavor::Frodo));
         assert_eq!(Flavor::from_pir_id("mock"), Some(Flavor::Simple));
+        assert_eq!(Flavor::from_pir_id("rms24"), Some(Flavor::Frodo));
         assert_eq!(Flavor::from_pir_id("x"), None);
         assert!(lookup("hashlane").is_some() && known_ids().len() >= 16);
     }

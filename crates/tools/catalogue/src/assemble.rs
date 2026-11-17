@@ -430,9 +430,11 @@ pub fn assemble(
             }))
         }
         ConstructionKind::Homomorphic => {
+            // The PIR's capability comes before the adapter's shape, as in the matrix (`Registry::evaluate`): a
+            // PIR without `AdditivePir` (`rms24`) is `E-ADDITIVE-NEEDED` whatever the adapter is.
+            pir.additive_available().map_err(reduction_error)?;
             let a = probe(v, who)?;
             let have = a.caps();
-            pir.additive_available().map_err(reduction_error)?;
             // `A: Partite + Mergeable`: name the first of these two that is missing (`try_new` also asks for the
             // sum decode that `Mergeable` implies, which would hide a pick adapter's `E-MERGE-PICK`).
             if let Some(name) =
@@ -453,10 +455,12 @@ pub fn assemble(
             ))
         }
         ConstructionKind::Linear => {
+            // The PIR's capability comes before the adapter's shape, as in the matrix: a PIR without
+            // `LinearAnswerPir` (`rms24`) is `E-UNSERVABLE` whatever the adapter is.
+            pir.linear_available().map_err(reduction_error)?;
             let AdapterValue::Linear(l) = v else {
                 return Err(wrong_shape(AdapterShape::Linear, &v, who));
             };
-            pir.linear_available().map_err(reduction_error)?;
             Box::new(EraseBound::new(
                 LinearReduction::new(pir, l).map_err(reduction_error)?,
                 |k, pp| {

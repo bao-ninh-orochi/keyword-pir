@@ -218,7 +218,7 @@ It is not registered anywhere; yours will be.
    `docs --check`, which resolves every recipe, fail until the recipe crate knows the id: add it to `PirKind` in
    `crates/tools/recipe/src/recipe/schema.rs` (with its `as_str`, `flavor` and `default_n`) and to `Flavor::from_pir_id` in
    `crates/tools/recipe/src/expr/ids.rs`, which resolves `auto` parameters. For a new PIR also add its id to `PIRS` in
-   `crates/tools/catalogue/src/matrix.rs`, a fixed-size array (`[&str; 2]` today), so change its length too: the
+   `crates/tools/catalogue/src/matrix.rs`, a fixed-size array (`[&str; 3]` today), so change its length too: the
    compatibility matrix iterates that list (and `ROWS` for adapters), so a PIR left out of it is missing from
    `docs/compat-matrix.md`. Try it with a dev run, then regenerate the generated docs
    (`docs/catalogue.md`, `docs/compat-matrix.md` and the zoo and CLI pages) and check them:

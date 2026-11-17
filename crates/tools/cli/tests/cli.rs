@@ -152,7 +152,7 @@ fn the_matrix_prints_the_codes_of_the_design() {
     assert!(row("wholerows{shape=kpir}(pla{eps=4})").contains("ok (kpir-index-s)"));
     let v = json(&["matrix", "--format", "json"]);
     assert_eq!(v["m"], 1_000_000);
-    assert_eq!(v["cells"].as_array().unwrap().len(), 22 * 8);
+    assert_eq!(v["cells"].as_array().unwrap().len(), 22 * 12); // 22 rows x 4 constructions x 3 PIRs
     let md = ok(&[
         "matrix",
         "--pir",

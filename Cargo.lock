@@ -586,6 +586,7 @@ dependencies = [
  "keyword-pir-recipe",
  "keyword-pir-registry",
  "keyword-pir-ribbon",
+ "keyword-pir-rms24",
  "keyword-pir-scf",
  "keyword-pir-testkit",
  "keyword-pir-zoo",
