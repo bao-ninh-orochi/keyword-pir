@@ -31,7 +31,8 @@
 //! `Linear` mode), so the last `sample_size` pushed samples are exactly the
 //! measurement-only ones — an exact split, not an approximation.
 //!
-//! `criterion_contract` never calls `.output_directory(…)`, so Criterion's
+//! `criterion_contract` never calls `.output_directory(…)` (only the unit tests of this module do, with a private
+//! directory each, issue #350), so Criterion's
 //! own default resolution applies: `$CRITERION_HOME` if set (which
 //! `scripts/lib.sh`'s `export_provenance` does, pointing it at
 //! `$KWPIR_RESULTS_DIR/criterion`), else the workspace `target/criterion`
@@ -352,6 +353,24 @@ pub fn criterion_contract_watched<F>(
     knobs: &ContractKnobs,
     extra_reasons: &[&'static str],
     watch_threads: bool,
+    body: F,
+) -> Result<Measured, BenchError>
+where
+    F: FnMut(),
+{
+    run_contract(None, label, knobs, extra_reasons, watch_threads, body)
+}
+
+/// The body of [`criterion_contract_watched`]. `output_dir` is `None` on every non-test path, so Criterion's
+/// own default directory applies (module docs); the unit tests pass a private directory each, so no two of them
+/// (and no earlier run, or other process, on the same `target/`) share Criterion's `<group>/<id>/{new,base}` files
+/// (issue #350).
+fn run_contract<F>(
+    output_dir: Option<&std::path::Path>,
+    label: &str,
+    knobs: &ContractKnobs,
+    extra_reasons: &[&'static str],
+    watch_threads: bool,
     mut body: F,
 ) -> Result<Measured, BenchError>
 where
@@ -365,6 +384,9 @@ where
             .sample_size(knobs.sample_size)
             .warm_up_time(Duration::from_secs_f64(knobs.warmup_secs))
             .measurement_time(Duration::from_secs_f64(knobs.measurement_secs));
+        if let Some(dir) = output_dir {
+            c = c.output_directory(dir);
+        }
         // No `.sampling_mode(...)` call: Auto, as in every baseline.
         let mut group = c.benchmark_group(label);
         group.throughput(Throughput::Elements(1));
@@ -845,12 +867,19 @@ mod tests {
         if std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get) < 2 {
             return; // one core: threads cannot use more CPU time than wall time
         }
+        // The gate fires when `cpu > 1.05 * wall + 0.1 s` (`guard::cpu_exceeds_wall`). The absolute 0.1 s is a
+        // fixed share of a short run: at a timed wall of 0.3 s the run needs 1.4 busy cores on average, which a
+        // two-core runner with a noisy neighbour does not always give (issue #350); at 1 s it needs 1.15. So the
+        // measurement is long enough to make that share small. The CPU time is the process's, so the siblings
+        // of this test only add to it.
         let knobs = ContractKnobs {
             sample_size: 10,
             warmup_secs: 0.05,
-            measurement_secs: 0.2,
+            measurement_secs: 1.0,
         };
-        let m = criterion_contract_watched("threads", &knobs, &[], true, || {
+        // A private output directory per Criterion run (see `run_contract`).
+        let out = tempfile::tempdir().unwrap();
+        let m = run_contract(Some(out.path()), "threads", &knobs, &[], true, || {
             std::thread::scope(|s| {
                 for _ in 0..3 {
                     s.spawn(|| burn(5));
@@ -861,8 +890,14 @@ mod tests {
         .unwrap();
         assert!(m.non_contract.contains(&"threads"), "{:?}", m.non_contract);
         assert!(!m.contract);
-        // not watched: the same body is measured as before
-        let m = criterion_contract_watched("unwatched", &knobs, &[], false, || {
+        // not watched: the same body is measured as before (short: nothing is compared)
+        let short = ContractKnobs {
+            sample_size: 10,
+            warmup_secs: 0.05,
+            measurement_secs: 0.2,
+        };
+        let out = tempfile::tempdir().unwrap();
+        let m = run_contract(Some(out.path()), "unwatched", &short, &[], false, || {
             std::thread::scope(|s| {
                 s.spawn(|| burn(5));
             });
@@ -993,7 +1028,8 @@ mod tests {
             measurement_secs: 0.05,
         };
         let mut calls = 0u64;
-        let m = criterion_contract("tiny", &knobs, &["seed"], || {
+        let out = tempfile::tempdir().unwrap();
+        let m = run_contract(Some(out.path()), "tiny", &knobs, &["seed"], false, || {
             calls += 1;
             black_box(calls);
         })
@@ -1006,5 +1042,40 @@ mod tests {
             ["samples", "warmup-secs", "measurement-secs", "seed"]
         );
         let _ = m.token();
+    }
+
+    /// Issue #350: Criterion keeps `<group>/<id>/{new,base}` under one output directory and reads `base/sample.json`
+    /// back when `base/` exists. A run in its own directory writes only there, and a `base/` left without its
+    /// files (an earlier run cut off while copying `new/` to `base/`, or a run of another process in the same
+    /// directory) in another directory does not reach it. Runs on every host (no CPU-time reading).
+    #[test]
+    fn a_run_in_its_own_directory_is_independent_of_every_other_directory() {
+        let knobs = ContractKnobs {
+            sample_size: 10,
+            warmup_secs: 0.02,
+            measurement_secs: 0.05,
+        };
+        let stale = tempfile::tempdir().unwrap();
+        // what a concurrent or interrupted run leaves: `base/` exists, `sample.json` does not
+        std::fs::create_dir_all(stale.path().join("iso").join("iso").join("base")).unwrap();
+        let fresh = tempfile::tempdir().unwrap();
+        let run = |dir: &std::path::Path| {
+            run_contract(Some(dir), "iso", &knobs, &[], false, || {
+                black_box(1u64);
+            })
+            .unwrap()
+        };
+        let m = run(fresh.path());
+        assert!(m.stats.total_samples > 10);
+        let base = fresh.path().join("iso").join("iso").join("base");
+        assert!(base.join("sample.json").is_file(), "{base:?}");
+        assert!(
+            !stale.path().join("iso").join("iso").join("new").exists(),
+            "the run wrote into another run's directory"
+        );
+        // Criterion logs `Failed to access file .../base/sample.json` for the stale directory and carries on: the
+        // error is not fatal and the measurement is complete (the line in the log of issue #350 is this one)
+        let m = run(stale.path());
+        assert!(m.stats.total_samples > 10);
     }
 }
