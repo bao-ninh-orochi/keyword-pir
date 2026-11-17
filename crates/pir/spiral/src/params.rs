@@ -1,5 +1,5 @@
 // PORTED-FROM: interleaved-bff-pir crates/ibff-spiral/src/params.rs @ 7e440a716e416635608548d506045081bfbf953b (Apache-2.0)
-// Changed: `ibff_pir::Limits` and `SpiralError` become `keyword_pir_core::{Limits, Error, Result}`: `InvalidParams` -> `Error::invalid`, the allocation bound is `Error::TooLarge` (`Limits::check`); the docs no longer name `backend.rs` and `presets.rs`.
+// Changed: `ibff_pir::Limits` and `SpiralError` become `keyword_pir_core::{Limits, Error, Result}`: `InvalidParams` -> `Error::invalid`, the allocation bound is `Error::TooLarge` (`Limits::check`); the docs no longer name `backend.rs` and `presets.rs`. Phase 2: the range checks of `SpiralParams::with_limits` move into the new `SpiralConfig::validate` (same checks, same messages; the `2^g <= 2048` check uses the closed form `layout::g` instead of the parameter object), so that the wrapper validates a configuration without building a parameter object.
 
 //! `SpiralConfig` / `SpiralParams` — the validated Spiral parameter set the
 //! `AdditivePir` implementation runs on.
@@ -44,7 +44,7 @@
 //! # Related files
 //!
 //! `db.rs`, `noise.rs`; `spiral/params.rs` (the vendored parameter object). The
-//! `IndexPir` wrapper that consumes it is phase 2 of the port.
+//! `IndexPir` wrapper that consumes it is `SpiralPir` (`pir.rs`).
 
 use keyword_pir_core::{Error, Limits, Result};
 
@@ -80,6 +80,40 @@ pub struct SpiralConfig {
 }
 
 impl SpiralConfig {
+    /// Check every field against its range and the packed query against the ring: the checks of
+    /// [`SpiralParams::new`] that need no parameter object and no allocation.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidParams`] for a dimension or gadget out of range or a packed query that does
+    /// not fit one ring element (`2^g > 2048`).
+    pub fn validate(&self) -> Result<()> {
+        let bad = |what: &'static str| Err(Error::invalid(what));
+        if !(1..=4).contains(&self.n) {
+            return bad("n must be in 1..=4");
+        }
+        if !(1..=16).contains(&self.kappa) {
+            return bad("kappa must be in 1..=16");
+        }
+        if self.dim0 == 0 {
+            return bad("dim0 must be positive");
+        }
+        if self.nu2 > 24 {
+            return bad("nu2 must be at most 24");
+        }
+        let gadgets = [self.t_gsw, self.t_conv, self.t_exp_left, self.t_exp_right];
+        if gadgets.iter().any(|&t| !(1..=56).contains(&t)) {
+            return bad("every gadget length must be in 1..=56");
+        }
+        if !(MIN_Q2_BITS as u32..=36).contains(&self.q2_bits) {
+            return bad("q2_bits must be in 14..=36");
+        }
+        if crate::layout::g(self) > POLY_LEN.ilog2() as usize {
+            return bad("the packed query does not fit in one ring element (2^g > 2048)");
+        }
+        Ok(())
+    }
+
     /// The number of items of a database: `dim0 · 2^nu2`.
     pub fn num_items(&self) -> u64 {
         u64::from(self.dim0) << self.nu2
@@ -120,31 +154,7 @@ impl SpiralParams {
     ///
     /// As [`SpiralParams::new`].
     pub fn with_limits(config: SpiralConfig, limits: Limits) -> Result<Self> {
-        let bad = |what: &'static str| Err(Error::invalid(what));
-        if !(1..=4).contains(&config.n) {
-            return bad("n must be in 1..=4");
-        }
-        if !(1..=16).contains(&config.kappa) {
-            return bad("kappa must be in 1..=16");
-        }
-        if config.dim0 == 0 {
-            return bad("dim0 must be positive");
-        }
-        if config.nu2 > 24 {
-            return bad("nu2 must be at most 24");
-        }
-        let gadgets = [
-            config.t_gsw,
-            config.t_conv,
-            config.t_exp_left,
-            config.t_exp_right,
-        ];
-        if gadgets.iter().any(|&t| !(1..=56).contains(&t)) {
-            return bad("every gadget length must be in 1..=56");
-        }
-        if !(MIN_Q2_BITS as u32..=36).contains(&config.q2_bits) {
-            return bad("q2_bits must be in 14..=36");
-        }
+        config.validate()?;
 
         let nu1 = log2_ceil_usize(config.dim0 as usize);
         let kappa = config.kappa;
@@ -166,9 +176,8 @@ impl SpiralParams {
         let inner = p2
             .with_dim0(config.dim0 as usize)
             .ok_or_else(|| Error::invalid("dim0 and nu_1 are inconsistent"))?;
-        if inner.g() > inner.poly_len_log2 {
-            return bad("the packed query does not fit in one ring element (2^g > 2048)");
-        }
+        // `validate` checked `2^g <= 2048` from the configuration (`layout::g`); the parameter object agrees.
+        debug_assert_eq!(inner.g(), crate::layout::g(&config));
         let words = u128::from(config.num_items()) * u128::from(config.item_coefficients()) * 2; // u64 words counted as two u32 words
         let words = u64::try_from(words).unwrap_or(u64::MAX);
         limits.check("spiral database", words)?;

@@ -4,6 +4,8 @@
 // `keyword_pir_core::rand_core`); `rng.random::<u64>()` is `next_u64()`; the seeds are drawn by `random_seed`,
 // one `next_u32` per byte, which is the stream of rand 0.9's `random::<[u8; 32]>()`; the ternary secret is
 // shuffled by `crate::spiral::shuffle::shuffle` (the rand shuffle, same stream) instead of `SliceRandom`.
+// Phase 2: `Client` wipes its secret matrices on drop (`zeroize`; `Client::wipe`) and reports the bytes it holds
+// (`Client::resident_bytes`).
 // Errors are `keyword_pir_core::Error` instead of `SpiralError`: `LengthMismatch` -> `ShapeMismatch`,
 // `InvalidParams` -> `InvalidParams` (`Error::invalid`), `IndexOutOfRange` -> `IndexOutOfRange`. The
 // `ibff_spiral` paths of the kept header below are `keyword_pir_spiral` here.
@@ -49,6 +51,7 @@ use rand_chacha::ChaCha20Rng;
 use std::{iter::once, mem::size_of};
 use subtle::ConditionallySelectable;
 use subtle::ConstantTimeEq;
+use zeroize::Zeroize;
 
 pub type Seed = <ChaCha20Rng as SeedableRng>::Seed;
 pub const SEED_LENGTH: usize = 32;
@@ -329,7 +332,32 @@ fn decode_cache(params: &Params, sk_gsw: &PolyMatrixRaw) -> (Params, PolyMatrixN
     (q2_params, sk_gsw_q2_ntt)
 }
 
+impl Drop for Client {
+    fn drop(&mut self) {
+        self.wipe();
+    }
+}
+
 impl Client {
+    /// Overwrite every matrix that holds or derives from the secret keys with zeros (called on drop).
+    pub(crate) fn wipe(&mut self) {
+        self.sk_gsw.data.zeroize();
+        self.sk_reg.data.zeroize();
+        self.sk_gsw_full.data.zeroize();
+        self.sk_reg_full.data.zeroize();
+        self.sk_gsw_q2_ntt.data.zeroize();
+    }
+
+    /// Bytes of the secret-key matrices this client holds (the `u64` words of the five matrices).
+    pub fn resident_bytes(&self) -> u64 {
+        let words = self.sk_gsw.data.len()
+            + self.sk_reg.data.len()
+            + self.sk_gsw_full.data.len()
+            + self.sk_reg_full.data.len()
+            + self.sk_gsw_q2_ntt.data.len();
+        u64_of(words) * 8
+    }
+
     pub fn init(params: &Params) -> Self {
         let sk_gsw_dims = params.get_sk_gsw();
         let sk_reg_dims = params.get_sk_reg();

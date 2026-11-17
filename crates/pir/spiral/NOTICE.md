@@ -19,14 +19,19 @@ below the new ones. The upstream licence text is reproduced at the end of this f
 | `src/spiral/ntt.rs`, `arith.rs` | `src/spiral/<same>` | rand_core 0.10 in the tests only |
 | `src/spiral/discrete_gaussian.rs` | `src/spiral/discrete_gaussian.rs` | rand_core 0.10 `Rng`, `next_u64` |
 | `src/spiral/util.rs` | `src/spiral/util.rs` | rand_core 0.10 `SeedableRng` |
-| `src/spiral/client.rs` | `src/spiral/client.rs` | `R: CryptoRng`; shuffle and seed draws without `rand` (same stream); `keyword_pir_core::Error` |
+| `src/spiral/client.rs` | `src/spiral/client.rs` | `R: CryptoRng`; shuffle and seed draws without `rand` (same stream); `keyword_pir_core::Error`; the secret matrices are wiped on drop (`zeroize`) and `Client::resident_bytes` |
 | `src/spiral/server.rs` | `src/spiral/server.rs` | `keyword_pir_core::Error`; rand_core 0.10 in the tests |
-| `src/params.rs` | `src/params.rs` | `keyword_pir_core::{Limits, Error, Result}` |
-| `src/db.rs` | `src/db.rs` | input is `&CellMatrix`; `keyword_pir_core::Error` |
+| `src/params.rs` | `src/params.rs` | `keyword_pir_core::{Limits, Error, Result}`; the range checks are `SpiralConfig::validate` |
+| `src/db.rs` | `src/db.rs` | input is `&CellMatrix`; `keyword_pir_core::Error`; one doc line |
 | `src/noise.rs` | `src/noise.rs` | doc comments only |
 
-Not ported in phase 1: `backend.rs` (the `AdditivePir` implementation), `presets.rs`, `error.rs` (replaced by
-`keyword_pir_core::Error`), and the tests `backend_roundtrip.rs`, `presets.rs`, `keyword_e2e.rs`. The parts of
+Written for this crate, with no `PORTED-FROM` header: `src/pir.rs` (the `IndexPir` implementation, following the
+structure of the source's `backend.rs`, which implements the additive trait of `interleaved-bff-pir`), `src/layout.rs`,
+`src/wire.rs`, and `src/presets.rs`, whose constants are copied from the source's `presets.rs` (each cites its line).
+
+Not ported: `backend.rs` as such (its role is `src/pir.rs`, without the additive trait), the `presets.rs` modes
+`merge` and `partite` and the `d = 4` sets (the `d = 3` `full` sets are constants of `src/presets.rs`), `error.rs`
+(replaced by `keyword_pir_core::Error`), and the tests `backend_roundtrip.rs`, `presets.rs`, `keyword_e2e.rs`. The parts of
 `tests/free_first_dim.rs`, `tests/sum_before_switch.rs` and `tests/lemma_rlwe_spiral.rs` that need only the ported
 modules are in `tests/`, driven by the helper in `tests/common/mod.rs` instead of the trait.
 

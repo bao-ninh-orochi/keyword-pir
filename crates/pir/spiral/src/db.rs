@@ -1,5 +1,5 @@
 // PORTED-FROM: interleaved-bff-pir crates/ibff-spiral/src/db.rs @ 7e440a716e416635608548d506045081bfbf953b (Apache-2.0)
-// Changed: the input is `&CellMatrix` (`u16` elements, one record per matrix row of `omega = lanes * width` elements) instead of `ibff_pir::RecordMatrix`; errors are `keyword_pir_core::Error` (`Mismatch` for the modulus, `ShapeMismatch` for the row count and the width, `TooLarge` for the allocation bound); `SpiralView::width` is `omega`.
+// Changed: the input is `&CellMatrix` (`u16` elements, one record per matrix row of `omega = lanes * width` elements) instead of `ibff_pir::RecordMatrix`; errors are `keyword_pir_core::Error` (`Mismatch` for the modulus, `ShapeMismatch` for the row count and the width, `TooLarge` for the allocation bound); `SpiralView::width` is `omega`. Phase 2: one doc line names `SpiralPir` instead of the phase-2 wrapper.
 
 //! `SpiralDb` / `SpiralView` — the server's preprocessed database and the
 //! client's public view of it.
@@ -35,7 +35,7 @@
 //! # Related files
 //!
 //! `params.rs`, `spiral/server.rs` (`store_item`, `answer_partial`); the
-//! `IndexPir` wrapper (phase 2) is the user of this module.
+//! `IndexPir` wrapper `SpiralPir` (`pir.rs`) is the user of this module.
 
 use keyword_pir_core::{CellMatrix, Error, Result};
 

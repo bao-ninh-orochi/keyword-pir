@@ -17,6 +17,8 @@ workspace = true
 keyword-pir-core = { workspace = true }
 rand_chacha = { workspace = true }
 subtle = { workspace = true }
+zeroize = { workspace = true }
 
 [dev-dependencies]
+keyword-pir-testkit = { workspace = true }
 rand = { workspace = true }

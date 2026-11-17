@@ -1,6 +1,6 @@
 // PORTED-FROM: interleaved-bff-pir crates/ibff-spiral/src/noise.rs @ 7e440a716e416635608548d506045081bfbf953b (Apache-2.0)
 // Changed: doc comments only: the invariant about the presets (`tests/presets.rs` of the source, not ported) and the
-// related-files line (`presets.rs`, `docs/math/lemma-rlwe-spiral.md`) are reworded; the code and the tests are unchanged.
+// related-files line (`presets.rs`, `docs/math/lemma-rlwe-spiral.md`) are reworded; the code and the tests are unchanged. Phase 2: one more doc line (the per-preset values are checked in `tests/bounds.rs`).
 
 //! Noise estimators of the Spiral merge: the failure bound `log2 δ` of a
 //! parameter set when `d` pre-switch answers are summed.
@@ -44,8 +44,8 @@
 //!   `Params::estimate_log2_err_prob` exactly for a power-of-two first
 //!   dimension (tested).
 //! - The unit tests reproduce the reference values of the study's Python port
-//!   (`spiral_est.py`) at one configuration; the presets that carry the study's
-//!   per-preset values are not ported yet (phase 2).
+//!   (`spiral_est.py`) at one configuration; the study's per-preset values are
+//!   checked against `plan` in `tests/bounds.rs`.
 //!
 //! # Related files
 //!
