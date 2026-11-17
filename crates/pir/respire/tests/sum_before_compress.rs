@@ -22,6 +22,7 @@ use keyword_pir_core::rand_core::SeedableRng;
 use keyword_pir_respire::noise::{self, SumPoint};
 use keyword_pir_respire::respire;
 use keyword_pir_respire::respire::scheme::{Respire, RespireParamsExpanded};
+use keyword_pir_testkit::Tier;
 use rand_chacha::ChaCha20Rng;
 
 type Dev = respire!(DEV_PART);
@@ -39,7 +40,9 @@ fn pre_compress_noise_grows_like_sqrt_d_and_stays_below_the_estimate() {
     let recs = records(&mut rng, Dev::DB_SIZE);
     let db = Dev::encode_db(|i| Dev::record_from_coeffs(&recs[i]));
     let e_pre = noise::terms(&DEV_PART).pre;
-    let trials = 6u32;
+    // 6 trials per `d` at the Small and Heavy tiers (`KWPIR_TESTKIT_PROFILE`), 2 by default (an answer of the
+    // development shape takes about 0.3 s in the test profile). Same seed and assertions.
+    let trials = Tier::from_env().pick(2u32, 6, 6);
     let mut width_bits = Vec::new();
     for d in [1usize, 3, 4] {
         let mut total = 0.0;
@@ -88,7 +91,8 @@ fn summing_after_compress_overruns_the_budget_where_pre_compress_does_not() {
     let recs = records(&mut rng, Stress::DB_SIZE);
     let db = Stress::encode_db(|i| Stress::record_from_coeffs(&recs[i]));
     let d = 4usize;
-    let trials = 12;
+    // 12 trials at the Small and Heavy tiers, 4 by default (`KWPIR_TESTKIT_PROFILE`); same seed and assertions.
+    let trials = Tier::from_env().pick(4, 12, 12);
     let (mut bad_pre, mut bad_post, mut total) = (0usize, 0usize, 0usize);
     for _ in 0..trials {
         let mut expect = vec![0u32; 512];
