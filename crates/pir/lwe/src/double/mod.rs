@@ -19,7 +19,7 @@ use keyword_pir_core::num::u64_of;
 use keyword_pir_core::rand_core::CryptoRng;
 use keyword_pir_core::{
     BuildCtx, Caps, CellArray, DbShape, Error, IndexPir, Limits, MatrixShape, PirInfo, PirSetup,
-    PlainSpace, Plan, Profile, Result, Seed, Sizes, Work,
+    PlainSpace, Plan, Profile, Result, SecurityClaim, Seed, Sizes, Work,
 };
 
 use crate::params::MAX_LWE_DIM;
@@ -61,8 +61,10 @@ pub struct DoublePir {
 impl DoublePir {
     /// The catalogue id.
     pub const ID: &'static str = "double";
-    /// The default LWE dimension `n`: `log n = 10` in `params.csv` and Section 4.2 of the paper.
-    pub const DEFAULT_LWE_DIM: u32 = 1024;
+    /// The default LWE dimension `n`: 1088, the smallest multiple of 64 whose full lattice-estimator
+    /// minimum is at least 128.5 bits (129.44; `docs/security/results.md`, section 2.4, D145).
+    /// The paper and `params.csv` use `n = 1024`, which the same estimator puts at 121.53 bits.
+    pub const DEFAULT_LWE_DIM: u32 = 1088;
 
     /// DoublePIR over `space` at [`DoublePir::DEFAULT_LWE_DIM`].
     ///
@@ -558,8 +560,12 @@ impl IndexPir for DoublePir {
             caps: Caps::NONE,
             servers: 1,
             profile: Profile::Reference,
-            // The lead sets the claim after the lattice-estimator run (P2).
-            security: None,
+            // Only the default `n` has an estimate (`docs/security/results.md`, D145); every other `n`
+            // carries no claim, as for `LwePir` (D105).
+            security: (self.lwe_dim == Self::DEFAULT_LWE_DIM).then_some(SecurityClaim {
+                bits: 128.0,
+                assumption: "LWE, lattice-estimator 7d59f86 full (MATZOV) 129.4 bits at n = 1088 (D145)",
+            }),
         }
     }
 
