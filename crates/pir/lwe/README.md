@@ -142,3 +142,75 @@ paper-scale `noise_margin_*` probes are `#[ignore]`; run them in release, one at
 probes (canonical FrodoPIR cells at kappa 9, a cliff at 11); three probe the shipped centered
 FrodoPIR shapes of the AWS run (`lanepir-f` and `risepir-f` at kappa 10, `kpir-hash-f@256` at 11,
 clean at the recipe kappa and a cliff two bits above it).
+
+## DoublePIR (`DoublePir`)
+
+`DoublePir` is DoublePIR (Henzinger, Hong, Corrigan-Gibbs, Meiklejohn, Vaikuntanathan, USENIX Security 2023, Section 5;
+ePrint 2022/949; citation key `henzinger2023onesimple`), ported from `ahenzinger/simplepir` @ e9020b0 (MIT) into
+`src/double/` next to `LwePir`, which it does not touch. It implements `IndexPir` only (`Caps::NONE`): the second level
+decodes the first-level answer, so answers do not add and the answer is not `y = x . DB`. `kernel.rs` (`pir.c` and
+`matrix.go`), `protocol.rs` (`double_pir.go`) and `params.rs` (`params.go`, `database.go`) are ported files; `bounds.rs`
+(Theorem E.1) and `wire.rs` are written for the framework.
+
+| parameter | value | source |
+|---|---|---|
+| ciphertext modulus `q` | `2^32` (`u32` wrapping) | paper Appendix E.1, `params.csv` `log(q)` |
+| error | discrete Gaussian, sigma = 6.4; uniform secret | paper Appendix E.1, `params.csv` `sigma`; the samplers are `Simple`'s |
+| LWE dimension `n` | `DoublePir::DEFAULT_LWE_DIM = 1024`, `with_lwe_dim(n)` | `params.csv` `log(n) = 10`, paper Section 4.2; P2 may change the constant |
+| plaintext `p` | `2^kappa`, `kappa` in `1..=10` | the caller's; the reference picks a non-power-of-two `p` from `params.csv`. The packed database holds three 10-bit entries per word (`Basis = 10`, `Squishing = 3` in `database.go`), so `p <= 2^10` |
+| digits `delta` | `ceil(32 / kappa)` | `params.go`, `delta()` |
+| `Delta` | `2^(32 - kappa)` | `params.go`, `Delta()` |
+| database `(l, m)` | `l * m >= N w`, `w | l`, `m >= 64 n` | `database.go` `ApproxDatabaseDims`, `COMP_RATIO = 64` in `double_pir.go` |
+| `X` | `w` (a record is `w` rows of one column) | `SetupDB` sets `X = Ne` |
+
+Layout: cell `i` is the `w` rows `(i / m) w ..` of column `i % m` of the `l x m` database, so the arrangement is
+`rho = l / w` rows, `L = m` lanes, width `w` and the index bound is `rho * m` (indices in `[N, rho m)` read zero
+padding). `plan(shape)` computes `(l, m)` from `N`, `w` and `n` alone (law I4). The matrices `A1` (`m x n`) and `A2`
+(`l/w x n`) are expanded by ChaCha20 from `ctx.seed().derive("lwe/double-a1")` and `("lwe/double-a2")`.
+
+### Sizes (bytes, asserted against the wire)
+
+With `delta = ceil(32 / kappa)`, `rho = l / w`, `m3 = ceil(m / 3)`, `rho3 = ceil(rho / 3)`:
+
+| quantity | size |
+|---|---|
+| query | `4 (m + rho)`: `q1` and `q2`, unpadded (`encoded_len` adds two 4-byte counts) |
+| answer | `4 delta w (2 n + 1)`: `h1` (`delta w x n`), `a2` (`w n delta`), `h2` (`delta w`); three counts |
+| hint `H2` | `4 w n delta n` |
+| public | `84 + 4 w n delta n` (20-byte header with flavor 3, two 32-byte matrix seeds, hint); one count |
+| server resident | `4 (l m3 + w n delta rho3 + 3 n rho3)`: packed database, packed `H1'`, transposed padded `A2` |
+| client resident | `4 (m + rho) n + hint` while `A1` and `A2` are resident |
+
+The hint grows with `w` (the reference runs the scheme once per element of a record: `X = Ne`); at `w = 235`, `kappa = 9`,
+`n = 1024` it is 3.94 GB, at `w = 918` it is 15.4 GB and `setup` refuses it under `Limits::DEFAULT` (2^31 words) before
+allocating; `plan` still reports it (a hint above `u32::MAX` words is refused at plan, as for `LwePir`). Work per run of
+Answer: `l m + delta l (2 n + 1)` multiply-adds, on a packed database of `l m3` words.
+
+### Correctness bound
+
+`Plan.bounds.paper` (label `gaussian`) is the union bound of the proof of Theorem E.1 (Appendix E.2), for a record of `w`
+elements: `w` first-level reads over rows of length `m` and `w delta (n + 1)` second-level reads over rows of length
+`l / w`, each tail `2 exp(-Delta^2 / (2 sigma^2 p^2 r))` for a row of length `r` with entries in `[-p/2, p/2)` (the
+centered Gaussian tail of the table above). For `w = 1` and `l = m` it is the paper's equation (3),
+`(delta (n + 1) + 1) 2 exp(-Delta^2 / (2 sigma^2 p^2 m))`. `delta_lin = delta` (one Answer decodes the reads of one record
+and nothing else); `bounds.alt` is `None`. At the rows of `params.csv` (`n = 1024`, `l = m = 2^(log m)`) the largest `p`
+with failure at most `2^-40` is `p_double` or `p_double + 1` (test
+`params_csv_double_rows_agree_with_the_bound`); the paper's table after Theorem E.1 (`p = 929, 781, 657, 464, 328, 231` at
+`N = 2^26 .. 2^42`) meets `2^-40` and `p + 2` does not. At `N = 10^6`, `kappa = 9`, `n = 1024`: `-63.3` at `w = 235`
+(`l = 3760`, `m = 65536`) and `-61.3` at `w = 918` (`l = 14688`, `m = 65536`).
+
+### LWE samples (for the security estimate)
+
+Level 1 exposes `m` samples (the rows of `A1`, one query `q1 = A1 s1 + e1 + ..`), level 2 exposes `l / w` samples (the rows of
+`A2`); each query uses a fresh secret per level. At `N = 10^6` both widths have `m = 65536` and `l / w = 16`.
+
+### Security claim
+
+`PirInfo.security` is `None` until the lattice-estimator run of P2.
+
+### What is not ported
+
+Batching (`batch_index`, the list of second-level queries), the packing branch of `Num_DB_entries`, the compressed-state
+variants, the benchmarks and the Go samplers; `PickParams` (the non-power-of-two `p`). Threads: setup is single-threaded.
+`client_init` expands `A1` and `A2` on the first query under `Limits::DEFAULT`; `client_init_with_limits` sets another. The
+secrets of a query state are wiped on drop and no `Debug` prints them.
