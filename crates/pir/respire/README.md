@@ -6,13 +6,24 @@ author's scalar, safe, single-threaded port in `interleaved-bff-pir` (`crates/ib
 Provenance: `NOTICE.md`, `ported.lock`, the `PORTED-FROM` header of each ported file.
 
 Nothing here is registered in the catalogue yet (a later serial PR). Catalogue id `respire`, citation key
-`burton2024respire`, `security: None` (the security ruling is pending).
+`burton2024respire`, `security: Some(128 bits, RLWE, lattice estimator 7d59f86 full (MATZOV) >= 128.5, P10)` for every shape
+of this crate (the claim is present exactly at the P10 widths below, `src/pir.rs::security_claim`).
 
 ## Parameters (PROVISIONAL)
 
-All numbers are the parameter study's, copied in `src/presets.rs` (one place; line citations of ibff `presets.rs`
-there). They are not a security-reviewed set. The lattice part follows the paper (Sec. 4.1, Table 3): ring
-`D1 = 2048`, `Q1 = 268369921 * 249561089` (about 2^55.9), error width 9.9, RLWE/GSW secret uniform over `[-7, 7]`,
+The numbers are the parameter study's, copied in `src/presets.rs` (one place; line citations of ibff `presets.rs`
+there), except the two error distributions, which follow the security ruling P10 (the full lattice estimator,
+commit 7d59f86, `RC.MATZOV`, at least 128 bits; `reports/S0-security.md` sections 3.2 and 5.2). The lattice part
+follows the paper (Sec. 4.1, Table 3): ring `D1 = 2048`, `Q1 = 268369921 * 249561089` (about 2^55.9), RLWE/GSW
+secret uniform over `[-7, 7]`. **Ring-1 error (and the vectorisation key's secret and error): width 11.279828,
+standard deviation 4.5, 128.77 bits** (the paper and the study: width 9.9, 127.97). **Ring 2 at `D2 = 512`
+(`Q2 = 16760833`): secret and error width 275.73, standard deviation 110, 129.65 bits** (the paper and the study:
+width 253.6, 127.89); the `D2 = 2048` sets keep width 2.001 (355 bits). The widths are rounded up to the next
+millionth. The gadget lengths and the dev and toy shapes do not enter the estimate (the dev and toy shapes share the
+`D2 = 512` ring parameters). The estimators ignore the key-dependent (circular) part of the paper's assumption.
+Correctness (`log2 delta` of one answer before Compress, old widths -> P10 widths): `L256D3Full` -70.6 -> -55.7,
+`L256D4Full` -82.9 -> -65.8, `L1024D3Full` -112.3 -> -88.4, `L1024D4Full` -114.0 -> -89.9, `DevShape` -79.6 -> -63.0,
+`ToyShape` -102.0 -> -82.6; all below -40 (`tests/p10_params.rs`).
 `p = 32` (`kappa = 5`, ibff's D23). The gadget lengths are the study's re-tuning, not the paper's Table 5
 (`T_PROJ_LONG = 26` instead of 20, `T_RLWE_TO_GSW = 3` instead of 4, `T_GSW = 9` instead of 8, `p = 32` instead of 16).
 

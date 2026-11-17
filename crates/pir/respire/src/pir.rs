@@ -41,8 +41,8 @@ use keyword_pir_core::num::u64_of;
 use keyword_pir_core::rand_core::CryptoRng;
 use keyword_pir_core::{
     BoundForm, BuildCtx, Caps, CellArray, DbShape, Error, IndexPir, Limits, Log2Prob, MatrixShape,
-    PirBounds, PirInfo, PirSetup, PlainSpace, Plan, Profile, Result, Sizes, Wire, Work,
-    wire_struct,
+    PirBounds, PirInfo, PirSetup, PlainSpace, Plan, Profile, Result, SecurityClaim, Sizes, Wire,
+    Work, wire_struct,
 };
 use std::marker::PhantomData;
 
@@ -51,6 +51,38 @@ const SALT: &str = "respire/salt";
 
 /// Payload bytes of [`RespirePublic`]: shape id 8, cells 8, width 4, salt 8.
 const PUBLIC_BYTES: u64 = 28;
+
+/// The security claim of a shape type (P10): present exactly when its lattice parameters are the ones the full
+/// lattice estimator (commit 7d59f86, `RC.MATZOV`) put at 128.77 bits (ring 1: `D1 = 2048`, `Q1`, secret uniform over
+/// `[-7, 7]`, error and vectorisation key of width 11.279828 = std 4.5) and 129.65 bits (ring 2 at `D2 = 512`: secret
+/// and error width 275.73 = std 110) or 355 bits (`D2 = 2048`, `Q2 = 249857`, width 2.001); see
+/// `reports/S0-security.md` sections 3.2 and 5.2. The widths are written out here on purpose, so that changing a
+/// preset cannot keep the claim by itself. The claim is the lattice assumption only: the key-dependent (circular)
+/// part of the paper's assumption is not modelled by any estimator, and the gadget lengths do not enter. The
+/// development and toy shapes use the `D2 = 512` ring parameters, hence carry the claim too.
+fn security_claim<S: RespireShape>() -> Option<SecurityClaim> {
+    const RING1_WIDTH: u64 = 11_279_828;
+    let p = S::params();
+    let ring1 = p.D1 == 2048
+        && p.Q1A == 268_369_921
+        && p.Q1B == 249_561_089
+        && p.SECRET_BOUND == 7
+        && p.ERROR_WIDTH_MILLIONTHS == RING1_WIDTH
+        && p.ERROR_WIDTH_VEC_MILLIONTHS == RING1_WIDTH
+        && p.SECRET_WIDTH_VEC_MILLIONTHS == RING1_WIDTH;
+    let ring2 = |d2: usize, q2: u64, width: u64| {
+        p.D2 == d2
+            && p.Q2 == q2
+            && p.ERROR_WIDTH_COMPRESS_MILLIONTHS == width
+            && p.SECRET_WIDTH_COMPRESS_MILLIONTHS == width
+    };
+    (ring1 && (ring2(512, 16_760_833, 275_730_000) || ring2(2048, 249_857, 2_001_000))).then_some(
+        SecurityClaim {
+            bits: 128.0,
+            assumption: "RLWE, lattice-estimator 7d59f86 full (MATZOV) >= 128.5 (P10)",
+        },
+    )
+}
 
 /// The Respire `IndexPir` for the shape type `S` (see [`crate::presets`]).
 pub struct RespirePir<S: RespireShape> {
@@ -357,8 +389,7 @@ impl<S: RespireShape> IndexPir for RespirePir<S> {
             caps: Caps::HINTLESS.union(Caps::CLIENT_KEYS),
             servers: 1,
             profile: Profile::Reference,
-            // Pending the security ruling P10: no claim is made.
-            security: None,
+            security: security_claim::<S>(),
         }
     }
 

@@ -42,7 +42,8 @@ fn metadata() {
     assert!(info.caps.contains(keyword_pir_core::Caps::CLIENT_KEYS));
     assert!(info.caps.contains(keyword_pir_core::Caps::HINTLESS));
     assert!(!info.caps.contains(keyword_pir_core::Caps::ADDITIVE));
-    assert!(info.security.is_none());
+    // P10: the claim is present at the P10 parameters (`tests/p10_params.rs` has the control).
+    assert_eq!(info.security.map(|c| c.bits), Some(128.0));
     assert!(pir.requires_equal_parts());
     assert_eq!(
         pir.client_init(&setup(&pir, 5, 3, 1).0.public)

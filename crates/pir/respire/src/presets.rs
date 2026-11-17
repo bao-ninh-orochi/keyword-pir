@@ -6,7 +6,9 @@
 //   each set (the whole array, one database); the keyword modes `merge` and `partite` are not an index PIR's
 //   business. `DevShape` is the dev set at the shape the study calls its `merge`/`partite` shape (64, 4); `ToyShape` (8, 1) is
 //   new, for the conformance suites.
-//   `Limits` is `keyword_pir_core::Limits`. PROVISIONAL (lead ruling P10 pending): every number below.
+//   `Limits` is `keyword_pir_core::Limits`. PROVISIONAL (lead ruling P10: the lattice estimator, see below): every
+//   number below. P10 change: the ring-1 error width 9.9 becomes 11.279828 (std 4.5) and the ring-2 secret and
+//   error width of the `D2 = 512` sets 253.6 becomes 275.73 (std 110); the sets with `D2 = 2048` are unchanged.
 
 //! The Respire parameter sets and shape types the `IndexPir` wrapper is built for.
 //!
@@ -16,8 +18,11 @@
 //! `interleaved-bff-pir` (`presets.rs` @ 7e440a7), not a security-reviewed set. Lines cited below are that file's.
 //! They are kept in this one module so that a ruling on the security instance changes only this file.
 //!
-//! - Ring `D1 = 2048`, `Q1 = Q1A * Q1B = 268369921 * 249561089` (about 2^55.9), error width 9.9, RLWE/GSW secret
-//!   uniform over `[-7, 7]` (`SECRET_BOUND = 7`): lines 62-75; paper Sec. 4.1, Table 3.
+//! - Ring `D1 = 2048`, `Q1 = Q1A * Q1B = 268369921 * 249561089` (about 2^55.9), error width 11.279828 (std 4.5; the
+//!   study and the paper have 9.9), RLWE/GSW secret uniform over `[-7, 7]` (`SECRET_BOUND = 7`): lines 62-75; paper
+//!   Sec. 4.1, Table 3. The `D2 = 512` sets have a ring-2 secret and error of width 275.73 (std 110; the study and
+//!   the paper have 253.6). Both are P10: the lattice estimator's full cost (`reports/S0-security.md` section 5.2)
+//!   gives 128.77 and 129.65 bits (the study's widths 127.97 and 127.89).
 //! - Gadget lengths `T_PROJ_SHORT = 5`, `T_PROJ_LONG = 26`, `T_RLWE_TO_GSW = 3`, `T_VECTORIZE = 2` (the study's
 //!   re-tuning; the paper's Table 5 has 4, 20, 4 and `T_GSW = 8` for `p = 16`), `p = 32`.
 //! - Per set `T_GSW`, `D3 = D2`, `Q2`, `Q3` and the compression width: the `SharedSet` literals below.
@@ -39,8 +44,11 @@ pub const Q1A: u64 = 268369921;
 pub const Q1B: u64 = 249561089;
 /// Ring dimension `D1` of `R_{Q1}` (line 71).
 pub const D1: usize = 2048;
-/// Error width of the encodings, in millionths: 9.9 (line 73).
-pub const ERROR_WIDTH_MILLIONTHS: u64 = 9_900_000;
+/// Error width of the encodings (ring 1) and of the vectorisation key, in millionths: 11.279828 = 4.5 * sqrt(2 pi),
+/// i.e. standard deviation 4.5. P10: the full lattice estimator (commit 7d59f86, MATZOV) gives 128.77 bits for it
+/// (`reports/S0-security.md` section 5.2, row `v_rs1_err4.5`); the study's 9.9 (std 3.95) gives 127.97. The
+/// vectorisation key's secret and error use the same width (set 2a' of the same report).
+pub const ERROR_WIDTH_MILLIONTHS: u64 = 11_279_828;
 /// Bound `B` of the RLWE/GSW secret, uniform over `[-B, B]` (line 75; P7).
 pub const SECRET_BOUND: u64 = 7;
 
@@ -67,9 +75,9 @@ pub struct SharedSet {
     pub q2: u64,
     /// Final modulus `Q3`.
     pub q3: u64,
-    /// Error width of the compression key, in millionths.
+    /// Error width of the compression key, in millionths (`D2 = 512`: 275.73 = 110 * sqrt(2 pi), std 110, P10).
     pub error_width_compress_millionths: u64,
-    /// Width of the compression target secret, in millionths.
+    /// Width of the compression target secret, in millionths (as the error width).
     pub secret_width_compress_millionths: u64,
 }
 
@@ -117,8 +125,11 @@ pub const L256_D3: SharedSet = SharedSet {
     d2: 512,
     q2: 16760833,
     q3: 512,
-    error_width_compress_millionths: 253600000,
-    secret_width_compress_millionths: 253600000,
+    // P10: ring 2 (`D2 = 512`, `Q2 = 16760833`), secret and error discrete Gaussian of std 110 = width 275.73: 129.65
+    // bits (`reports/S0-security.md` section 5.2, row `v_rs2_512_err110.0`); the study's width 253.6 (std 101.17)
+    // gives 127.89.
+    error_width_compress_millionths: 275_730_000,
+    secret_width_compress_millionths: 275_730_000,
 };
 
 /// `respire-l256-d4`: 256-byte values, `d = 4` (lines 440-453).
