@@ -14,6 +14,9 @@ mod pir;
 mod server;
 mod utils;
 
+#[cfg(test)]
+mod protocol_tests;
+
 pub use client::{Client as Rms24Client, QueryState as Rms24State};
 pub use messages::{Query as Rms24Query, Response as Rms24Answer};
 pub use params::{MAX_BLOCK_SIZE, Params as Rms24Params};
