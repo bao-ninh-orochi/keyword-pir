@@ -6,7 +6,10 @@
 // ids `Client::generate_hints` discards; the database padded to whole blocks stays below `u32::MAX` entries
 // (`u32::MAX` marks "no extra index"). `entry_size` is the packed byte length of one cell. `math.ceil(math.sqrt(n))`
 // is integer arithmetic (`ceil_sqrt`). `__repr__` is a derived `Debug`. `padded_entries` is new (the spec computes
-// `num_blocks * block_size` in `Server.__init__`). Unit tests are new.
+// `num_blocks * block_size` in `Server.__init__`). DEVIATION FROM THE SPEC: the default number of backup hints is
+// the paper's `0.5 * num_reg_hints` (Algorithm 4 "M main hints and 0.5M pairs of backup hints", Sec. 3.4:
+// `lambda sqrt(N) / 2` pairs, `lambda sqrt(N) / 2` queries per offline phase), rounded up, not the spec's
+// `num_reg_hints` (twice the paper's). Unit tests are new.
 
 //! Parameters of the RMS24 single-server scheme.
 //!
@@ -19,7 +22,9 @@
 //! - `security_param`: the statistical parameter `lambda`, which sets the number of regular hints.
 //! - `entry_size`: bytes per entry.
 //! - `num_reg_hints`: the regular hints, `security_param * block_size`.
-//! - `num_backup_hints`: the backup hints (default `num_reg_hints`); it is the number of queries per offline phase.
+//! - `num_backup_hints`: the backup hints; it is the number of queries per offline phase. The default is the paper's
+//!   `num_reg_hints / 2` rounded up (RMS24 Algorithm 4 and Sec. 3.4: `0.5 lambda sqrt(N)` pairs of backup hints); the
+//!   spec's default is `num_reg_hints`.
 use keyword_pir_core::{Error, Result};
 
 /// Largest `block_size`: the offsets of a query are `u16`, so a block has at most `2^16` entries.
@@ -44,7 +49,8 @@ impl Params {
     ///
     /// `block_size` defaults to `ceil(sqrt(num_entries))` rounded up to a power of 2 (SEC: a power of 2 avoids
     /// modular bias in `offset_in_block`); a given `block_size` must be a power of 2 in `1..=2^16`. `num_backup_hints`
-    /// defaults to the number of regular hints, `security_param * block_size`.
+    /// defaults to half the number of regular hints, `ceil(security_param * block_size / 2)` (the paper's
+    /// `0.5 lambda sqrt(N)`, RMS24 Sec. 3.4; the spec uses all of them).
     pub fn new(
         num_entries: u64,
         entry_size: usize,
@@ -112,10 +118,11 @@ impl Params {
 
         // Number of regular hints: this ensures high probability of finding a hint for any target.
         let num_reg_hints = u64::from(security_param) * u64::from(block_size);
-        // Default num_backup_hints: num_reg_hints.
+        // Default num_backup_hints: the paper's 0.5 * num_reg_hints (RMS24 Algorithm 4, Sec. 3.4). The spec's
+        // default is num_reg_hints: a deliberate deviation.
         let num_backup_hints = match num_backup_hints {
             Some(q) => u64::from(q),
-            None => num_reg_hints,
+            None => num_reg_hints.div_ceil(2),
         };
         let total = num_reg_hints + num_backup_hints;
         if num_reg_hints > MAX_TOTAL_HINTS || total > MAX_TOTAL_HINTS {
@@ -244,14 +251,19 @@ mod tests {
 
     #[test]
     fn defaults_follow_the_spec_readme() {
-        // README example: 1000 entries -> block_size 32, num_blocks 32, num_reg_hints 4096 (lambda 128).
+        // The spec's README example: 1000 entries -> block_size 32, num_blocks 32, num_reg_hints 4096 (lambda 128).
         let p = Params::new(1000, 32, 128, None, None).unwrap();
         assert_eq!(
             (p.block_size(), p.num_blocks(), p.num_reg_hints()),
             (32, 32, 4096)
         );
-        assert_eq!(p.num_backup_hints(), 4096);
-        assert_eq!(p.num_total_hints(), 8192);
+        // Backup hints: the paper's half (the spec would give 4096).
+        assert_eq!(p.num_backup_hints(), 2048);
+        assert_eq!(p.num_total_hints(), 6144);
+        assert_eq!(
+            Params::new(1, 1, 1, None, None).unwrap().num_backup_hints(),
+            1
+        );
         assert_eq!(p.select_output_bits(), 6 + 8);
     }
 

@@ -14,7 +14,7 @@ AI-generated and unreviewed; only the core is ported and the tests are not.
 
 | File | Source (`pir/rms24/`) | Changes |
 |---|---|---|
-| `src/params.rs` | `params.py` | typed `Error`s; checked `u64`/`u32` arithmetic; `block_size <= 2^16` (`u16` offsets); hint counts bounded; `padded_entries` |
+| `src/params.rs` | `params.py` | typed `Error`s; checked `u64`/`u32` arithmetic; `block_size <= 2^16` (`u16` offsets); hint counts bounded; `padded_entries`; default backup hints `ceil(num_reg_hints / 2)` (the paper's, not the spec's `num_reg_hints`) |
 | `src/utils.rs` | `utils.py` | PRF key drawn from the caller's `rng`, redacted `Debug`; `xor_bytes` in place; slices instead of lists; known-answer tests |
 | `src/messages.rs` | `messages.py` | `Query` and `Response` implement `Wire` (`u16` offsets); `EntryUpdate` not ported |
 | `src/server.rs` | `server.py` | flat packed database; one query per call; the query is validated before it indexes anything; `update_entries` not ported |

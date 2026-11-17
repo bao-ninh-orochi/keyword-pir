@@ -75,7 +75,7 @@ fn offline_phase_stores_the_subset_parities() {
     let p = c.params();
     assert_eq!(
         (p.block_size(), p.num_blocks(), p.num_reg_hints()),
-        (8, 8, 1024)
+        (8, 8, 1424) // 178 * 8
     );
     check_hint_invariants(c, srv);
     // Backup hints: the low half is the parity of the blocks below the cutoff, the high half of the others.
@@ -155,7 +155,9 @@ fn recover_refreshes_hints_and_keeps_them_correct() {
         flips_true > 0 && flips_false > 0,
         "{flips_true} {flips_false}"
     );
-    assert_eq!(s.client.remaining_queries(), 1024 - 64);
+    // N = 64: B = 8, so Q = ceil(178 * 8 / 2) = 712 (the paper's half of the regular hints)
+    assert_eq!(s.client.params().num_backup_hints(), 712);
+    assert_eq!(s.client.remaining_queries(), 712 - 64);
 }
 
 /// The same index over and over: after the original hints containing it are used up, the promoted hints (whose
@@ -336,12 +338,20 @@ fn smoke_no_key_in_wire() {
     }
 }
 
-/// Plan numbers at the sizes of the README (a pure function of the shape; nothing is built).
+/// Plan numbers at the sizes of the README (a pure function of the shape; nothing is built): the default lambda
+/// (178) and the spec's 128 and the paper implementation's 80.
 #[test]
 fn plan_at_one_million_cells() {
-    let pir = Rms24Pir::new(8).unwrap();
     let space = PlainSpace::pow2(8).unwrap();
-    for (width, e) in [(256u32, 256u64), (1024, 1024)] {
+    // B = 1024, nb = 978 (977 blocks made even); M = lambda * B, Q = M / 2
+    let (b, nb) = (1024u64, 978u64);
+    for (lambda, width, e) in [
+        (Rms24Pir::DEFAULT_LAMBDA, 256u32, 256u64),
+        (Rms24Pir::DEFAULT_LAMBDA, 1024, 1024),
+        (128, 256, 256),
+        (Rms24Pir::PAPER_IMPLEMENTATION_LAMBDA, 256, 256),
+    ] {
+        let pir = Rms24Pir::new(8).unwrap().with_lambda(lambda);
         let plan = pir
             .plan(&DbShape {
                 cells: 1_000_000,
@@ -349,20 +359,66 @@ fn plan_at_one_million_cells() {
                 space,
             })
             .unwrap();
-        // B = 1024, nb = 978 (977 blocks made even), M = Q = 128 * 1024
-        let (b, nb, m) = (1024u64, 978u64, 131_072u64);
+        let m = u64::from(lambda) * b;
+        let q = m / 2;
         assert_eq!(plan.sizes.query, nb.div_ceil(8) + nb); // 123 + 978 = 1101
         assert_eq!(plan.sizes.query, 1101);
         assert_eq!(plan.sizes.answer, 2 * e);
         assert_eq!(plan.sizes.server_resident, nb * b * e);
-        assert_eq!(plan.sizes.client_resident, 32 + 2 * m * (e + 17) + m * e);
+        assert_eq!(plan.sizes.client_resident, 32 + (m + q) * (e + 17) + q * e);
         assert_eq!(plan.sizes.public, 36);
         assert_eq!(plan.work.cells_processed, nb);
         // exact failure probability vs. the paper's e^(-lambda/2) bound
-        let paper = -(128.0 / 2.0) / std::f64::consts::LN_2;
+        let paper = -(f64::from(lambda) / 2.0) / std::f64::consts::LN_2;
         let got = plan.bounds.paper.delta.log2();
         assert!(got <= paper && got > paper - 2.0, "{got} vs {paper}");
+        assert_eq!(plan.bounds.paper.delta_lin, plan.bounds.paper.delta);
         assert_eq!(plan.bounds.paper.label, "statistical");
+        // the 128-bit claim is made exactly when the failure target is met
+        assert_eq!(
+            pir.info().security.is_some(),
+            lambda >= Rms24Pir::DEFAULT_LAMBDA
+        );
+        assert_eq!(got <= -128.0, lambda >= Rms24Pir::DEFAULT_LAMBDA);
+    }
+}
+
+/// The default lambda is the smallest one whose bound reaches 2^-128: the paper's `e^(-lambda/2)` at 178 does, at
+/// 177 it does not, and the exact per-query failure of `plan` is below the paper's for every shape, so the claim
+/// holds for every `N`, `B`.
+#[test]
+fn default_lambda_is_the_smallest_that_reaches_the_target() {
+    let target = 128.0;
+    let paper_bits = |lambda: u32| f64::from(lambda) / 2.0 / std::f64::consts::LN_2;
+    assert_eq!(
+        f64::from(Rms24Pir::DEFAULT_LAMBDA),
+        (2.0 * target * std::f64::consts::LN_2).ceil()
+    );
+    assert!(paper_bits(Rms24Pir::DEFAULT_LAMBDA) >= target);
+    assert!(paper_bits(Rms24Pir::DEFAULT_LAMBDA - 1) < target);
+    let space = PlainSpace::pow2(8).unwrap();
+    let pir = Rms24Pir::new(8).unwrap();
+    for cells in [
+        1u64,
+        2,
+        3,
+        7,
+        64,
+        1000,
+        4097,
+        65_536,
+        1_000_000,
+        1 << 24,
+        1 << 31,
+    ] {
+        let plan = pir
+            .plan(&DbShape {
+                cells,
+                width: 1,
+                space,
+            })
+            .unwrap();
+        assert!(plan.bounds.paper.delta.log2() <= -target, "N = {cells}");
     }
 }
 
@@ -418,5 +474,14 @@ fn public_describes_the_instance() {
     );
     let info = pir.info();
     assert!(info.caps.contains(keyword_pir_core::Caps::STATEFUL_CLIENT));
-    assert!(info.security.is_none());
+    // the default lambda reaches the 2^-128 target, so the 128-bit claim is made
+    assert_eq!(info.security.map(|c| c.bits), Some(128.0));
+    assert!(
+        Rms24Pir::new(8)
+            .unwrap()
+            .with_lambda(128)
+            .info()
+            .security
+            .is_none()
+    );
 }

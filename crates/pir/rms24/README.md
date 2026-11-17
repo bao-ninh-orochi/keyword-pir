@@ -35,18 +35,22 @@ XOR-linear (tested).
 
 | Parameter | Value | Source |
 |---|---|---|
-| `lambda` (`security_param`) | 128 | the spec's default `params.py`; ruling P8 (the author asked for 128 bits; the paper says a failure can leak) |
+| `lambda` (`security_param`) | 178 (`Rms24Pir::DEFAULT_LAMBDA`) | ruling P8 as amended: the smallest `lambda` with per-query failure at most `2^-128`; derived below. `with_lambda(128)` is the spec's default, `with_lambda(80)` the paper's implementation (Sec. 4.1) |
 | PRF | SHAKE-256 of `key ‖ label ‖ hint_id ‖ block` (`u32` little endian), 32-byte key | spec `utils.py` (`PRF`); the `shake` crate, `Shake256` |
 | `B` (`block_size`) | `ceil(sqrt(N))` rounded up to a power of 2, at most `2^16` | spec `params.py`; the cap is ours (offsets are `u16`) |
 | `nb` (`num_blocks`) | `ceil(N / B)`, made even | spec `params.py` |
 | regular hints `M` | `lambda * B` | spec `params.py`; paper Sec. 3.4 (`lambda * sqrt(N)`) |
-| backup hints `Q` | `M` by default (settable) | spec `params.py` (`num_backup_hints`) |
+| backup hints `Q` | `ceil(M / 2)` by default (settable with `with_backup_hints`) | the paper: Algorithm 4 and Sec. 3.4, `0.5 lambda sqrt(N)` pairs of backup hints. **The spec's default is `M` (twice the paper's); we deviate from the spec here** |
 | select width | `bit_length(nb) + 8` bits | spec `params.py` (`select_output_bits`) |
 
-The budget `Q` is exactly the number of queries one offline phase serves. The spec's default is `Q = lambda * B`, which
-is twice the paper's `0.5 * lambda * sqrt(N)` at `B = sqrt(N)` (the spec stores a pair of parities per backup hint and
-`lambda * B` of them; the paper stores `lambda * sqrt(N) / 2` pairs). We follow the spec; `with_backup_hints` sets another
-budget.
+The default `lambda` is derived, not chosen: the failure bound is `e^(-lambda / 2)` (paper Sec. 3.5, Lemma 1) and the
+exact value `plan` reports is below it for every `N`, so `e^(-lambda / 2) <= 2^-128` needs `lambda >= 2 * 128 * ln 2 =
+177.45`, i.e. 178 (`Rms24Pir::DEFAULT_LAMBDA` computes it from the target; a test checks that 177 misses and 178 reaches
+it, for shapes from 1 to `2^31` cells). The paper's implementation uses 80 (about `2^-58`), the spec 128 (about `2^-92.5`).
+
+The budget `Q` is exactly the number of queries one offline phase serves. The default follows the paper (`0.5 * lambda *
+sqrt(N)`, here `ceil(lambda * B / 2)` because `B >= sqrt(N)` is a power of 2); the spec's default `Q = lambda * B` is twice
+that and is not used. `with_backup_hints` sets another budget.
 
 **Hint ids.** The spec marks a hint whose cutoff collides at the median (probability below `2^-8`) as invalid and keeps
 the dead slot; the paper (Sec. 4.1) says to discard it. Here the offline phase discards it and takes the next hint id,
@@ -74,12 +78,19 @@ by hand: amortized over the budget it is `nb B e / Q` bytes per query.
 
 Server work: one run of `Answer` XORs one cell of each of `nb` blocks, `Work.cells_processed = nb`, no multiply-adds.
 
-At `N = 10^6` cells, `kappa = 8`, `lambda = 128` (`B = 1024`, `nb = 978`, `M = Q = 131072`), from `plan`:
+At `N = 10^6` cells, `kappa = 8` (`B = 1024`, `nb = 978`), from `plan`; `M = lambda * 1024`, `Q = M / 2`:
 
-| cell | query | answer | client storage | server (padded DB) | queries per offline phase | per-query failure (log2) |
-|---|---|---|---|---|---|---|
-| 256 B (`w = 256`) | 1101 | 512 | 105 119 776 (105.1 MB) | 256 376 832 | 131 072 | -92.54 |
-| 1024 B (`w = 1024`) | 1101 | 2048 | 407 109 664 (407.1 MB) | 1 025 507 328 | 131 072 | -92.54 |
+| lambda | cell | query | answer | client storage | server (padded DB) | queries per offline phase | per-query failure (log2) |
+|---|---|---|---|---|---|---|---|
+| 178 (default) | 256 B (`w = 256`) | 1101 | 512 | 97 971 232 (98.0 MB) | 256 376 832 | 91 136 | -128.69 |
+| 178 (default) | 1024 B (`w = 1024`) | 1101 | 2048 | 377 941 024 (377.9 MB) | 1 025 507 328 | 91 136 | -128.69 |
+| 128 (spec) | 256 B | 1101 | 512 | 70 451 232 (70.5 MB) | 256 376 832 | 65 536 | -92.54 |
+| 128 (spec) | 1024 B | 1101 | 2048 | 271 777 824 (271.8 MB) | 1 025 507 328 | 65 536 | -92.54 |
+| 80 (paper implementation) | 256 B | 1101 | 512 | 44 032 032 (44.0 MB) | 256 376 832 | 40 960 | -57.84 |
+| 80 (paper implementation) | 1024 B | 1101 | 2048 | 169 861 152 (169.9 MB) | 1 025 507 328 | 40 960 | -57.84 |
+
+Offline download at the default: 256.4 MB resp. 1.026 GB once, about 2.8 KB resp. 11.3 KB per query amortized over 91 136
+queries.
 
 ## Correctness, privacy and the failure probability
 
@@ -87,14 +98,15 @@ At `N = 10^6` cells, `kappa = 8`, `lambda = 128` (`B = 1024`, `nb = 978`, `M = Q
 index. A hint contains a given index with probability `q = (nb + 2) / (2 nb B)` (the block is selected with
 probability 1/2 and the offset matches with probability `1/B`, or the extra index is that cell), the `M = lambda B`
 regular hints are independent, so the failure probability is `(1 - q)^(lambda B)`, which is below the paper's
-`e^(-lambda / 2)` (Sec. 3.5, Lemma 1): `2^-92.54` at `lambda = 128`, `N = 10^6`. `delta_lin` is the same value.
+`e^(-lambda / 2)` (Sec. 3.5, Lemma 1): `2^-128.69` at the default `lambda = 178`, `N = 10^6`. `delta_lin` is the same value.
 
-The spec's docstring says "query failure probability about `2^-security_param`"; that is not what the paper proves, and
-`lambda = 128` gives about `2^-92.5`, not `2^-128`. RMS24 notes that a correctness failure can leak the index, so the
-failure probability is a privacy parameter too, and it is a union bound over the `Q` queries of an offline phase.
-That is why `PirInfo.security` is `None`: `SecurityClaim` holds one number and one assumption, and a claim of 128
-bits would overstate the statistical half. When no hint contains the index the query returns `Error::Exhausted`,
-as for a used-up budget, and nothing is consumed.
+The spec's docstring says "query failure probability about `2^-security_param`"; that is not what the paper proves
+(`lambda = 128` gives about `2^-92.5`). RMS24 notes that a correctness failure can leak the index, so the failure
+probability is a privacy parameter too, and over the `Q` queries of an offline phase it is a union bound (about
+`2^-112.2` at the default). `PirInfo.security` is `Some(128 bits)` when `lambda >= 178` (the PRF half: SHAKE-256 with a
+256-bit key; the statistical half: per-query failure at most `2^-128` for every `N`), and `None` below it (`with_lambda(128)`,
+`with_lambda(80)`): `SecurityClaim` carries one number and an assumption string, which here names both halves. When no hint
+contains the index the query returns `Error::Exhausted`, as for a used-up budget, and nothing is consumed.
 
 ## Budget and exhaustion
 
@@ -106,13 +118,12 @@ cell is never returned on exhaustion (the `stateful_budget` law, with `stateful 
 
 ## Tests
 
-- `tests/conformance.rs`: `index_pir_conformance!` for `Rms24Pir::tiny()` (`kappa = 8`, `lambda = 128`, a budget of 16)
-  with `stateful = 16`, and for the default budget with `stateful = 512` (the 7-cell database of the budget law has
-  `B = 4`). The tier is capped at Small. One law is skipped, with its reason printed: `client_secrets_from_rng_only`
-  requires the first queries of two clients set up from one advancing rng to be identical, which cannot hold for a
-  client whose PRF key comes from the setup rng (ruling P8). `keyed_secrets_come_from_the_setup_rng` checks the
-  keyed form instead (the same setup rng gives the same query, another setup rng another query, the build seed
-  never decides it). It needs a lead decision: a keyed variant of that law for stateful PIRs.
+- `tests/conformance.rs`: `index_pir_conformance!` for `Rms24Pir::tiny()` (`kappa = 8`, the default `lambda`, a budget of 16)
+  with `stateful = 16`, and for the default budget with `stateful = 356` (the 7-cell database of the budget law has
+  `B = 4`, so `Q = ceil(178 * 4 / 2)`). `client_secrets_from_rng_only` runs its keyed variant (D144), no law is skipped.
+  The tier is capped at Tiny: that law compares the first queries of two clients on the 7-cell database, where a query
+  has 8 possible values, so it fails by chance (probability 1/4 per suite) at the Small tier's seeds; the seed is not
+  changed to hide it. `keyed_secrets_come_from_the_setup_rng` adds that the build seed never decides the key.
 - `src/protocol_tests.rs` (in the crate): known-answer PRF values from Python's `hashlib`, the stored parity of every
   regular and backup hint against a recomputation from the PRF, the refresh path (after each query every live hint
   still stores its subset's parity, both flip directions occur), repeated queries of one index served by promoted

@@ -8,7 +8,8 @@ use keyword_pir_core::num::usize_of;
 use keyword_pir_core::rand_core::CryptoRng;
 use keyword_pir_core::{
     BoundForm, BuildCtx, Caps, CellArray, DbShape, Error, IndexPir, Limits, Log2Prob, MatrixShape,
-    PirBounds, PirInfo, PirSetup, PlainSpace, Plan, Profile, Result, Sizes, Work, wire_struct,
+    PirBounds, PirInfo, PirSetup, PlainSpace, Plan, Profile, Result, SecurityClaim, Sizes, Work,
+    wire_struct,
 };
 
 /// Label of the public instance salt (`ctx.seed().derive(SALT_LABEL)`).
@@ -45,9 +46,9 @@ wire_struct!(Rms24Public {
 
 /// The RMS24 single-server index PIR over `Z_{2^kappa}`.
 ///
-/// Parameters: the statistical parameter `lambda` (`security_param`, default 128), and optionally the block size and
-/// the number of backup hints (the query budget). Defaults follow the spec: `block_size = ceil(sqrt(N))` rounded up
-/// to a power of 2, `num_backup_hints = lambda * block_size`.
+/// Parameters: the statistical parameter `lambda` (default [`Rms24Pir::DEFAULT_LAMBDA`], 178), and optionally the
+/// block size and the number of backup hints (the query budget). Defaults: `block_size = ceil(sqrt(N))` rounded up
+/// to a power of 2 (the spec), `num_backup_hints = ceil(lambda * block_size / 2)` (the paper, Sec. 3.4).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rms24Pir {
     space: PlainSpace,
@@ -57,10 +58,19 @@ pub struct Rms24Pir {
 }
 
 impl Rms24Pir {
-    /// The statistical parameter of the spec's default and of the author's ruling P8.
-    pub const DEFAULT_SECURITY_PARAM: u32 = 128;
+    /// The default statistical parameter: the smallest `lambda` whose per-query failure probability is at most
+    /// `2^-TARGET_FAILURE_BITS` (ruling P8 as amended). The paper bounds the failure by `e^(-lambda / 2)` (Sec. 3.5,
+    /// Lemma 1) and the exact `(1 - q)^(lambda B)` that `plan` reports is below it for every `N`, so
+    /// `lambda >= 2 * 128 * ln 2 = 177.45`: 178. `2 * 128 * ln 2` is not an integer, so truncating and adding one is
+    /// the ceiling (a test pins the derivation and that 177 does not reach the target).
+    pub const DEFAULT_LAMBDA: u32 =
+        (2.0 * TARGET_FAILURE_BITS as f64 * std::f64::consts::LN_2) as u32 + 1;
 
-    /// An RMS24 PIR over `Z_{2^kappa}` with `lambda = 128`; `kappa` must be in `1..=16`, otherwise
+    /// The `lambda` of the paper's implementation (Sec. 4.1), runnable with [`Rms24Pir::with_lambda`]; its
+    /// per-query failure is only about `2^-58`.
+    pub const PAPER_IMPLEMENTATION_LAMBDA: u32 = 80;
+
+    /// An RMS24 PIR over `Z_{2^kappa}` with the default `lambda`; `kappa` must be in `1..=16`, otherwise
     /// [`Error::InvalidParams`].
     pub fn new(kappa: u32) -> Result<Self> {
         if !(1..=16).contains(&kappa) {
@@ -68,28 +78,29 @@ impl Rms24Pir {
         }
         Ok(Rms24Pir {
             space: PlainSpace::pow2(kappa)?,
-            security_param: Self::DEFAULT_SECURITY_PARAM,
+            security_param: Self::DEFAULT_LAMBDA,
             block_size: None,
             num_backup_hints: None,
         })
     }
 
-    /// The conformance configuration: `kappa = 8`, `lambda = 128`, and a budget of 16 queries per offline phase
+    /// The conformance configuration: `kappa = 8`, the default `lambda`, and a budget of 16 queries per offline phase
     /// (`with_backup_hints(16)`), so that the suites exercise the exhaustion path in a few queries.
     #[must_use]
     pub fn tiny() -> Self {
         Rms24Pir {
             space: PlainSpace::pow2(8).expect("kappa 8 is valid"),
-            security_param: Self::DEFAULT_SECURITY_PARAM,
+            security_param: Self::DEFAULT_LAMBDA,
             block_size: None,
             num_backup_hints: Some(TINY_BUDGET),
         }
     }
 
-    /// Use `lambda = security_param` (validated when a plan or a setup needs it).
+    /// Use `lambda` (validated when a plan or a setup needs it): 80 is the paper's implementation, 128 the spec's
+    /// default.
     #[must_use]
-    pub fn with_security_param(mut self, security_param: u32) -> Self {
-        self.security_param = security_param;
+    pub fn with_lambda(mut self, lambda: u32) -> Self {
+        self.security_param = lambda;
         self
     }
 
@@ -172,6 +183,8 @@ impl Rms24Pir {
                 public: PUBLIC_BYTES,
                 client_resident: resident_bytes_of(params),
                 server_resident: params.padded_entries().saturating_mul(entry),
+                // Nothing is uploaded: the key and the hints stay with the client (no `CLIENT_KEYS`).
+                upload: 0,
             },
             work: Work {
                 macs: 0,
@@ -195,6 +208,9 @@ impl Rms24Pir {
         })
     }
 }
+
+/// The failure probability target of the default `lambda`, in bits.
+const TARGET_FAILURE_BITS: u32 = 128;
 
 /// Queries per offline phase of [`Rms24Pir::tiny`].
 const TINY_BUDGET: u32 = 16;
@@ -248,10 +264,13 @@ impl IndexPir for Rms24Pir {
             caps: Caps::STATEFUL_CLIENT,
             servers: 1,
             profile: Profile::Reference,
-            // `SecurityClaim` holds one number and one assumption. RMS24's claim has two parts: the PRF
-            // (SHAKE-256 with a 256-bit key) and a statistical failure probability that is a privacy parameter and
-            // is about 2^-92 at lambda = 128 (`bounds.paper`), below the 128 bits a claim would carry.
-            security: None,
+            // Two parts: the PRF (SHAKE-256, 256-bit key) and the statistical per-query failure, a privacy
+            // parameter, which is at most e^(-lambda/2) <= 2^-128 from `DEFAULT_LAMBDA` on, for every N (the exact
+            // value of `plan` is below the paper's bound). Below that lambda there is no 128-bit claim.
+            security: (self.security_param >= Self::DEFAULT_LAMBDA).then_some(SecurityClaim {
+                bits: 128.0,
+                assumption: "SHAKE-256 as a PRF (256-bit key) and per-query statistical failure <= 2^-128 (lambda >= 178, RMS24 Sec. 3.5)",
+            }),
         }
     }
 
