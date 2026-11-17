@@ -588,6 +588,7 @@ dependencies = [
  "keyword-pir-ribbon",
  "keyword-pir-rms24",
  "keyword-pir-scf",
+ "keyword-pir-spiral",
  "keyword-pir-testkit",
  "keyword-pir-zoo",
  "rand_chacha 0.10.0",

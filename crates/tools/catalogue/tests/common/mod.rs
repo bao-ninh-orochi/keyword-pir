@@ -43,10 +43,14 @@ pub fn store(m: usize, value_bytes: usize) -> VecKv {
     .expect("distinct keys")
 }
 
-/// Tiny PIR parameters: `n = 64` keeps the toy bounds far below 2^-30 (`rms24` has no LWE dimension: its defaults).
+/// Tiny PIR parameters: `n = 64` keeps the toy bounds far below 2^-30. `rms24` has no LWE dimension (its defaults);
+/// `spiral` has none either: its `tiny` preset, whose bound is below 2^-100 at these sizes.
 pub fn tiny_pir(r: &Registry, id: &str) -> keyword_pir_erased::DynPir {
-    let p = ParamMap::new().with("kappa", 9i64);
-    let p = if id == "rms24" { p } else { p.with("n", 64i64) };
+    let p = match id {
+        "spiral" => ParamMap::new().with("preset", "tiny"),
+        "rms24" => ParamMap::new().with("kappa", 9i64),
+        _ => ParamMap::new().with("kappa", 9i64).with("n", 64i64),
+    };
     build_pir(r, id, &p).expect("build the PIR")
 }
 

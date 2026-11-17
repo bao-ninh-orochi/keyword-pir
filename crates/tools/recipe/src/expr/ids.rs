@@ -231,12 +231,12 @@ pub enum Flavor {
 }
 
 impl Flavor {
-    /// The flavor of a PIR catalogue id (`frodo`, `simple`, `mock`, `rms24`). `rms24` answers one cell per row
-    /// (a tall arrangement), so `auto` resolves as for `frodo`.
+    /// The flavor of a PIR catalogue id (`frodo`, `simple`, `mock`, `rms24`, `spiral`). `rms24` answers one cell per
+    /// row and `spiral` one item per row (tall arrangements, no linear answer), so `auto` resolves as for `frodo`.
     #[must_use]
     pub fn from_pir_id(id: &str) -> Option<Self> {
         match id {
-            "frodo" | "rms24" => Some(Flavor::Frodo),
+            "frodo" | "rms24" | "spiral" => Some(Flavor::Frodo),
             "simple" | "mock" => Some(Flavor::Simple),
             _ => None,
         }

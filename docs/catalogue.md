@@ -13,6 +13,7 @@ Every plugin of the workspace, sorted by id. A keyword PIR is a triple of a cons
 | `model-sqrt` | SimplePIR family (plan only) | experimental | - | keyword-pir-catalogue | unit-cost model: query, answer and hint grow with sqrt(N) |
 | `rms24` | RMS24 | experimental | stateful-client | keyword-pir-rms24 | Single-server client-preprocessing index PIR from a PRF: the client keeps hints, each query is sublinear |
 | `simple` | SimplePIR | reference | additive,linear-answer,same-slot-merge | keyword-pir-lwe | LWE index PIR with Gaussian error; a near-square matrix by default |
+| `spiral` | Spiral | experimental | hintless,client-keys | keyword-pir-spiral | Single-server RLWE index PIR with no hint: the client uploads its evaluation keys once, each query is one ciphertext |
 
 ### `frodo`
 
@@ -84,6 +85,21 @@ Additive and linear-answer. The default arrangement packs several records per an
 | kappa | int | 9 | 1..=16 | bits per matrix element; the plaintext space is Z_{2^kappa} |
 | n | int | 0 | 0..=8192 | LWE dimension, at most 8192 (the LWE crate's limit); 0 is the scheme default (frodo 1566, simple 1275) |
 | shape | string | auto | - | matrix arrangement: auto (the flavor's default), one_per_row, square or lanes(L) |
+
+### `spiral`
+
+Single-server RLWE index PIR with no hint: the client uploads its evaluation keys once, each query is one ciphertext (pir).
+
+- caps: hintless,client-keys
+- serves: tall
+- build: yes
+- cites: menon2022spiral
+
+Client-keyed (D144): setup draws the client's secret key and the server stores the evaluation keys derived from it, uploaded once and counted as upload_bytes, not in the public parameters. Hintless. Not additive and not linear-answer: no AdditivePir until a shared key exists. Parameter sets are provisional pending the security ruling P10; no security claim is made.
+
+| parameter | type | default | range | meaning |
+|---|---|---|---|---|
+| preset | string | l256 | - | named configuration (provisional, pending the security ruling P10): l256 (cells of 256 bytes, kappa 7), l1024 (cells of 1024 bytes, kappa 7) or tiny (a test set, kappa 8, not a deployment set) |
 
 ## Leaf adapters
 
