@@ -7,6 +7,9 @@
 //   P7 (lead ruling): `encode_setup` samples the RLWE/GSW secret uniformly from `[-B, B]` (15 values for
 //   `B = 7`, the paper's U[-7, 7], Sec. 4.1) with `uniform_below(rng, 2B + 1) - B`; the source sampled
 //   `[-B, B)` = `[-7, 6]` (an upstream off-by-one that interleaved-bff-pir kept, see the notes below).
+//   The private `respire_impl!` macro is re-exported with `pub(crate) use respire_impl;` so that the wire codec of
+//   the `IndexPir` wrapper (`shape.rs`) can implement its trait for `RespireImpl` without repeating the 33 const
+//   parameters. Nothing else changed.
 // PORTED-FROM: AMACB/respire src/pir/respire.rs @ fd20d38 (MIT, Copyright 2024 Alexander Burton and others)
 // Changed:
 //  - Module paths: `crate::math::` becomes `crate::respire::math::`; the `respire!` macro names
@@ -421,6 +424,8 @@ macro_rules! respire_impl {
         $body
     };
 }
+
+pub(crate) use respire_impl;
 
 pub trait Respire {
     // Type aliases

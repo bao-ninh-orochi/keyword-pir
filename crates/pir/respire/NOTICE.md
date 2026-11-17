@@ -42,7 +42,7 @@ directory does not exist in this repository yet (lead item: add `third_party/LIC
 
 | File (`src/`) | Source (`crates/ibff-respire/src/`) | Upstream (`AMACB/respire`) | Changes |
 |---|---|---|---|
-| `respire/scheme.rs` | `respire/scheme.rs` | `src/pir/respire.rs` | `keyword_pir_core::Error` instead of `RespireError`; rand_core 0.10; seed by `fill_bytes`; P7: secret uniform over `[-B, B]` (the source sampled `[-B, B)`) |
+| `respire/scheme.rs` | `respire/scheme.rs` | `src/pir/respire.rs` | `keyword_pir_core::Error` instead of `RespireError`; rand_core 0.10; seed by `fill_bytes`; P7: secret uniform over `[-B, B]` (the source sampled `[-B, B)`); `pub(crate) use respire_impl;` |
 | `respire/math/discrete_gaussian.rs` | same | `src/math/discrete_gaussian.rs` | P4: a CDT sampler on one `u64` draw replaces `rand_distr`'s alias method (same table); tests added |
 | `respire/math/int_mod.rs`, `int_mod_crt.rs`, `int_mod_cyclo.rs` | same | `src/math/*` | rand_core 0.10 `Rng`; `next_u64` and `uniform_below` replace `random`/`random_range` |
 | `respire/math/int_mod_cyclo_crt.rs`, `int_mod_cyclo_crt_eval.rs`, `int_mod_cyclo_eval.rs`, `matrix.rs`, `rand_sampled.rs` | same | `src/math/*` | the `Rng` import only |
@@ -52,10 +52,14 @@ directory does not exist in this repository yet (lead item: add `third_party/LIC
 | `noise.rs` | `noise.rs` | (the estimator is a port of `params_error_rate_estimate`) | module docs only |
 | `db.rs` | `db.rs` | none (ibff's own) | `from_cells(&CellArray)` instead of `from_records(RecordMatrix)`; `keyword_pir_core::Error` |
 | `params.rs` | `params.rs` | none (ibff's own) | `keyword_pir_core::{Error, Limits}` |
+| `presets.rs` | `presets.rs` | none (ibff's own; the parameters are the paper's, Sec. 4.1, and the study's) | the parameter sets and the `full` shape types only, `ToyShape` added; no keyword modes, study numbers or registry |
 
-Not ported (phase 2): `backend.rs` (the `AdditivePir` implementation) and `presets.rs`, `error.rs` (replaced by
-`keyword_pir_core::Error`), `lib.rs`.
+Not ported: `backend.rs` (the `AdditivePir` implementation; `src/pir.rs` is a new, client-keyed `IndexPir`, not a
+port of it, though it follows its structure), the rest of `presets.rs` (the keyword modes, the study's numbers, the
+registry), `error.rs` (replaced by `keyword_pir_core::Error`).
 
 Written in this crate, not ported: `src/respire/math/uniform.rs` (Lemire's bounded draw on `Rng::next_u64`, the
-replacement for `rand`'s `random_range`), `src/lib.rs`, and the tests. The test parameter sets in
-`tests/common/mod.rs` are the study's, as `presets.rs` of the source lists them.
+replacement for `rand`'s `random_range`), `src/lib.rs`, `src/pir.rs`, `src/shape.rs` (wire codec and key wipe),
+`src/bits.rs` (bit packing), `src/secret.rs` (`Zeroize` impls), and the tests. The test parameter sets in
+`tests/common/mod.rs` are the study's, as `presets.rs` of the source lists them. Upstream has no wire format and no
+seed-compressed public parameters: `src/shape.rs` serializes the evaluation keys as built.

@@ -719,7 +719,9 @@ name = "keyword-pir-respire"
 version = "0.1.0"
 dependencies = [
  "keyword-pir-core",
+ "keyword-pir-testkit",
  "rand_chacha 0.10.0",
+ "zeroize",
 ]
 
 [[package]]
