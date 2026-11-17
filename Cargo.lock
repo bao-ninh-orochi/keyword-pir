@@ -727,6 +727,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "keyword-pir-rms24"
+version = "0.1.0"
+dependencies = [
+ "keyword-pir-core",
+ "keyword-pir-testkit",
+ "shake",
+]
+
+[[package]]
 name = "keyword-pir-scf"
 version = "0.1.0"
 dependencies = [
