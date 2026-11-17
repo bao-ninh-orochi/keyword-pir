@@ -5,13 +5,8 @@
 //!
 //! `client_secrets_from_rng_only` runs its keyed variant (D144): the PRF key comes from the setup rng.
 //!
-//! The tier is capped at Tiny, for one reason: the keyed law requires the first query of a client set up from
-//! another setup rng to differ from `a`'s, on the 7-cell database of that law, where an RMS24 query has only
-//! `2 coins * 4 offsets = 8` possible values (two blocks of four cells, a mask fixed by the coin). Two clients then
-//! collide with probability 1/4, so whether the law passes depends on the seed, which the tier changes: it passes
-//! at Tiny (the per-pull-request tier, fixed seeds) and fails at Small for both suites. That is a property of the law
-//! on a database this small, not of the scheme (the query space grows quickly with the number of blocks); the seed
-//! is not changed to hide it. The sizes above 64 cells are covered by `src/protocol_tests.rs` and the smoke tests.
+//! The tier follows `KWPIR_TESTKIT_PROFILE` (tiny, small, heavy); the suites are capped at Small, because at the
+//! Heavy tier N = 65536 means 2^16 hints of 256 blocks each per setup, minutes per database in a test profile.
 use keyword_pir_core::{BuildCtx, IndexPir, Seed};
 use keyword_pir_rms24::Rms24Pir;
 use keyword_pir_testkit::data::{random_cells, rng};
@@ -21,14 +16,14 @@ index_pir_conformance!(
     rms24_tiny,
     Rms24Pir::tiny(),
     stateful = 16,
-    cap = Tier::Tiny
+    cap = Tier::Small
 );
 
 index_pir_conformance!(
     rms24_default_budget,
     Rms24Pir::new(8).unwrap(),
     stateful = 356, // ceil(178 * 4 / 2)
-    cap = Tier::Tiny
+    cap = Tier::Small
 );
 
 /// What the keyed law of the testkit does not state: the build seed is not the source of the key. Two setups with identically seeded

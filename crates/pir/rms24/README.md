@@ -121,9 +121,7 @@ cell is never returned on exhaustion (the `stateful_budget` law, with `stateful 
 - `tests/conformance.rs`: `index_pir_conformance!` for `Rms24Pir::tiny()` (`kappa = 8`, the default `lambda`, a budget of 16)
   with `stateful = 16`, and for the default budget with `stateful = 356` (the 7-cell database of the budget law has
   `B = 4`, so `Q = ceil(178 * 4 / 2)`). `client_secrets_from_rng_only` runs its keyed variant (D144), no law is skipped.
-  The tier is capped at Tiny: that law compares the first queries of two clients on the 7-cell database, where a query
-  has 8 possible values, so it fails by chance (probability 1/4 per suite) at the Small tier's seeds; the seed is not
-  changed to hide it. `keyed_secrets_come_from_the_setup_rng` adds that the build seed never decides the key.
+  The tier is capped at Small (Heavy means minutes per database); the suites pass at Tiny and Small. `keyed_secrets_come_from_the_setup_rng` adds that the build seed never decides the key.
 - `src/protocol_tests.rs` (in the crate): known-answer PRF values from Python's `hashlib`, the stored parity of every
   regular and backup hint against a recomputation from the PRF, the refresh path (after each query every live hint
   still stores its subset's parity, both flip directions occur), repeated queries of one index served by promoted

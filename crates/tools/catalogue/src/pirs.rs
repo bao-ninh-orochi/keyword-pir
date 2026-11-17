@@ -192,12 +192,10 @@ pub mod rms24 {
         Rms24Pir::new(9).expect("kappa 9 is valid")
     }
 
-    /// The conformance hook of `rms24`: the testkit's `index_pir_conformance!` with the budget of a stateful PIR and
-    /// the Tiny tier. The budget is that of the 7-cell database of the budget law, `ceil(lambda * block_size / 2)`
-    /// with `lambda = 178` and `block_size = 4`. The tier is capped because the keyed client-secret law compares the
-    /// first queries of two clients on that 7-cell database, where an RMS24 query has only 8 values: whether it passes
-    /// depends on the seed of the tier (it passes at Tiny, see `crates/pir/rms24/tests/conformance.rs`). The macro
-    /// has the testkit macro's name so that the declaration below finds it in its `conformance` list.
+    /// The conformance hook of `rms24`: the testkit's `index_pir_conformance!` with the budget of a stateful PIR. The
+    /// budget is that of the 7-cell database of the budget law, `ceil(lambda * block_size / 2)` with `lambda = 178` and
+    /// `block_size = 4`. The macro has the testkit macro's name so that the declaration below finds it in its
+    /// `conformance` list.
     #[cfg(test)]
     macro_rules! index_pir_conformance {
         ($suite:ident, $ctor:expr) => {
@@ -205,7 +203,7 @@ pub mod rms24 {
                 $suite,
                 $ctor,
                 stateful = 356,
-                cap = keyword_pir_testkit::Tier::Tiny
+                cap = keyword_pir_testkit::Tier::Small
             );
         };
     }
