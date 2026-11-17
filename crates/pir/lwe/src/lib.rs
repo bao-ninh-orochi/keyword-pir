@@ -11,6 +11,7 @@ compile_error!("keyword-pir-lwe needs a 64-bit target (usize is used for 2^31-wo
 #[cfg_attr(not(test), allow(dead_code))]
 mod arith;
 mod bounds;
+mod double;
 mod engine;
 mod error;
 mod kernel;
@@ -28,6 +29,10 @@ mod engine_tests;
 #[cfg(test)]
 mod lwe_tests;
 
+pub use double::{
+    DoubleAnswer, DoubleClient, DoubleDb, DoublePir, DoublePublic, DoubleQuery, DoubleState,
+    MAX_KAPPA as DOUBLE_MAX_KAPPA,
+};
 pub use engine::answer_rows_per_pass;
 pub use lwe::{
     AExpansion, FrodoPir, KernelProfile, LweAnswer, LweClient, LweConfig, LweDb, LwePir,
