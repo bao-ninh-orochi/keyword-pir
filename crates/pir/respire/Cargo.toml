@@ -1,0 +1,22 @@
+[package]
+name        = "keyword-pir-respire"
+description = "Respire index PIR, ported from AMACB/respire"
+
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+authors.workspace      = true
+repository.workspace   = true
+license.workspace      = true
+publish.workspace      = true
+
+[lints]
+workspace = true
+
+[dependencies]
+keyword-pir-core = { workspace = true }
+rand_chacha = { workspace = true }
+zeroize = { workspace = true }
+
+[dev-dependencies]
+keyword-pir-testkit = { workspace = true }

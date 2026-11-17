@@ -26,6 +26,7 @@ keyword-pir-recipe = { workspace = true }
 keyword-pir-lwe = { workspace = true }
 keyword-pir-rms24 = { workspace = true }
 keyword-pir-spiral = { workspace = true }
+keyword-pir-respire = { workspace = true }
 keyword-pir-bff = { workspace = true }
 keyword-pir-ribbon = { workspace = true }
 keyword-pir-scf = { workspace = true }

@@ -377,6 +377,7 @@ mod tests {
         assert_eq!(Flavor::from_pir_id("mock"), Some(Flavor::Simple));
         assert_eq!(Flavor::from_pir_id("rms24"), Some(Flavor::Frodo));
         assert_eq!(Flavor::from_pir_id("spiral"), Some(Flavor::Frodo));
+        assert_eq!(Flavor::from_pir_id("respire"), Some(Flavor::Frodo));
         assert_eq!(Flavor::from_pir_id("x"), None);
         assert!(lookup("hashlane").is_some() && known_ids().len() >= 16);
     }

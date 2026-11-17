@@ -1,5 +1,5 @@
 //! The index PIRs of the catalogue: `frodo` and `simple`, both `LwePir` (params `kappa`, `n`, `shape`), `rms24`
-//! (params `kappa`, `lambda`, `backup_hints`) and `spiral` (param `preset`).
+//! (params `kappa`, `lambda`, `backup_hints`), `spiral` and `respire` (param `preset`).
 use crate::convert::uint;
 use keyword_pir_core::{Caps, DbShape, Error, IndexPir, PlainSpace, Plan, Result};
 use keyword_pir_erased::{DynPir, erase};
@@ -297,7 +297,131 @@ pub mod spiral {
     }
 }
 
-/// Add `frodo`, `simple`, `rms24` and `spiral`.
+/// The `respire` entry. It lives in its own module so that its conformance hook (a local `index_pir_conformance!`
+/// capped at the Tiny tier) does not clash with the testkit macro the LWE declarations above import.
+pub mod respire {
+    use keyword_pir_core::{Caps, DbShape, Error, IndexPir, Plan, Result};
+    use keyword_pir_erased::{DynPir, erase};
+    use keyword_pir_registry::{
+        Cite, Maturity, ParamDefault, ParamMap, ParamSpec, ParamTy, ShapeSupport, declare_index_pir,
+    };
+    use keyword_pir_respire::presets::{
+        DevShape, L256D3Full, L256D4Full, L1024D3Full, L1024D4Full, PRESET_LIMITS,
+    };
+    use keyword_pir_respire::{RespirePir, RespireShape};
+
+    const RESPIRE: &str = "keyword-pir-respire";
+
+    /// The preset names, in the order of `ParamSpec::doc` below.
+    pub const RESPIRE_PRESETS: [&str; 5] = ["l256d3", "l256d4", "l1024d3", "l1024d4", "dev"];
+
+    /// Parameters of `respire` (the recipe's `[pir]` table). `kappa` is not one: the plaintext space is `Z_32`
+    /// (`kappa = 5`), fixed by every shape of the crate.
+    pub const RESPIRE_PARAMS: &[ParamSpec] = &[ParamSpec {
+        name: "preset",
+        ty: ParamTy::Str,
+        default: ParamDefault::Str("l256d3"),
+        range: None,
+        doc: "shape and parameter set (the lattice widths are P10's, the gadget lengths the study's): l256d3 and l256d4 for 256-byte cells (about 1.1 M records, d = 3 and 4), l1024d3 and l1024d4 for 1024-byte cells (needs a 17 GiB allocation ceiling), dev (4096 records, development set)",
+        suggest: &[],
+    }];
+
+    /// The PIR of one shape type; the 1024-byte shapes (17.25 GiB of processed database) get the preset ceiling.
+    fn typed<S: RespireShape>(paper_scale: bool) -> Result<RespirePir<S>> {
+        let pir = RespirePir::<S>::new()?;
+        Ok(if paper_scale {
+            pir.with_limits(PRESET_LIMITS)
+        } else {
+            pir
+        })
+    }
+
+    /// Dispatch on the preset name: the shapes are Rust types (design 14, `by_name`), so every arm instantiates the
+    /// body with its own `S` and its ceiling flag.
+    macro_rules! on_preset {
+        ($p:expr, $s:ident, $big:ident => $body:expr) => {{
+            let p = $p.resolve(RESPIRE_PARAMS)?;
+            match p.str("preset").unwrap_or("l256d3") {
+                "l256d3" => {
+                    type $s = L256D3Full;
+                    let $big = false;
+                    $body
+                }
+                "l256d4" => {
+                    type $s = L256D4Full;
+                    let $big = false;
+                    $body
+                }
+                "l1024d3" => {
+                    type $s = L1024D3Full;
+                    let $big = true;
+                    $body
+                }
+                "l1024d4" => {
+                    type $s = L1024D4Full;
+                    let $big = true;
+                    $body
+                }
+                "dev" => {
+                    type $s = DevShape;
+                    let $big = false;
+                    $body
+                }
+                other => Err(Error::invalid(format!(
+                    "unknown respire preset `{other}` (one of {})",
+                    RESPIRE_PRESETS.join(", ")
+                ))),
+            }
+        }};
+    }
+
+    fn plan_respire(p: &ParamMap, shape: &DbShape) -> Result<Plan> {
+        on_preset!(p, S, big => typed::<S>(big)?.plan(shape))
+    }
+
+    fn build_respire(p: &ParamMap) -> Result<DynPir> {
+        on_preset!(p, S, big => Ok(erase(typed::<S>(big)?).finish()))
+    }
+
+    /// The conformance instance: the crate's toy shape (64 records), which is conformance-only and not a preset.
+    #[cfg(test)]
+    fn tiny_respire() -> RespirePir<keyword_pir_respire::ToyShape> {
+        RespirePir::tiny()
+    }
+
+    /// The conformance hook of `respire`: the testkit's `index_pir_conformance!` capped at the Tiny tier, because
+    /// the toy shape holds 64 records, the largest size of that tier (see `crates/pir/respire/tests/conformance.rs`).
+    /// The macro has the testkit macro's name so that the declaration below finds it in its `conformance` list.
+    #[cfg(test)]
+    macro_rules! index_pir_conformance {
+        ($suite:ident, $ctor:expr) => {
+            keyword_pir_testkit::index_pir_conformance!(
+                $suite,
+                $ctor,
+                cap = keyword_pir_testkit::Tier::Tiny
+            );
+        };
+    }
+
+    const RESPIRE_CITES: &[Cite] = &[Cite {
+        key: "burton2024respire",
+    }];
+
+    declare_index_pir! {
+        module: respire_decl, ty: RespirePir<L256D3Full>,
+        id: "respire", name: "Respire", maturity: Maturity::Experimental, cites: RESPIRE_CITES,
+        summary: "RLWE index PIR for small records: the client uploads evaluation keys once, then each query is a few KB",
+        notes: "Client-keyed (D144): a one-time upload of the evaluation keys, 10.3 MB as serialized (the paper's 5.15 MB is a seed-compressed form that upstream never implemented). The plaintext space is fixed at Z_32 (kappa 5). One record per row. Not additive until a shared key exists. Error widths follow the security ruling P10 (RLWE, full lattice estimator >= 128.5 bits, the lattice part only); the gadget lengths are the parameter study's and the sets stay provisional.",
+        crate_name: RESPIRE,
+        caps: [], flags: Caps::HINTLESS.union(Caps::CLIENT_KEYS),
+        serves: ShapeSupport::TALL,
+        params: RESPIRE_PARAMS, plan: plan_respire, build: Some(build_respire),
+        ctor: tiny_respire(),
+        conformance: [index_pir_conformance as respire_index],
+    }
+}
+
+/// Add `frodo`, `simple`, `rms24`, `spiral` and `respire`.
 ///
 /// # Errors
 /// [`Error::InvalidParams`] on a duplicate id.
@@ -305,5 +429,6 @@ pub fn register(r: &mut Registry) -> Result<()> {
     frodo_decl::register(r)?;
     simple_decl::register(r)?;
     rms24::rms24_decl::register(r)?;
-    spiral::spiral_decl::register(r)
+    spiral::spiral_decl::register(r)?;
+    respire::respire_decl::register(r)
 }
