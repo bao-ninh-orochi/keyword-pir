@@ -177,6 +177,7 @@ impl DoublePir {
             public,
             client_resident: bytes(g.client_words()?)?.saturating_add(bytes(hint)?),
             server_resident: bytes(g.server_words()?)?,
+            upload: 0,
         };
         let (l, m, delta, n) = (u64::from(g.l), u64::from(g.m), g.digits(), u64::from(g.n));
         let level2 = mul(mul(delta, l)?, 2 * n + 1)?;
