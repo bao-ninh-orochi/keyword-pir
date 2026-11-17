@@ -168,8 +168,8 @@ impl CostReport {
     }
 
     /// Compare this (planned) report with the built one, column by column. Byte columns are `Exact` (payload bytes
-    /// are asserted equal by the testkit); counts that depend on the adapter's shape estimate are `Model`; the
-    /// expansion is `Reported`.
+    /// are asserted equal by the testkit, and so is `upload_bytes`, listed only for a client-keyed PIR); counts that
+    /// depend on the adapter's shape estimate are `Model`; the expansion is `Reported`.
     #[must_use]
     pub fn drift(&self, built: &CostReport) -> Vec<Drift> {
         let col = |column: &'static str, planned: f64, b: f64, class: DriftClass| Drift {
@@ -180,10 +180,17 @@ impl CostReport {
             class,
         };
         let exact = |c: &'static str, p: u64, b: u64| col(c, f(p), f(b), DriftClass::Exact);
-        vec![
+        let mut out = vec![
             exact("query_bytes", self.query_bytes, built.query_bytes),
             exact("answer_bytes", self.answer_bytes, built.answer_bytes),
             exact("hint_bytes", self.hint_bytes, built.hint_bytes),
+        ];
+        // D144: the upload is an `Exact` size like the others, but the column exists only for a client-keyed PIR
+        // (either side non-zero), so the drift of every other PIR, and the `run.json` that lists it, is unchanged.
+        if self.upload_bytes != 0 || built.upload_bytes != 0 {
+            out.push(exact("upload_bytes", self.upload_bytes, built.upload_bytes));
+        }
+        out.extend([
             col(
                 "n_cells",
                 f(self.n_cells),
@@ -208,7 +215,8 @@ impl CostReport {
                 built.expansion,
                 DriftClass::Reported,
             ),
-        ]
+        ]);
+        out
     }
 }
 
@@ -282,5 +290,25 @@ mod tests {
             r.w
         );
         assert!(r.drift(&r).iter().all(|d| d.rel == 0.0));
+    }
+
+    #[test]
+    fn upload_bytes_is_an_exact_drift_column_only_for_a_keyed_pir() {
+        let col = |d: Vec<Drift>| d.into_iter().find(|d| d.column == "upload_bytes");
+        // No upload on either side: the drift columns of every other PIR are unchanged.
+        let r = lanepir_s();
+        assert!(col(r.drift(&r)).is_none());
+        // A keyed PIR: the column is there, Exact, and a wrong upload size drifts.
+        let mut planned = lanepir_s();
+        planned.upload_bytes = 5_046_304;
+        let d = col(planned.drift(&planned)).expect("column for a keyed PIR");
+        assert_eq!((d.class, d.rel), (DriftClass::Exact, 0.0));
+        let mut built = planned.clone();
+        built.upload_bytes += 8;
+        let d = col(planned.drift(&built)).expect("column");
+        assert_eq!(d.class, DriftClass::Exact);
+        assert!(d.rel > 0.0);
+        // A plan with no upload against a build with one still drifts (it is not hidden).
+        assert!(col(lanepir_s().drift(&built)).expect("column").rel > 1.0e-3);
     }
 }

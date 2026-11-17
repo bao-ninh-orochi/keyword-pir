@@ -123,7 +123,8 @@ writer killed in the middle of a row) is refused before the next row is glued to
   between x86-64 and aarch64), and for `setup` runs `other_s`, per trial the seconds of the phases under other names
   (for example `interleave`). A sidecar without `runs` (the archived ones) still reads. For a client-keyed PIR
   (`Caps::CLIENT_KEYS`, D144) the planned and built cost maps also carry `upload_bytes`, the one-time key upload at setup;
-  the CSVs have no column for it (schema v1 is frozen), and a PIR without the flag writes no such key.
+  the CSVs have no column for it (schema v1 is frozen), and a PIR without the flag writes no such key. The `drift` list of
+  the sidecar then has an `Exact` `upload_bytes` row too (`CostReport::drift`), again only for a client-keyed PIR.
 
 ## Pins
 
