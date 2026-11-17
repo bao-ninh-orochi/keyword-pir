@@ -17,14 +17,17 @@ rop = log2 of the attack cost; **min** = minimum over all attacks (the P10 gate:
 | respire_ring2_d512_std110.0 | 512 | 16760833 | oo | 132.07 | 129.65 | 129.68 | 255.13 | 136.26 | 157.88 | n/r | n/r | **129.65** | 105.4 | PASS |
 | respire_ring2_d2048_q249857 | 2048 | 249857 | oo | 372.92 | 369.44 | 369.45 | 999.25 | 386.02 | 355.26 | 449.25 | TO | **355.26** | 336.1 | PASS |
 | spiral_d4096_sp256 | 4096 | 66974689739603969 | oo | 254.40 | 253.26 | 253.27 | 268.92 | 258.01 | 244.81 | n/r | n/r | **244.81** | 221.1 | PASS |
+| ypir_sp | 2048 | 66974689739603969 | oo | 132.56 | 131.50 | 131.52 | 241.75 | 134.52 | 134.48 | n/r | n/r | **131.50** | 104.0 | PASS |
 
-`n/r` = not run: the three re-run Respire rows (ring 1, vectorisation key, ring 2 at D2 = 512) and the Spiral row were run
+`n/r` = not run: the three re-run Respire rows (ring 1, vectorisation key, ring 2 at D2 = 512), the Spiral row and the YPIR+SP row were run
 with `--skip-slow` (`bkw` and
 `arora-gb` are never competitive for these sets: 2^275 and above wherever they finished). The first four rows and the
 `respire_ring2_d2048_q249857` row come from the full run of the repository pack (all attacks, 60 s cap on `bkw` and
 `arora-gb`); the rows of the changed sets were re-run with `estimate.py --only ... --skip-slow` on 2026-11-17 and agree with
 the grid rows of section 2 and with the S0 row `v_sp_ii_d4096_sp256`. RMS24 is not lattice based: its PRF is SHAKE-256 with a
 256-bit key and the statistical failure probability is at most 2^-128 at lambda = 178.
+
+The `ypir_sp` row (YPIR+SP, P16: the reference constants with the paper's discrete Gaussian secret of std 6.4) was re-run on 2026-11-17 with `estimate.py --only ypir_sp --skip-slow` and reproduces the study's numbers (`agents/pir-zoo-1117/study/ypir/lattice/y2a-d2048_std6.4_Q1ref__*.json`, `reports/Y2a-ypir-params.md` section 2): the study's runs without the cap give `bkw` 2^524.1 (234 s) and `arora-gb` no finite cost (577 s) for the same set, and the finite `m = rho + 11 * 3 * 2048` of the workloads (86,016 to 401,408) gives the same numbers to the digit. The reference *code's* sparse ternary secret (256/256) with the same `q` and error gives 121.35 (S0 section 3.5), the Gaussian secret of std 2.553 (width 6.4) 124.90.
 
 Reference points kept out of the shipped list: the paper's Spiral set at d = 2048 (the shipped set of earlier code) gives
 118.33 (FAIL: usvp 120.29, bdd 119.34, dual 121.87, dual_hybrid 118.33; core-SVP 89.6) and 124.90 with the paper's Gaussian

@@ -69,6 +69,7 @@ Do not run other heavy jobs at the same time: the estimator is CPU bound.
 | `respire_ring2_d512_std110.0` | d2=512, q2=16760833, secret and error DG std 110 (width 275.7) | Respire ring 2 (PR #347); the paper's width 253.6 (std 101.2): 127.89 | 129.65 | 105.4 |
 | `respire_ring2_d2048_q249857` | d2=2048, q2=249857, width 2.001 (std 0.798) | batch set of the upstream harness | 355.26 | 336.1 |
 | `spiral_d4096_sp256` | RLWE d=4096, q=268369921*249561089, error width 6.4 (std 2.553), sparse ternary secret 256/256 | Spiral ring (follow-up PR `feat/spiral-128`); S0 row `v_sp_ii_d4096_sp256`; at d = 2048 the same set gives 118.33 and the paper's Gaussian secret 124.90 | 244.81 | 221.1 |
+| `ypir_sp` | RLWE d=2048, q=268369921*249561089, secret and error DG std 6.4 (width 16.042421) | YPIR+SP (P16): the reference constants with the paper's Gaussian secret instead of the code's sparse ternary one (121.35); `study/ypir` of the Y2a report | 131.50 | 104.0 |
 
 RMS24 and Plinko are not lattice based and have no entry: the RMS24 PRF is SHAKE-256 with a 256-bit key and the
 statistical failure probability is at most 2^-128 at lambda = 178.
@@ -89,5 +90,6 @@ estimator, at 154.5 and 153.1 bits: this is evidence for issue #161, which stays
   unless stated; for every set here m between 4096 and oo changes nothing except Arora-Ge on bounded noise.
 - A secret uniform mod q (SimplePIR) is estimated in normal form (secret ~ error). For Respire ring 1 the estimator itself
   applies the normal form (secret std 4.32 > error std), so U[-7,7] and the code's U[-7,6] give the same number.
-- Spiral's secret is sparse ternary: 256 coefficients +1 and 256 coefficients -1 per polynomial (`SP(256, 256)`).
+- Spiral's secret is sparse ternary: 256 coefficients +1 and 256 coefficients -1 per polynomial (`SP(256, 256)`). YPIR+SP's
+  secret is the paper's discrete Gaussian of the error's width (std 6.4), not the reference code's sparse ternary one.
 - Not modelled: circular / key-dependent-message assumptions, noise (correctness), side channels.

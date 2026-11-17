@@ -43,6 +43,8 @@ SETS = [
        src="Respire batch ring 2: d2=2048, q2=249857, width 2.001 (refs/respire respire_harness.rs:106-108)"),
   dict(name="spiral_d4096_sp256", n=4096, q=Q1, xs=SP(256, 256), xe=DG(std(6.4)), m="oo",
        src="Spiral: ring d=4096, q=268369921*249561089, error width 6.4 (std 2.553), sparse ternary 256/256 (the S0 row v_sp_ii_d4096_sp256); at d=2048 the same set gives 118.3 (FAIL)"),
+  dict(name="ypir_sp", n=2048, q=Q1, xs=DG(6.4), xe=DG(6.4), m="oo",
+       src="YPIR+SP (P16): d=2048, q=Q1, the reference's error width 16.042421 (std 6.4) and the PAPER's secret, the same discrete Gaussian (Sec. 4.3); the reference code's sparse ternary 256/256 secret gives 121.35. Study: reports/Y2a-ypir-params.md, study/ypir/lattice/y2a-d2048_std6.4_Q1ref__*.json"),
   # RMS24 is not lattice based: SHAKE-256 PRF key of 256 bits, statistical failure <= 2^-128 at lambda = 178; no entry.
 ]
 
