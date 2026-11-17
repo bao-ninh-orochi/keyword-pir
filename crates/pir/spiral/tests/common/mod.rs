@@ -1,7 +1,7 @@
 //! Test support: the client and server steps of one Spiral round, written against the ported
-//! modules only. Phase 2 adds the `IndexPir` wrapper; until then the tests drive the steps by hand
-//! (the same sequence the wrapper will run: keygen, query, `answer_partial`, add, `pack_and_encode`,
-//! decode).
+//! modules only. `SpiralPir` runs the same sequence behind `IndexPir`; these tests drive the steps by hand, because
+//! they also sum partial answers before the one modulus switch (`AdditivePir` is not implemented, D144):
+//! keygen, query, `answer_partial`, add, `pack_and_encode`, decode.
 #![allow(dead_code)] // each test file uses a part of it
 
 use keyword_pir_core::rand_core::CryptoRng;
