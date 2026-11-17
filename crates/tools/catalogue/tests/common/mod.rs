@@ -125,6 +125,37 @@ pub fn agree(
                 )),
             }
         }
+        _ if pir == "spiral" && !spiral_roundtrips(kind, expr) => {
+            // A Spiral setup costs seconds (one key generation per cell), 20 valid cells would add minutes to
+            // every pull request: the cell must still assemble (its classification is checked), and the
+            // representative cells of `SPIRAL_ROUNDTRIP` also round-trip.
+            assemble(r, kind, tiny_pir(r, pir), expr)
+                .map(|_| ())
+                .map_err(|e| format!("{at} ({v}): assemble: {e}"))
+        }
         _ => assemble_and_roundtrip(r, kind, pir, expr).map_err(|e| format!("{at} ({v}): {e}")),
     }
+}
+
+/// The valid `spiral` cells that also build a store and round-trip it: the cheap representatives of the generic and
+/// partite constructions (about 16 s together), spelled as `auto` resolves them (`f=64`). Every other valid
+/// `spiral` cell is only assembled. Spiral has neither an additive nor a linear answer, so its `homomorphic` and
+/// `linear` cells are refusals, which `agree` checks by code for every cell.
+const SPIRAL_ROUNDTRIP: &[(ConstructionKind, &str)] = &[
+    (ConstructionKind::Generic, "bff{arity=3,f=64}"),
+    (ConstructionKind::Generic, "hashbins{f=64,mean_load=65}"),
+    (
+        ConstructionKind::Partite,
+        "scf{arity=2,bucket=4,f=64,sizing=pow2_load(0.96)}",
+    ),
+    (ConstructionKind::Partite, "mphf{algo=phast,f=64}"),
+    (ConstructionKind::Partite, "interleave(pla{eps=4,f=64})"),
+    (ConstructionKind::Partite, "interleave(pla)"),
+];
+
+fn spiral_roundtrips(kind: ConstructionKind, expr: &ExprNode) -> bool {
+    let e = expr.to_string();
+    SPIRAL_ROUNDTRIP
+        .iter()
+        .any(|(k, row)| *k == kind && e == *row)
 }
