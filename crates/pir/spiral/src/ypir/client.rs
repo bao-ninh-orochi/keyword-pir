@@ -9,14 +9,14 @@
 // stream seeded with 32 bytes of it, as `spiral/client.rs` does); the public streams are seeded as upstream seeds
 // them (`get_seed(SEED_0)`, `STATIC_SEED_2`), so the known-answer test can reproduce them. The reference's client
 // is the fork's `spiral-rs::Client`; its two methods this file needs are written here, `YpirClient` owning its own
-// secret: `generate_secret_keys` (sparse ternary, the code's distribution, 256 `+1`, 256 `-1`, the rest 0, shuffled;
-// the paper says Gaussian, see `params::YpirLattice::hamming_weight`) and `encrypt_matrix_scaled_reg` with its
+// secret: `generate_secret_keys`, replaced by `gen_gaussian_secret`: **the paper's discrete Gaussian secret** of the error's
+// width (Sec. 4.3; P16, 131.50 bits by the full estimator), where the reference code samples a sparse ternary secret (256 `+1`,
+// 256 `-1`, shuffled, 121.35 bits), the one deliberate deviation from the reference code, `params::YpirLattice::secret_width` and `encrypt_matrix_scaled_reg` with its
 // private helpers `get_scaled_regev_sample` and `get_fresh_scaled_reg_public_key` (for one message column, which is
 // all `generate_query_impl` uses), as the free function `encrypt_scaled`; the noise is the constant-time
 // `PolyMatrixRaw::noise` instead of the fork's `fast_noise`. The query size is checked (`index < rows`), not
 // asserted. The secret is wiped on drop (`zeroize`). Phase 2: the public seeds are arguments (`*_with` variants; the
-// methods without `_with` use the reference's fixed seeds), the secret weight follows the ring degree
-// (`params::hamming_weight_for`), and `secret_coefficients` / `from_secret_coefficients` let the wrapper keep the secret in
+// methods without `_with` use the reference's fixed seeds), and `secret_coefficients` / `from_secret_coefficients` let the wrapper keep the secret in
 // its query state.
 
 use keyword_pir_core::rand_core::{CryptoRng, SeedableRng};
@@ -33,12 +33,9 @@ use crate::spiral::params::Params;
 use crate::spiral::poly::{
     PolyMatrix, PolyMatrixNTT, PolyMatrixRaw, automorph_alloc, scalar_multiply_alloc,
 };
-use crate::spiral::shuffle::shuffle;
 use crate::ypir::modswitch;
 use crate::ypir::packing::{Condensed, condense_matrix};
-use crate::ypir::params::{
-    STATIC_SEED_2, YpirSeeds, get_seed, hamming_weight_for, q_prime_1, q_prime_2,
-};
+use crate::ypir::params::{STATIC_SEED_2, YPIR_LATTICE, YpirSeeds, get_seed, q_prime_1, q_prime_2};
 
 /// The `b` scalar of each query ciphertext: the last row (`rlwe_to_lwe_last_row`).
 pub fn rlwe_to_lwe_last_row(_params: &Params, ct: &PolyMatrixRaw) -> Vec<u64> {
@@ -66,20 +63,17 @@ fn chacha_from<R: CryptoRng + ?Sized>(rng: &mut R) -> ChaCha20Rng {
     out
 }
 
-/// The sparse ternary secret polynomial: `hamming` coefficients `1`, `hamming` coefficients `q - 1`, the rest `0`,
-/// shuffled (`gen_ternary_mat` of the fork, for the `1 x 1` matrix `sk_reg`).
-fn gen_ternary_poly(params: &Params, hamming: usize, rng: &mut ChaCha20Rng) -> PolyMatrixRaw {
-    let modulus = params.modulus;
-    let mut mat = PolyMatrixRaw::zero(params, 1, 1);
-    let pol = mat.get_poly_mut(0, 0);
-    for coeff in pol.iter_mut().take(hamming) {
-        *coeff = 1;
-    }
-    for coeff in pol.iter_mut().take(2 * hamming).skip(hamming) {
-        *coeff = modulus - 1;
-    }
-    shuffle(pol, rng);
-    mat
+/// The secret polynomial: `d` coefficients of the discrete Gaussian of width `YPIR_LATTICE.secret_width` (the error's
+/// width), by the crate's constant-time sampler, from `rng`. **The paper's secret** (Sec. 3 and 4), not the reference
+/// code's sparse ternary one (P16).
+fn gen_gaussian_secret(params: &Params, rng: &mut ChaCha20Rng) -> PolyMatrixRaw {
+    PolyMatrixRaw::noise(
+        params,
+        1,
+        1,
+        &DiscreteGaussian::init(YPIR_LATTICE.secret_width),
+        rng,
+    )
 }
 
 /// One Regev sample `[-a; s a + e]` with `a` from `rng_pub` and `e` from `rng` (`get_reg_sample`).
@@ -207,7 +201,7 @@ impl YpirClient {
     /// A client with a fresh secret drawn from `rng`.
     pub fn new<R: CryptoRng + ?Sized>(params: &Params, rng: &mut R) -> Self {
         let mut stream = chacha_from(rng);
-        let sk = gen_ternary_poly(params, hamming_weight_for(params.poly_len), &mut stream);
+        let sk = gen_gaussian_secret(params, &mut stream);
         Self::from_secret(params, sk)
     }
 
@@ -439,16 +433,44 @@ mod test {
     }
 
     #[test]
-    fn secret_is_sparse_ternary() {
+    fn secret_is_a_discrete_gaussian_of_the_errors_width() {
+        // the paper's secret (P16): centred, standard deviation 6.4 = 16.042421 / sqrt(2 pi), cut at 4 widths
         let p = params(2048);
         let c = YpirClient::new(&p, &mut test_rng(1));
-        let s = c.sk_reg().get_poly(0, 0);
-        assert_eq!(s.iter().filter(|x| **x == 1).count(), 256);
-        assert_eq!(s.iter().filter(|x| **x == p.modulus - 1).count(), 256);
-        assert_eq!(s.iter().filter(|x| **x == 0).count(), 2048 - 512);
+        let centred: Vec<f64> = c
+            .secret_coefficients()
+            .iter()
+            .map(|x| {
+                if *x > p.modulus / 2 {
+                    -((p.modulus - *x) as f64)
+                } else {
+                    *x as f64
+                }
+            })
+            .collect();
+        let n = centred.len() as f64;
+        let mean = centred.iter().sum::<f64>() / n;
+        let var = centred.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / n;
+        let std = 16.042_421 / (2.0 * std::f64::consts::PI).sqrt();
+        assert!(mean.abs() < 5.0 * std / n.sqrt(), "mean {mean}");
+        assert!((var.sqrt() - std).abs() < 0.1 * std, "std {}", var.sqrt());
+        assert!(centred.iter().all(|x| x.abs() <= 65.0));
+        // more than the 512 nonzero coefficients of the code's sparse ternary secret
+        assert!(centred.iter().filter(|x| **x != 0.0).count() > 1500);
         // a different stream gives a different secret
         let c2 = YpirClient::new(&p, &mut test_rng(2));
         assert_ne!(c.sk_reg().data, c2.sk_reg().data);
+    }
+
+    #[test]
+    fn the_secret_comes_from_the_rng_alone() {
+        let p = params(2048);
+        let a = YpirClient::new(&p, &mut test_rng(3));
+        let b = YpirClient::new(&p, &mut test_rng(3));
+        assert_eq!(a.secret_coefficients(), b.secret_coefficients());
+        // the coefficients are canonical residues and survive the round trip through the state
+        let c = YpirClient::from_secret_coefficients(&p, a.secret_coefficients()).unwrap();
+        assert_eq!(c.secret_coefficients(), a.secret_coefficients());
     }
 
     #[test]

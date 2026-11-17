@@ -65,11 +65,6 @@ pub fn answer_bytes(degree: usize, instances: u64) -> u64 {
     instances * (6 * degree as u64)
 }
 
-/// Bytes the client holds between a query and its recovery: the secret polynomial (`d` words).
-pub fn client_resident_bytes(degree: usize) -> u64 {
-    8 * degree as u64
-}
-
 /// Bytes the server holds: the digit matrix (`u16`), and per instance the gadget digits of the `d - 1` tree nodes
 /// (`t` polynomials of `d` condensed words each), the public part of the packed ciphertext (`2 * 2d` words) and the
 /// `log2 d` automorphism tables (`d` `usize` each); and once the `2 log2 d` constants `Y`, `-Y` (`2d` words each) and

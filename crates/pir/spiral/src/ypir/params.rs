@@ -1,15 +1,16 @@
 // PORTED-FROM: menonsamir/ypir src/params.rs @ a73e550 (MIT, Copyright (c) 2024, Samir Menon)
 // Changed: the SimplePIR path only (`params_for_scenario_simplepir` and `internal_params_for`); the standard-YPIR
 // `params_for_scenario`, `LWEParams` and the `serde_json` parameter reader are not ported (the parameters are
-// Rust values, no JSON). The ring degree, the moduli, the error width and the secret weight are one constant,
+// Rust values, no JSON). The ring degree, the moduli, the error width and the secret width are one constant,
 // `YPIR_LATTICE`, kept apart from the `LATTICE` of Spiral (d = 4096): phase 2 moves YPIR to 128 bits by changing
 // this one constant and the reduced moduli. The row count is `YpirShape::rows`, any multiple of `d` (a free first
 // dimension, as the Spiral port has; upstream pads to a power of two), checked before any allocation. The reduced
 // moduli are functions (`q_prime_1`, `q_prime_2`) instead of the `GetQPrime` trait. Seeds: `scheme.rs` constants
 // `STATIC_PUBLIC_SEED`, `SEED_0`, `STATIC_SEED_2` and `client.rs` `get_seed`. Phase 2: the ring degree is a field of
-// `YpirShape` (`YPIR_LATTICE.ring_degree` is the default, `TINY_RING_DEGREE` the conformance set), the secret weight
-// follows it (`hamming_weight_for`), and `YpirSeeds` carries the two public seeds the PIR derives from the build seed (the
-// reference's fixed seeds stay for the known-answer test and the phase-1 tests).
+// `YpirShape` (`YPIR_LATTICE.ring_degree` is the default, `TINY_RING_DEGREE` the conformance set), and `YpirSeeds` carries
+// the two public seeds the PIR derives from the build seed (the reference's fixed seeds stay for the known-answer test
+// and the phase-1 tests). P16: the secret is the paper's discrete Gaussian of width `YPIR_LATTICE.secret_width` (the error's),
+// not the reference code's sparse ternary one: `hamming_weight` is replaced by `secret_width`.
 
 use keyword_pir_core::{Error, Limits, Result};
 
@@ -27,10 +28,11 @@ pub struct YpirLattice {
     /// `params.rs:92`; the sampler of the fork and of the port weight `exp(-pi x^2 / s^2)`, so the standard
     /// deviation is 6.4).
     pub error_width: f64,
-    /// The code samples the RLWE secret as a sparse ternary polynomial with this many `+1` and this many `-1`
-    /// coefficients (`HAMMING_WEIGHT`, `spiral-rs` `client.rs:13`); the paper (Sec. 3, 4) says Gaussian. The port
-    /// follows the code in phase 1 (task Y1); phase 2 decides with the 128-bit study.
-    pub hamming_weight: usize,
+    /// Width of the discrete Gaussian the RLWE secret is drawn from: the **paper's** choice (Sec. 3 and 4: the secret is
+    /// sampled from the error distribution), the same width as the error. The reference **code** samples a sparse
+    /// ternary secret (`HAMMING_WEIGHT` 256, `spiral-rs` `client.rs:13`), 121.35 bits by the full lattice estimator;
+    /// the Gaussian secret is 131.50 bits (P16, `reports/Y2a-ypir-params.md`), so the port follows the paper here.
+    pub secret_width: f64,
 }
 
 impl YpirLattice {
@@ -45,7 +47,7 @@ pub const YPIR_LATTICE: YpirLattice = YpirLattice {
     ring_degree: 2048,
     moduli: [268_369_921, 249_561_089],
     error_width: 16.042_421,
-    hamming_weight: 256,
+    secret_width: 16.042_421,
 };
 
 /// `d`, the ring degree.
@@ -101,12 +103,6 @@ pub fn get_seed(public_seed_idx: u8) -> [u8; 32] {
 /// The ring degree of the conformance set (`YpirSp::tiny`): a small power of two, so a setup costs milliseconds. Not a
 /// deployment set; the lattice hardness is not claimed for it.
 pub const TINY_RING_DEGREE: usize = 128;
-
-/// The number of `+1` (and of `-1`) coefficients of the sparse ternary secret at ring degree `d`: the lattice's weight, at
-/// most a quarter of the ring (so a small test ring has a valid secret).
-pub fn hamming_weight_for(degree: usize) -> usize {
-    YPIR_LATTICE.hamming_weight.min(degree / 4)
-}
 
 /// The two public seeds of one instance: the `a`-polynomials of the selection ciphertexts and the `a`-parts of the
 /// packing keys. The PIR derives them from the build seed; the reference fixes them (`STATIC_PUBLIC_SEED`,

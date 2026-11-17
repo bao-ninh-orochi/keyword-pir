@@ -16,14 +16,17 @@
 //!
 //! # Parameters
 //!
-//! The lattice is `ypir::params::YPIR_LATTICE` (one constant). Until the 128-bit set lands it is the reference's
-//! (`d = 2048`, `q = 268369921 * 249561089`, sparse ternary secret, `p = 2^14`) and `PirInfo.security` is `None`.
+//! The lattice is `ypir::params::YPIR_LATTICE` (one constant): the reference's constants (`d = 2048`,
+//! `q = 268369921 * 249561089`, error width `6.4 sqrt(2 pi)`, `p = 2^14`) with **the paper's discrete Gaussian secret**
+//! of the error's width instead of the reference code's sparse ternary one (P16): 131.50 bits by the full lattice
+//! estimator (`docs/security/`), so `PirInfo.security` claims the 128-bit yardstick at this ring degree and `None` on the
+//! tiny ring.
 //! [`YpirSp::tiny`] is a ring of degree 128 for the conformance suites: **not a deployment set**.
 
 use keyword_pir_core::rand_core::CryptoRng;
 use keyword_pir_core::{
     BoundForm, BuildCtx, Caps, CellArray, DbShape, Error, IndexPir, Limits, Log2Prob, PirBounds,
-    PirInfo, PirSetup, PlainSpace, Plan, Profile, Result, Sizes, Work,
+    PirInfo, PirSetup, PlainSpace, Plan, Profile, Result, SecurityClaim, Sizes, Work,
 };
 use zeroize::Zeroize;
 
@@ -49,7 +52,8 @@ pub const SEED_A_LABEL: &str = "spiral/ypir-query-a";
 pub const SEED_K_LABEL: &str = "spiral/ypir-key-a";
 
 /// Label of the bound `Plan.bounds.paper`: Theorem 3.3 of the paper as the reference writes it, with the gadget digit
-/// of the code (`2^19`), union-bounded over the digits one cell reads.
+/// of the code (`2^19`) and `sigma^2` doubled (`noise::NOISE_MARGIN`, the measured spread), union-bounded over the digits one
+/// cell reads.
 pub const BOUND_LABEL: &str = "ypir-sp";
 
 /// YPIR+SP over `Z_{2^kappa}`. A cell of `w` elements is `w kappa` bits packed tightly into a row of `c` instances
@@ -156,7 +160,7 @@ impl YpirSp {
         let a =
             YpirSpSchemeParams::from_ring(l.degree, T_EXP_LEFT, PT_MODULUS, l.rows_padded as usize);
         // one coefficient fails with `delta`; a cell reads `digits_touched` of them
-        let delta = Log2Prob::new(a.log2_delta())?.times(l.digits_touched());
+        let delta = Log2Prob::new(a.log2_delta_margin())?.times(l.digits_touched());
         Ok(Plan {
             sizes: Sizes {
                 query: l.query_bytes(),
@@ -164,7 +168,8 @@ impl YpirSp {
                 partial: 0,
                 hint: 0,
                 public: PUBLIC_BYTES,
-                client_resident: crate::ypir::layout::client_resident_bytes(l.degree),
+                // `ClientPriv` is `()`: the per-query secret is query state (as FrodoPIR's)
+                client_resident: 0,
                 server_resident: l.server_resident_bytes(),
                 upload: 0,
             },
@@ -243,8 +248,12 @@ impl IndexPir for YpirSp {
             caps: Caps::HINTLESS,
             servers: 1,
             profile: Profile::Reference,
-            // No claim until the 128-bit set lands (the reference parameters are not claimed; task Y2a).
-            security: None,
+            // P16: the reference constants with the paper's Gaussian secret, 131.50 bits by the full estimator
+            // (`docs/security/`, set `ypir_sp`). The tiny ring is a test instance: no claim.
+            security: (self.degree == YPIR_LATTICE.ring_degree).then_some(SecurityClaim {
+                bits: 128.0,
+                assumption: "RLWE d=2048 Gaussian secret, lattice-estimator 7d59f86 full (MATZOV) 131.5 bits (D145)",
+            }),
         }
     }
 

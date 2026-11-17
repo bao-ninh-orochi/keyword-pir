@@ -92,6 +92,16 @@ pub struct YpirSpSchemeParams {
     z_code: f64,
 }
 
+/// The allowance on the subgaussian parameter `sigma^2` that the plan's bound carries on top of the formula: the measured
+/// noise of the packed response sits at 0.71 to 1.46 times the formula with the code's digit (the noise of the 33 key
+/// polynomials is fixed within a query and the gadget digits have a non-zero mean, so one query's variance is not the
+/// formula's average; `tests/ypir_noise.rs`, Y1 and Y2c runs), and the formula is a subgaussian parameter, not an upper
+/// bound on the realised variance. The factor 2 is the study's gate G2 (`reports/Y2a-ypir-params.md`, section 1) and the
+/// tolerance of the noise test. The Gaussian secret (P16) changes the measurement by +1.5 % only: its term, the rounding
+/// of the first row to `q'_2` times `s`, is already modelled with a Gaussian secret (`d s^2 / 4` in
+/// `sigma_2_double`), the key-switching term does not involve `s`.
+pub const NOISE_MARGIN: f64 = 2.0;
+
 /// The digit width in bits of the vendored gadget (`gadget::get_bits_per`) at `modulus_log2 = ceil(log2 q)` and `t`
 /// digits: `floor(modulus_log2 / t) + 1`, one bit if `t = modulus_log2`.
 pub fn gadget_bits(modulus_log2: u64, t: usize) -> usize {
@@ -194,17 +204,27 @@ impl YpirSpSchemeParams {
     /// `log2 delta` of one coefficient, computed in the log domain (no underflow where `delta` is below `2^-1074`):
     /// `1 - pi tau^2 / (sigma^2 ln 2)` with the code's digit.
     pub fn log2_delta(&self) -> f64 {
+        self.log2_delta_with(1.0)
+    }
+
+    /// [`YpirSpSchemeParams::log2_delta`] with `sigma^2` multiplied by [`NOISE_MARGIN`]: the bound of the plan.
+    pub fn log2_delta_margin(&self) -> f64 {
+        self.log2_delta_with(NOISE_MARGIN)
+    }
+
+    fn log2_delta_with(&self, margin: f64) -> f64 {
         let tau = tau_double(self.q2, self.q2_2_prime, self.p2);
-        let sigma_2 = sigma_2_double(
-            self.d2,
-            self.q2,
-            self.q2_2_prime,
-            self.q2_1_prime,
-            self.s2,
-            self.p2,
-            self.z(),
-            self.l2,
-        );
+        let sigma_2 = margin
+            * sigma_2_double(
+                self.d2,
+                self.q2,
+                self.q2_2_prime,
+                self.q2_1_prime,
+                self.s2,
+                self.p2,
+                self.z(),
+                self.l2,
+            );
         1.0 - PI * tau.powi(2) / (sigma_2 * std::f64::consts::LN_2)
     }
 
@@ -302,6 +322,23 @@ mod tests {
         let tiny = YpirSpSchemeParams::from_ring(128, 3, PT_MODULUS, 128);
         assert!(tiny.log2_delta().is_finite() && tiny.log2_delta() < -1000.0);
         assert_eq!(tiny.delta(), 0.0);
+        // the margin form is the formula with twice the variance
+        assert!(a.log2_delta_margin() > a.log2_delta());
+        assert!((a.log2_delta_margin() - (-56.3)).abs() < 0.2);
+    }
+
+    #[test]
+    fn the_plan_bound_at_the_design_workloads_is_below_the_gate() {
+        // 10^6 cells: 256 B (W = 2048 bits) at c = 4, rho 18,432; 1024 B (W = 8192 bits) at c = 8, rho 36,864. The digits a
+        // cell reads are ceil(W / 14) + 1; the bound is the margin form of one coefficient plus the union over them.
+        for (rows, bits) in [(18_432usize, 2048u64), (36_864, 8192)] {
+            let a = YpirSpSchemeParams::from_ring(2048, 3, PT_MODULUS, rows);
+            let digits = (bits.div_ceil(14) + 1) as f64;
+            let one = a.log2_delta_margin();
+            assert!((one - (-56.3)).abs() < 0.2, "{one}");
+            let cell = one + digits.log2();
+            assert!(cell < -40.0, "rho {rows}: {cell}");
+        }
     }
 
     #[test]

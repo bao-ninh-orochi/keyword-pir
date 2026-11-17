@@ -139,7 +139,10 @@ fn sizes_equal_the_real_payloads_and_buffers() {
             "server_resident"
         );
         assert_eq!((sz.hint, sz.partial, sz.upload), (0, 0, 0));
-        assert_eq!(sz.client_resident, 8 * pir.ring_degree() as u64);
+        assert_eq!(
+            sz.client_resident, 0,
+            "ClientPriv is empty; the secret is query state"
+        );
         // the plan is analytic: the same plan from the shape alone
         let planned = pir
             .plan(&DbShape {
@@ -191,8 +194,8 @@ fn the_bound_is_labelled_and_far_below_the_gate() {
             .unwrap();
         assert_eq!(plan.bounds.paper.label, "ypir-sp");
         let d = plan.bounds.paper.delta.log2();
-        // log2 delta = -113.6 per coefficient (the code's digit, d = 2048), plus the digits of one cell
-        assert!(d < -90.0 && d > -120.0, "{d}");
+        // log2 delta = -56.3 per coefficient (the code's digit, sigma^2 doubled, d = 2048), plus the digits of one cell
+        assert!(d < -40.0 && d > -56.3, "{d}");
         assert_eq!(plan.bounds.paper.delta, plan.bounds.paper.delta_lin);
         assert!(plan.bounds.alt.is_none());
     }
@@ -238,7 +241,15 @@ fn the_metadata_is_stateless_and_hintless() {
     assert!(!info.caps.contains(keyword_pir_core::Caps::CLIENT_KEYS));
     assert!(!info.caps.contains(keyword_pir_core::Caps::ADDITIVE));
     assert!(!info.caps.contains(keyword_pir_core::Caps::LINEAR_ANSWER));
+    // the tiny ring is a test instance: no claim; the reference ring claims the yardstick (P16)
     assert!(info.security.is_none());
+    let claim = YpirSp::new(9)
+        .unwrap()
+        .info()
+        .security
+        .expect("the reference ring claims 128 bits");
+    assert_eq!(claim.bits, 128.0);
+    assert!(claim.assumption.contains("Gaussian secret") && claim.assumption.contains("131.5"));
     // `Public` and `DB~` are pure functions of (db, seed): the client rng does not enter setup
     let pir = small(9);
     let db = random_cells(pir.plain_space(), 3, 50, &mut rng(1)).unwrap();
