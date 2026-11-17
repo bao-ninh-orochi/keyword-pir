@@ -15,6 +15,9 @@ pub mod presets;
 #[doc(hidden)]
 pub mod spiral;
 pub mod wire;
+/// YPIR+SP, phase 1: the scalar port at the reference parameters (no `IndexPir` yet).
+#[doc(hidden)]
+pub mod ypir;
 
 pub use params::SpiralConfig;
 pub use pir::{
