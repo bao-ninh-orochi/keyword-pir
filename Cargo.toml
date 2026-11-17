@@ -23,6 +23,7 @@ keyword-pir-hash      = { path = "crates/core/hash",         version = "0.1" }
 keyword-pir-core      = { path = "crates/core/core",         version = "0.1" }
 keyword-pir-lwe       = { path = "crates/pir/lwe",           version = "0.1" }
 keyword-pir-rms24     = { path = "crates/pir/rms24",         version = "0.1" }
+keyword-pir-spiral    = { path = "crates/pir/spiral",        version = "0.1" }
 keyword-pir-bff       = { path = "crates/adapters/bff",      version = "0.1" }
 keyword-pir-ribbon    = { path = "crates/adapters/ribbon",   version = "0.1" }
 keyword-pir-scf       = { path = "crates/adapters/scf",      version = "0.1" }
@@ -55,6 +56,11 @@ sha2        = "0.11"
 
 # Zeroize the LWE negated secret on drop (design 03 section 6).
 zeroize     = "1"
+
+# Constant-time selects and comparisons of the Spiral samplers (keyword-pir-spiral, ported from
+# spiral-rs). dalek-cryptography/subtle, BSD-3-Clause (allowed by deny.toml); latest stable 2.6.1
+# on crates.io, checked 2026-11-17.
+subtle      = "2.6"
 
 # --- recipes, CLI, result sidecars -------------------------------------------
 serde       = { version = "1", features = ["derive"] }

@@ -1,5 +1,5 @@
-//! The index PIRs of the catalogue: `frodo` and `simple`, both `LwePir` (params `kappa`, `n`, `shape`), and `rms24`
-//! (params `kappa`, `lambda`, `backup_hints`).
+//! The index PIRs of the catalogue: `frodo` and `simple`, both `LwePir` (params `kappa`, `n`, `shape`), `rms24`
+//! (params `kappa`, `lambda`, `backup_hints`) and `spiral` (param `preset`).
 use crate::convert::uint;
 use keyword_pir_core::{Caps, DbShape, Error, IndexPir, PlainSpace, Plan, Result};
 use keyword_pir_erased::{DynPir, erase};
@@ -226,12 +226,84 @@ pub mod rms24 {
     }
 }
 
-/// Add `frodo`, `simple` and `rms24`.
+/// The `spiral` entry: the client-keyed PIR of D144. It lives in its own module so that its conformance hook does
+/// not clash with the testkit macro the LWE declarations above import.
+pub mod spiral {
+    use keyword_pir_core::{Caps, DbShape, Error, IndexPir, Plan, Result};
+    use keyword_pir_erased::{DynPir, erase};
+    use keyword_pir_registry::{
+        Cite, Maturity, ParamDefault, ParamMap, ParamSpec, ParamTy, ShapeSupport, declare_index_pir,
+    };
+    use keyword_pir_spiral::SpiralPir;
+    #[cfg(test)]
+    use keyword_pir_testkit::index_pir_conformance;
+
+    const SPIRAL: &str = "keyword-pir-spiral";
+
+    /// Parameters of `spiral` (the recipe's `[pir]` table). There is no `kappa`: it is a field of the named
+    /// configuration (`SpiralConfig::kappa`, with the gadget lengths and `q2` chosen for it), so a `kappa` of its own
+    /// could not vary independently of `preset`.
+    pub const SPIRAL_PARAMS: &[ParamSpec] = &[ParamSpec {
+        name: "preset",
+        ty: ParamTy::Str,
+        default: ParamDefault::Str("l256"),
+        range: None,
+        doc: "named configuration (provisional, pending the security ruling P10): l256 (cells of 256 bytes, kappa 7), l1024 (cells of 1024 bytes, kappa 7) or tiny (a test set, kappa 8, not a deployment set)",
+        suggest: &[],
+    }];
+
+    /// The Spiral PIR of a parameter map.
+    ///
+    /// # Errors
+    /// [`Error::InvalidParams`] for a `preset` that is not `l256`, `l1024` or `tiny`.
+    pub fn spiral_pir(p: &ParamMap) -> Result<SpiralPir> {
+        let p = p.resolve(SPIRAL_PARAMS)?;
+        match p.str("preset").unwrap_or("l256") {
+            "l256" => Ok(SpiralPir::l256()),
+            "l1024" => Ok(SpiralPir::l1024()),
+            "tiny" => Ok(SpiralPir::tiny()),
+            other => Err(Error::invalid(format!(
+                "unknown spiral preset `{other}` (l256, l1024 or tiny)"
+            ))),
+        }
+    }
+
+    fn plan_spiral(p: &ParamMap, shape: &DbShape) -> Result<Plan> {
+        spiral_pir(p)?.plan(shape)
+    }
+
+    fn build_spiral(p: &ParamMap) -> Result<DynPir> {
+        Ok(erase(spiral_pir(p)?).finish())
+    }
+
+    const SPIRAL_CITES: &[Cite] = &[Cite {
+        key: "menon2022spiral",
+    }];
+
+    // The conformance instance is the default preset (`l256`), not `tiny`: the declaration's wiring test plans with the
+    // default parameters over the plain space of the instance, and `tiny` has `kappa = 8` against `l256`'s 7. The
+    // crate's own `tests/conformance.rs` runs the laws on `tiny`; here they run on `l256` (about 3 s).
+    declare_index_pir! {
+        module: spiral_decl, ty: SpiralPir,
+        id: "spiral", name: "Spiral", maturity: Maturity::Experimental, cites: SPIRAL_CITES,
+        summary: "Single-server RLWE index PIR with no hint: the client uploads its evaluation keys once, each query is one ciphertext",
+        notes: "Client-keyed (D144): setup draws the client's secret key and the server stores the evaluation keys derived from it, uploaded once and counted as upload_bytes, not in the public parameters. Hintless. Not additive and not linear-answer: no AdditivePir until a shared key exists. Parameter sets are provisional pending the security ruling P10; no security claim is made.",
+        crate_name: SPIRAL,
+        caps: [], flags: Caps::HINTLESS.union(Caps::CLIENT_KEYS),
+        serves: ShapeSupport::TALL,
+        params: SPIRAL_PARAMS, plan: plan_spiral, build: Some(build_spiral),
+        ctor: SpiralPir::l256(),
+        conformance: [index_pir_conformance as spiral_index],
+    }
+}
+
+/// Add `frodo`, `simple`, `rms24` and `spiral`.
 ///
 /// # Errors
 /// [`Error::InvalidParams`] on a duplicate id.
 pub fn register(r: &mut Registry) -> Result<()> {
     frodo_decl::register(r)?;
     simple_decl::register(r)?;
-    rms24::rms24_decl::register(r)
+    rms24::rms24_decl::register(r)?;
+    spiral::spiral_decl::register(r)
 }
