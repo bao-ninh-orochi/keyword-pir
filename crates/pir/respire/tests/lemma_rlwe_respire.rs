@@ -24,6 +24,7 @@ use common::{DEV_PART, Set, below};
 use keyword_pir_core::rand_core::SeedableRng;
 use keyword_pir_respire::respire;
 use keyword_pir_respire::respire::scheme::{Respire, RespireParamsExpanded};
+use keyword_pir_testkit::Tier;
 use rand_chacha::ChaCha20Rng;
 
 /// The databases of one key: `d` databases of `DB_SIZE` records of `width` coefficients each.
@@ -113,9 +114,13 @@ type Dev = respire!(DEV_PART);
 #[test]
 fn merged_sum_decodes_for_the_dev_set_at_d3_and_d4() {
     let mut rng = ChaCha20Rng::seed_from_u64(31);
+    // 4 random index tuples per `d` at the Small and Heavy tiers (`KWPIR_TESTKIT_PROFILE`), 2 by default (a tuple
+    // runs `d` answers of the development shape, about 0.3 s each in the test profile). The first tuples of the
+    // full run, the same seed and the same assertion.
+    let tuples = Tier::from_env().pick(2, 4, 4);
     for d in [3usize, 4] {
         let fx = fixture::<Dev>(&mut rng, d, 423);
-        for _ in 0..4 {
+        for _ in 0..tuples {
             let rows = fx.random_rows(&mut rng, d);
             fx.check(&mut rng, &rows);
         }
@@ -140,7 +145,11 @@ fn the_position_condition_is_automatic_records_at_any_gamma_merge() {
         [2, 2, 3],
         [3, 0, 3],
     ];
-    for gammas in patterns {
+    // All six patterns and all four shifts at the Small and Heavy tiers (`KWPIR_TESTKIT_PROFILE`); by default the
+    // first three patterns (equal at 0, equal at 1, all different) and the shifts 0 and 1, which cover equal and
+    // different `gamma` and a rotation of the tuple (about 0.4 s per check in the test profile).
+    let (n_patterns, n_shifts) = Tier::from_env().pick((3, 2), (6, prd), (6, prd));
+    for gammas in patterns.into_iter().take(n_patterns) {
         let rows: Vec<usize> = gammas
             .iter()
             .map(|&g| row_at::<Dev>(below(&mut rng, 1024) as usize, g))
@@ -150,7 +159,7 @@ fn the_position_condition_is_automatic_records_at_any_gamma_merge() {
     }
     // The same three records, rotated through every gamma shift of the whole tuple.
     let base: Vec<usize> = (0..3).map(|_| below(&mut rng, 1024) as usize).collect();
-    for shift in 0..prd {
+    for shift in 0..n_shifts {
         let rows: Vec<usize> = base
             .iter()
             .enumerate()

@@ -15,10 +15,10 @@ use keyword_pir_lwe::{
     Centering, DoublePir, ErrorDist, Frodo, FrodoPir, LweAnswer, LwePir, LwePublic, LweQuery,
     LweScheme, ShapePolicy, Simple, SimplePir,
 };
-use keyword_pir_testkit::MockPir;
 use keyword_pir_testkit::data::{random_cells, rng};
 use keyword_pir_testkit::smoke::*;
 use keyword_pir_testkit::stats::ALPHA;
+use keyword_pir_testkit::{MockPir, Tier};
 
 /// Cells of the toy database.
 const N: u64 = 64;
@@ -356,6 +356,14 @@ fn smoke_client_checks_public_params() {
 /// Queries per index and trial in the DoublePIR games.
 const DOUBLE_QUERIES: usize = 150;
 
+/// Rounds and queries per index and round of the DoublePIR game against the real PIR (6 rounds of 150 queries take
+/// about 7 s in the test profile). The default tier plays 3 rounds of 75; the Small and Heavy tiers
+/// (`KWPIR_TESTKIT_PROFILE`) play the full game. The seeds and the assertion (no rejection at alpha = 1e-6) are the
+/// same, and the clear-text control keeps the full game in every tier.
+fn double_game() -> (u32, usize) {
+    Tier::from_env().pick((3, 75), (TRIALS, DOUBLE_QUERIES), (TRIALS, DOUBLE_QUERIES))
+}
+
 fn double_words(q: &<DoublePir as IndexPir>::Query) -> Vec<u32> {
     let mut v = q.first().to_vec();
     v.extend_from_slice(q.second());
@@ -367,7 +375,8 @@ fn smoke_doublepir_query_indistinguishable() {
     let pir = DoublePir::tiny();
     let mut s = build(&pir, 21);
     let last = N - 1;
-    let adv = advantage(TRIALS, DOUBLE_QUERIES, &mut |which, tag| {
+    let (trials, queries) = double_game();
+    let adv = advantage(trials, queries, &mut |which, tag| {
         let idx = if which == 0 { 0 } else { last };
         let (q, _) = pir
             .query(&s.public, &mut s.client, idx, &mut rng(tag))

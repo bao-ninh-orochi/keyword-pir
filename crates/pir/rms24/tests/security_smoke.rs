@@ -14,10 +14,10 @@
 //! which can read the key.
 use keyword_pir_core::{BuildCtx, IndexPir, PirSetup, Seed, Wire};
 use keyword_pir_rms24::{Rms24Answer, Rms24Pir, Rms24Public, Rms24Query};
-use keyword_pir_testkit::MockPir;
 use keyword_pir_testkit::data::{random_cells, rng};
 use keyword_pir_testkit::smoke::{advantage, chi2_sf, mutate, wire_hardening};
 use keyword_pir_testkit::stats::ALPHA;
+use keyword_pir_testkit::{MockPir, Tier};
 
 /// Queries one client serves before the sampler builds a new one. A client's hints that contain a given index are
 /// consumed one per query, so 25 queries stay well below the roughly 80 hints that contain it at N = 64.
@@ -71,15 +71,22 @@ fn words(q: &Rms24Query) -> Vec<u32> {
 }
 
 const N: u64 = 64;
-/// Queries per set and rounds of the distinguisher game.
-const QUERIES: usize = 600;
-const TRIALS: u32 = 4;
+/// Rounds and queries per set of the full distinguisher game (about 3.5 s per game over the real PIR in the test
+/// profile: a client is set up every `PER_CLIENT` queries).
+const FULL_GAME: (u32, usize) = (4, 600);
+/// The game against the real PIR: the default tier plays a small one (2 rounds of 200 queries, about 0.5 s); the
+/// Small and Heavy tiers (`KWPIR_TESTKIT_PROFILE`) play the full one. The seeds and the assertion (no rejection at
+/// alpha = 1e-6) are the same, and the negative controls keep the full game in every tier.
+fn real_game() -> (u32, usize) {
+    Tier::from_env().pick((2, 200), FULL_GAME, FULL_GAME)
+}
 
 #[test]
 fn smoke_query_indistinguishable() {
     // Blocks of 8 entries: index 0 is in block 0 at offset 0, index 63 in block 7 at offset 7.
+    let (trials, queries) = real_game();
     let mut src = Source::new(N);
-    let adv = advantage(TRIALS, QUERIES, &mut |which, tag| {
+    let adv = advantage(trials, queries, &mut |which, tag| {
         let index = if which == 0 { 0 } else { N - 1 };
         words(&src.query(which, index, tag))
     });
@@ -97,7 +104,7 @@ fn smoke_query_indistinguishable() {
         mock.setup(db, &mut BuildCtx::new(Seed::from_u64(1)), &mut r)
             .expect("setup")
     };
-    let adv = advantage(TRIALS, QUERIES, &mut |which, tag| {
+    let adv = advantage(FULL_GAME.0, FULL_GAME.1, &mut |which, tag| {
         let index = if which == 0 { 0 } else { N - 1 };
         let (q, _) = mock
             .query(&s.public, &mut s.client, index, &mut rng(tag))
@@ -109,7 +116,7 @@ fn smoke_query_indistinguishable() {
     // Negative control 2: the real-subset coin is fixed, so the bit of the queried block is always 0 (the leak a
     // missing coin would cause): complement the mask whenever that bit is 1.
     let mut src = Source::new(N);
-    let adv = advantage(TRIALS, QUERIES, &mut |which, tag| {
+    let adv = advantage(FULL_GAME.0, FULL_GAME.1, &mut |which, tag| {
         let index = if which == 0 { 0 } else { N - 1 };
         let q = src.query(which, index, tag);
         let block = usize::try_from(index / 8).expect("block");

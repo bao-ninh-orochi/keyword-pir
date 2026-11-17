@@ -37,6 +37,7 @@ use keyword_pir_spiral::spiral::params::{Params, Q2_VALUES};
 use keyword_pir_spiral::spiral::poly::PolyMatrix;
 use keyword_pir_spiral::spiral::server::{PartialAnswer, pack};
 use keyword_pir_spiral::spiral::util::write_arbitrary_bits;
+use keyword_pir_testkit::Tier;
 use rand::RngExt;
 use rand_chacha::ChaCha20Rng;
 
@@ -101,10 +102,14 @@ fn mismatches(got: &[u32], want: &[u32]) -> usize {
 #[test]
 fn pre_switch_sum_stays_at_the_single_answer_level_post_switch_sum_grows_with_d() {
     const D: usize = 4;
-    const TRIALS: usize = 2;
-    let params = SpiralParams::new(CFG).unwrap();
+    // The databases of the full configuration hold 1024 items (`dim0 = 512`), and each answer of a trial runs on
+    // one of them (about 1.9 s in the test profile). The default tier runs the same stress parameters on 256 items
+    // (`dim0 = 128`); the Small and Heavy tiers (`KWPIR_TESTKIT_PROFILE`) run the full shape. Seeds and assertions
+    // are the same, and the rounding term the claim is about does not depend on `dim0`.
+    let (dim0, trials) = Tier::from_env().pick((128, 2), (512, 2), (512, 2));
+    let params = SpiralParams::new(SpiralConfig { dim0, ..CFG }).unwrap();
     let width = params.config().item_coefficients() as u32; // 16384
-    let rows = params.config().num_items() as u32; // 1024
+    let rows = params.config().num_items() as u32; // 1024 (256 by default)
     let mut rng = ChaCha20Rng::seed_from_u64(2026);
 
     let mut cells = Vec::new();
@@ -121,7 +126,7 @@ fn pre_switch_sum_stays_at_the_single_answer_level_post_switch_sum_grows_with_d(
 
     let mut pre = [0usize; D];
     let mut post = [0usize; D];
-    for _ in 0..TRIALS {
+    for _ in 0..trials {
         let picked: Vec<u32> = (0..D).map(|_| rng.random_range(0..rows)).collect();
         let queries: Vec<_> = picked
             .iter()
@@ -155,7 +160,7 @@ fn pre_switch_sum_stays_at_the_single_answer_level_post_switch_sum_grows_with_d(
         }
     }
 
-    let symbols = TRIALS * (width as usize);
+    let symbols = trials * (width as usize);
     eprintln!("symbols per d: {symbols}; pre-switch mismatches {pre:?}; post-switch {post:?}");
 
     // d = 1: the two points coincide (one answer, one switch).

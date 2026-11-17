@@ -5,6 +5,7 @@ use keyword_pir_catalogue::{assemble, build_pir, builtin, register_recipes};
 use keyword_pir_core::rand_core::SeedableRng;
 use keyword_pir_core::{BuildCtx, Caps, ConstructionKind, ErrorKind, Seed, VecKv};
 use keyword_pir_registry::{Cell, ExprNode, ParamMap, Registry, Verdict};
+use keyword_pir_testkit::Tier;
 use rand_chacha::ChaCha20Rng;
 
 /// `builtin()` plus the zoo triples of the embedded recipes.
@@ -146,7 +147,7 @@ pub fn agree(
                 )),
             }
         }
-        _ if is_keyed(r, pir) && !keyed_roundtrips(kind, expr) => {
+        _ if is_keyed(r, pir) && !keyed_roundtrips(pir, kind, expr) => {
             // A client-keyed setup costs seconds (one key generation per cell), and every valid cell of such a PIR
             // would add minutes to every pull request: the cell must still assemble (its classification is
             // checked), and the representative cells of `KEYED_ROUNDTRIP` also round-trip.
@@ -163,6 +164,11 @@ pub fn agree(
 /// as `auto` resolves them (`f=64`). Every other valid cell is only assembled. A keyed PIR has neither an additive
 /// nor a linear answer yet, so its `homomorphic` and `linear` cells are refusals, which `agree` checks by code for
 /// every cell. For `respire` the `hashbins` cell stops at the width check of `setup` (cells wider than `D3`).
+///
+/// `KEYED_ROUNDTRIP` runs at the Small and Heavy tiers (`KWPIR_TESTKIT_PROFILE`). The default tier runs the cheapest
+/// generic and partite cell of each keyed PIR (`KEYED_ROUNDTRIP_TINY`, about 4.6 s for `spiral` and 7.8 s for
+/// `respire` in the test profile; the `respire` cell of `interleave(pla)` alone takes 22 s), and every other valid
+/// cell is only assembled, as at every tier.
 const KEYED_ROUNDTRIP: &[(ConstructionKind, &str)] = &[
     (ConstructionKind::Generic, "bff{arity=3,f=64}"),
     (ConstructionKind::Generic, "hashbins{f=64,mean_load=65}"),
@@ -175,9 +181,33 @@ const KEYED_ROUNDTRIP: &[(ConstructionKind, &str)] = &[
     (ConstructionKind::Partite, "interleave(pla)"),
 ];
 
-fn keyed_roundtrips(kind: ConstructionKind, expr: &ExprNode) -> bool {
+const KEYED_ROUNDTRIP_TINY: &[(&str, ConstructionKind, &str)] = &[
+    (
+        "spiral",
+        ConstructionKind::Generic,
+        "hashbins{f=64,mean_load=65}",
+    ),
+    (
+        "spiral",
+        ConstructionKind::Partite,
+        "interleave(pla{eps=4,f=64})",
+    ),
+    ("respire", ConstructionKind::Generic, "bff{arity=3,f=64}"),
+    (
+        "respire",
+        ConstructionKind::Partite,
+        "mphf{algo=phast,f=64}",
+    ),
+];
+
+fn keyed_roundtrips(pir: &str, kind: ConstructionKind, expr: &ExprNode) -> bool {
     let e = expr.to_string();
-    KEYED_ROUNDTRIP
-        .iter()
-        .any(|(k, row)| *k == kind && e == *row)
+    match Tier::from_env() {
+        Tier::Tiny => KEYED_ROUNDTRIP_TINY
+            .iter()
+            .any(|(p, k, row)| *p == pir && *k == kind && e == *row),
+        Tier::Small | Tier::Heavy => KEYED_ROUNDTRIP
+            .iter()
+            .any(|(k, row)| *k == kind && e == *row),
+    }
 }

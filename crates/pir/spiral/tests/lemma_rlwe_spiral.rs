@@ -24,6 +24,7 @@ use keyword_pir_core::Error;
 use keyword_pir_core::rand_core::SeedableRng;
 use keyword_pir_spiral::db::SpiralDb;
 use keyword_pir_spiral::params::{SpiralConfig, SpiralParams};
+use keyword_pir_testkit::Tier;
 use rand::RngExt;
 use rand_chacha::ChaCha20Rng;
 
@@ -79,6 +80,10 @@ fn setup(d: usize, rng: &mut ChaCha20Rng) -> Setup {
 
 #[test]
 fn merged_answer_decodes_to_the_sum_of_the_rows_for_many_index_tuples() {
+    // 6 random index tuples per `d` at the Small and Heavy tiers (`KWPIR_TESTKIT_PROFILE`), 2 by default (each
+    // tuple runs `d` answers on databases of 256 items, about 0.5 s each in the test profile). The databases and the
+    // key are drawn first, so the first two tuples are the first two of the six; the assertion is the same.
+    let trials = Tier::from_env().pick(2, 6, 6);
     for d in [3usize, 4] {
         let mut rng = ChaCha20Rng::seed_from_u64(100 + d as u64);
         let s = setup(d, &mut rng);
@@ -90,7 +95,7 @@ fn merged_answer_decodes_to_the_sum_of_the_rows_for_many_index_tuples() {
         let one_answer = s.params.vendored().response_bytes();
 
         let w = s.width as usize;
-        for trial in 0..6 {
+        for trial in 0..trials {
             let rows: Vec<u32> = (0..d).map(|_| rng.random_range(0..s.rows)).collect();
             let queries: Vec<_> = rows
                 .iter()
