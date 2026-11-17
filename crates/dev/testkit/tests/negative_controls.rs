@@ -167,6 +167,30 @@ fn keyed_index_pir_controls() {
     );
 }
 
+/// D144: a `STATEFUL_CLIENT` PIR draws its client secrets in `setup` (Piano, RMS24), so the keyed variant of
+/// `client_secrets_from_rng_only` applies to it although it uploads nothing; `setup_is_pure` stays unkeyed because
+/// `DB~` is client-independent.
+#[test]
+fn stateful_index_pir_secrets_come_from_the_setup_rng() {
+    let mut k = knobs("ctl-stateful-secrets");
+    k.stateful = Some(10);
+    let stateful = || MockPir::new(8).stateful(10);
+    passes(index_pir::client_secrets_from_rng_only(&stateful(), &k));
+    passes(index_pir::setup_is_pure(&stateful(), &k));
+    passes(index_pir::upload_matches_caps(&stateful(), &k));
+    // A client secret derived from the public seed: two clients set up from another rng give the same query.
+    trips_with(
+        index_pir::client_secrets_from_rng_only(&stateful().with_flaw(Flaw::KeyFromSeed), &k),
+        FailureKind::SecretFromSeed,
+        "do not come from the setup rng",
+    );
+    // The older flaws still trip their law on the keyed branch.
+    trips(
+        index_pir::client_secrets_from_rng_only(&stateful().with_flaw(Flaw::SecretReuse), &k),
+        FailureKind::SecretFromSeed,
+    );
+}
+
 /// D144: the keys really live in `DB~`. A server holding the evaluation key of another client answers wrongly, and
 /// the unkeyed laws would fail a keyed PIR (this is why the keyed variants exist).
 #[test]

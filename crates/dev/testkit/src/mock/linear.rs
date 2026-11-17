@@ -50,8 +50,9 @@ impl LinearAnswerPir for MockPir {
         } else {
             Vec::new()
         };
-        // A keyed mock draws its client key from `rng` (S2); the flaws draw it from the seed or put it in `Public`.
-        let key = if !self.keyed {
+        // A keyed or stateful mock draws its client secret from `rng` (S2; a stateful one models a PIR that draws its
+        // PRF key and hint in `setup`, as Piano and RMS24 do); the flaw draws it from the seed instead.
+        let key = if !self.keyed && self.stateful.is_none() {
             0
         } else if self.has(Flaw::KeyFromSeed) {
             let s = ctx.seed().derive(KEY_LABEL);

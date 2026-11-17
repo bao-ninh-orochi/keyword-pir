@@ -138,15 +138,17 @@ pub fn setup_is_pure<P: IndexPir>(p: &P, k: &Knobs) -> Check {
 /// A PIR that derives its query secret from public data and a per-client counter is caught by the `c` query
 /// (the counter is 0 on every fresh client, so the rng cannot be what differs) and by the replay.
 ///
-/// A client-keyed PIR (`Caps::CLIENT_KEYS`, D144) draws its client key in `setup`, so fresh clients of one advancing
-/// rng have different keys and different first queries under one query rng. The keyed variant sets up `a` and `b`
+/// A PIR that draws client secrets in `setup` (a client-keyed one, `Caps::CLIENT_KEYS`, or a client-preprocessing
+/// one, `Caps::STATEFUL_CLIENT`, whether or not it uploads anything; D144) has fresh clients of one advancing rng
+/// with different secrets and different first queries under one query rng. The keyed variant sets up `a` and `b`
 /// from two identically seeded setup rngs and `c` from another one, then requires: (i) the first queries of `a` and
-/// `b` under one query rng are identical; (ii) the query of `c` under that same query rng differs (the keys come
-/// from the setup rng, not from the public seed); (iii) a query of `b` under another query rng differs from the
-/// first one (fresh query randomness). The replay half is unchanged.
+/// `b` under one query rng are identical; (ii) the query of `c` under that same query rng differs (the secrets come
+/// from the setup rng, not from the public seed); (iii) the first query of a fourth client `d`, set up like `a`,
+/// under another query rng differs from the first one (fresh query randomness). The replay half is unchanged.
 pub fn client_secrets_from_rng_only<P: IndexPir>(p: &P, k: &Knobs) -> Check {
     const PROP: &str = "client_secrets_from_rng_only";
-    if p.info().caps.contains(Caps::CLIENT_KEYS) {
+    let caps = p.info().caps;
+    if caps.contains(Caps::CLIENT_KEYS) || caps.contains(Caps::STATEFUL_CLIENT) {
         return keyed_client_secrets(p, k);
     }
     let space = p.plain_space();
@@ -278,7 +280,14 @@ fn keyed_client_secrets<P: IndexPir>(p: &P, k: &Knobs) -> Check {
         PROP,
         KIND,
         0,
-        setup_inst(p, src, seed, 1, &mut seeded(s2))
+        setup_inst(p, src.clone(), seed, 1, &mut seeded(s2))
+    );
+    let mut d = kp_try!(
+        k,
+        PROP,
+        KIND,
+        0,
+        setup_inst(p, src, seed, 1, &mut seeded(s1))
     );
     kp_ensure!(
         k,
@@ -326,22 +335,22 @@ fn keyed_client_secrets<P: IndexPir>(p: &P, k: &Knobs) -> Check {
         "a client set up from another rng seed gave the same query bytes under one query rng: the client keys do \
          not come from the setup rng"
     );
+    let (q4, _) = kp_try!(
+        k,
+        PROP,
+        KIND,
+        3,
+        p.query(&d.pp, &mut d.cp, 3, &mut seeded(12))
+    );
+    kp_ensure!(
+        k,
+        PROP,
+        KIND,
+        3,
+        bytes_differ(&q1, &q4),
+        "a query under another query rng gave the same bytes: the query is not drawn from the rng"
+    );
     if k.stateful.is_none() {
-        let (q4, _) = kp_try!(
-            k,
-            PROP,
-            KIND,
-            3,
-            p.query(&b.pp, &mut b.cp, 3, &mut seeded(12))
-        );
-        kp_ensure!(
-            k,
-            PROP,
-            KIND,
-            3,
-            bytes_differ(&q1, &q4),
-            "a query under another query rng gave the same bytes: the query is not drawn from the rng"
-        );
         let (q5, _) = kp_try!(
             k,
             PROP,
@@ -359,7 +368,7 @@ fn keyed_client_secrets<P: IndexPir>(p: &P, k: &Knobs) -> Check {
              client state, not on the rng alone (declare the PIR `stateful` if that is intended)"
         );
     } else {
-        k.note_skip(PROP, "replay and fresh-rng halves: the PIR is stateful");
+        k.note_skip(PROP, "replay half: the PIR is stateful");
     }
     PASS
 }

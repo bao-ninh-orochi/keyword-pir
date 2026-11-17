@@ -1072,7 +1072,9 @@ record rules that the round's code states, and D137 lists what the round leaves 
   setup rng gives another query (keys come from the rng, never from the seed). The alternative, a fresh key sent inside
   every query, was rejected: it makes Spiral and Respire queries megabytes each, multiplied by the probes of a keyword
   query. Σ_hom on a keyed PIR needs one key shared by the `d` partitions (`setup_group`, still deferred), so keyed PIRs
-  declare no `AdditivePir` until then.
+  declare no `AdditivePir` until then. The keyed client-secret law also applies to `STATEFUL_CLIENT` PIRs, which draw
+  their client secrets in setup (RMS24), whether or not they upload anything; `setup_is_pure` stays keyed only for
+  `CLIENT_KEYS`, because `DB~` of a PIR without an upload is client-independent.
 
 *Notes 2026-11-13 on earlier entries (their text is not rewritten):*
 

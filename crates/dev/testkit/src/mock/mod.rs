@@ -88,8 +88,8 @@ pub enum Flaw {
     /// The query nonce is a hash of the public salt and a per-client counter, not of the rng
     /// (`client_secrets_from_rng_only`): two queries of one client differ, two fresh clients repeat.
     SecretFromCounter,
-    /// The client key of a keyed mock comes from the build seed, not from the setup rng
-    /// (`client_secrets_from_rng_only`, keyed variant).
+    /// The client key of a keyed mock, or the client secret of a stateful one, comes from the build seed, not from
+    /// the setup rng (`client_secrets_from_rng_only`, keyed variant).
     KeyFromSeed,
     /// The client key of a keyed mock is the public salt, so it sits in `Public` and depends on the setup rng
     /// (`setup_is_pure`, keyed variant).
@@ -229,7 +229,9 @@ impl MockPir {
         self
     }
 
-    /// Give the client a budget of `queries` queries (a client-preprocessing PIR).
+    /// Give the client a budget of `queries` queries (a client-preprocessing PIR). Such a PIR draws its client
+    /// secret in `setup` from `rng` (it models Piano and RMS24) and the secret enters every query, so the keyed
+    /// variant of `client_secrets_from_rng_only` applies (D144); `DB~` stays client-independent.
     #[must_use]
     pub fn stateful(mut self, queries: u64) -> Self {
         self.stateful = Some(queries);
@@ -508,6 +510,10 @@ impl MockPir {
                 &pp.salt.to_le_bytes(),
             )
             .to_le_bytes()
+        } else if self.stateful.is_some() {
+            // The client secret of a stateful mock enters its queries, so that two clients set up from different
+            // rngs query differently even under one query rng.
+            (rng.next_u64() ^ cp.key).to_le_bytes()
         } else {
             rng.next_u64().to_le_bytes()
         };
@@ -641,7 +647,7 @@ pub struct MockDb(pub CellMatrix, u64);
 /// The client: its remaining query budget, if stateful.
 #[derive(Clone, Debug)]
 pub struct MockClient {
-    /// The client key of a keyed mock (zero otherwise).
+    /// The client key of a keyed mock or the secret of a stateful one (zero otherwise).
     key: u64,
     remaining: Option<u64>,
     broken: bool,
