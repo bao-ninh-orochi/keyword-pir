@@ -14,7 +14,10 @@
 // private helpers `get_scaled_regev_sample` and `get_fresh_scaled_reg_public_key` (for one message column, which is
 // all `generate_query_impl` uses), as the free function `encrypt_scaled`; the noise is the constant-time
 // `PolyMatrixRaw::noise` instead of the fork's `fast_noise`. The query size is checked (`index < rows`), not
-// asserted. The secret is wiped on drop (`zeroize`).
+// asserted. The secret is wiped on drop (`zeroize`). Phase 2: the public seeds are arguments (`*_with` variants; the
+// methods without `_with` use the reference's fixed seeds), the secret weight follows the ring degree
+// (`params::hamming_weight_for`), and `secret_coefficients` / `from_secret_coefficients` let the wrapper keep the secret in
+// its query state.
 
 use keyword_pir_core::rand_core::{CryptoRng, SeedableRng};
 use keyword_pir_core::{Error, Result};

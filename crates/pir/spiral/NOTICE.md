@@ -68,7 +68,11 @@ texts are reproduced at the end of this file.
 | `modswitch.rs` | `modulus_switch.rs` | free functions, safe bit stream, typed errors on malformed input |
 | `noise.rs` | `noise_analysis.rs` | the ring pass of SP only, with the measurement |
 
-Written for this crate, with no `PORTED-FROM` header: `src/ypir/mod.rs`.
+Written for this crate, with no `PORTED-FROM` header: `src/ypir/mod.rs`, and the wrapper of phase 2: `src/ypir/pir.rs` (the
+`IndexPir` implementation `YpirSp`, in the structure of `src/pir.rs`), `src/ypir/layout.rs` (the tight bit packing,
+`choose_layout` and the closed forms of the sizes) and `src/ypir/wire.rs` (the wire types). The phase-2 edits of the ported
+files (the ring degree as a field of the shape, the public seeds as arguments, the code's gadget digit in `noise.rs`) are in
+their `Changed:` paragraphs.
 
 Not ported: standard YPIR (`lwe.rs`, `matmul.rs`, `matmul.cpp`, `transpose.rs`, `convolution.rs`, `bits.rs`, the
 DoublePIR parts of `server.rs`, `client.rs` and `noise_analysis.rs`), `measurement.rs`, `scheme.rs` (the runner; its

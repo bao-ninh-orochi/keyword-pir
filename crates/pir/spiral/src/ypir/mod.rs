@@ -1,5 +1,5 @@
-//! YPIR+SP (YPIR with a SimplePIR first pass), phase 1: a scalar port of the reference at the reference
-//! parameters. No `IndexPir` yet; the wrapper is phase 2.
+//! YPIR+SP (YPIR with a SimplePIR first pass): a scalar port of the reference (phase 1) and its stateless `IndexPir`
+//! wrapper `YpirSp` (phase 2: `pir`, `layout`, `wire`).
 //!
 //! The scheme is the "SimplePIR variant" of Section 4.3 of Menon and Wu, "YPIR: High-Throughput Single-Server PIR
 //! with Silent Preprocessing" (USENIX Security 2024). The server precomputes `H = A^T DB` and the CDKS packing
@@ -10,11 +10,9 @@
 //! constant are in `params`; `ring` holds the helper functions of the reference and the five functions of its
 //! `spiral-rs` fork that the vendored `spiral` module lacks.
 //!
-//! Nothing here is part of the public API: the module is `#[doc(hidden)]` and its users are the tests and,
-//! later, the phase-2 wrapper.
+//! The module is `#[doc(hidden)]`: the public API is `YpirSp` and its wire types, re-exported at the crate root; the
+//! rest is for the tests.
 
-// phase 1: the IndexPir wrapper (phase 2) is the user of these
-#![allow(dead_code)]
 #![allow(missing_docs)]
 #![allow(missing_debug_implementations)]
 #![allow(

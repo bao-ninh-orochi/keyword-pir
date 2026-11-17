@@ -7,7 +7,8 @@
 // `assert_eq!`s) and `Error::ValueOutOfRange` on a first-row value not below `q'_2` (the 28-bit field holds up to
 // `2^28 - 1 > q'_2 = 268369921`); `q'_1` is a power of two so every 20-bit value is canonical. The bit widths are
 // computed with integer `ceil(log2)` (the reference uses `f64::log2().ceil()`); the argument names are the
-// reference's: `q_1 = q'_1` (for the second row), `q_2 = q'_2` (for the first row), as `params::q_prime_1/2`.
+// reference's: `q_1 = q'_1` (for the second row), `q_2 = q'_2` (for the first row), as `params::q_prime_1/2`. Phase 2:
+// `switched_len_for` gives the length from the ring degree alone (the wrapper's closed forms).
 
 use keyword_pir_core::{Error, Result};
 

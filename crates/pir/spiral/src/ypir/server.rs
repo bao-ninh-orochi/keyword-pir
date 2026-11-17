@@ -24,6 +24,9 @@
 //   reference transposes twice); `prep_pack_lwes` takes it as is.
 // - The online step takes the CRT-packed query (`client::pack_query`) and the client's condensed key rows, returns
 //   `Result`, and the modulus switch is `modswitch::switch`.
+// - Phase 2: the public seeds are arguments (`generate_pseudorandom_query_with`, `generate_fake_pack_pub_params_with`,
+//   `perform_offline_precomputation_with`; the functions without `_with` use the reference's fixed seeds), the ring degree is
+//   the shape's, and `db_bytes` / `OfflinePrecomputedValues::resident_bytes` report the bytes the wrapper's `Sizes` count.
 
 use std::ops::Range;
 
