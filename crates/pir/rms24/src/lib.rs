@@ -8,11 +8,14 @@ compile_error!(
 
 mod client;
 mod messages;
+mod pack;
 mod params;
+mod pir;
 mod server;
 mod utils;
 
 pub use client::{Client as Rms24Client, QueryState as Rms24State};
 pub use messages::{Query as Rms24Query, Response as Rms24Answer};
 pub use params::{MAX_BLOCK_SIZE, Params as Rms24Params};
+pub use pir::{Rms24Pir, Rms24Public, SALT_LABEL};
 pub use server::Server as Rms24Db;
