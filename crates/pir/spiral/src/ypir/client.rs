@@ -208,8 +208,9 @@ impl YpirClient {
 
     /// A client with the given secret (`1 x 1`, raw), for tests.
     pub fn from_secret(params: &Params, sk_reg: PolyMatrixRaw) -> Self {
-        let sk_full = matrix_with_identity(&sk_reg);
+        let mut sk_full = matrix_with_identity(&sk_reg);
         let sk_full_ntt = sk_full.ntt();
+        sk_full.data.zeroize();
         Self {
             params: params.clone(),
             sk_reg,

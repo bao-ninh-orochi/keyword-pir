@@ -15,7 +15,7 @@ crates/pir/spiral/src/spiral/poly.rs,interleaved-bff-pir,7e440a716e416635608548d
 crates/pir/spiral/src/spiral/server.rs,interleaved-bff-pir,7e440a716e416635608548d506045081bfbf953b,c1ddd5776eaaccb0a1a96cdcb5c3d9ccb30770184aff92cc78b65f1b50f78d97,false
 crates/pir/spiral/src/spiral/shuffle.rs,rust-random/rand,rand-0.10.3,3db9cf60a82b9acd1e09db86064f6ee18f3615287c6bce1e0475eff362d385c5,false
 crates/pir/spiral/src/spiral/util.rs,interleaved-bff-pir,7e440a716e416635608548d506045081bfbf953b,e11f94ffbc1ecef138a6fee9bfacd55831c104e5ac1a3db3f6db1d00d4b61b1d,false
-crates/pir/spiral/src/ypir/client.rs,menonsamir/ypir,a73e550,7f211bcae7e3738e36e5251db123b8dd10fd321d3f0406eb8996904669fb7036,false
+crates/pir/spiral/src/ypir/client.rs,menonsamir/ypir,a73e550,e88e4f62f4bd6821a9e393beaf61f91f036f1057e056369182fa61b3ca06cc75,false
 crates/pir/spiral/src/ypir/firstpass.rs,menonsamir/ypir,a73e550,026b0375388edb9403eda3a85d48d9b21680de95845db7f97a87b7db80823138,false
 crates/pir/spiral/src/ypir/modswitch.rs,menonsamir/ypir,a73e550,33fdc8910a3bd467d214a5641c469574c77b8de1ec9351febb11fdeed1a671ec,false
 crates/pir/spiral/src/ypir/noise.rs,menonsamir/ypir,a73e550,7fd9fb9065e3a6a6fe3dbd5349a0c40e06bb644a7c11ed26c056a569749a931d,false

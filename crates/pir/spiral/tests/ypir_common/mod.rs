@@ -20,7 +20,7 @@ pub fn random_server(rows: usize, instances: usize, p: u64, seed: u64) -> (YpirS
     let params = build_params(&shape, p, 3).unwrap();
     let mut r = rng(seed);
     let db: Vec<u16> = (0..rows * shape.cols())
-        .map(|_| (r.next_u32() as u64 % p) as u16)
+        .map(|_| (u64::from(r.next_u32()) % p) as u16)
         .collect();
     (YpirServer::new(&params, &shape, db).unwrap(), params)
 }
