@@ -357,3 +357,147 @@ impl YpirServer {
         Ok(packed_mod_switched)
     }
 }
+
+#[cfg(test)]
+mod test {
+    use keyword_pir_core::Limits;
+    use keyword_pir_core::rand_core::Rng;
+
+    use super::*;
+    use crate::spiral::util::test_rng;
+    use crate::ypir::client::{YpirClient, pack_query};
+    use crate::ypir::params::{PT_MODULUS, build_params};
+
+    fn server(rows: usize, instances: usize, seed: u64) -> YpirServer {
+        let shape = YpirShape::new(rows, instances, &Limits::DEFAULT).unwrap();
+        let params = build_params(&shape, PT_MODULUS, 3).unwrap();
+        let mut r = test_rng(seed);
+        let db: Vec<u16> = (0..rows * shape.cols())
+            .map(|_| (r.next_u32() % 16384) as u16)
+            .collect();
+        YpirServer::new(&params, &shape, db).unwrap()
+    }
+
+    /// `(p * d) mod (X^n + 1)` mod `q`, textbook `O(n^2)` with `u128` `%` (no NTT, no Barrett).
+    fn naive_negacyclic_mul(p: &[u64], d: &[u64], q: u64) -> Vec<u64> {
+        let n = p.len();
+        let q = u128::from(q);
+        let mut out = vec![0u128; n];
+        for (i, pi) in p.iter().enumerate() {
+            for (j, dj) in d.iter().enumerate() {
+                let prod = u128::from(*pi) * u128::from(*dj) % q;
+                let k = i + j;
+                if k < n {
+                    out[k] = (out[k] + prod) % q;
+                } else {
+                    out[k - n] = (out[k - n] + q - prod) % q;
+                }
+            }
+        }
+        out.into_iter().map(|x| x as u64).collect()
+    }
+
+    #[test]
+    fn pseudorandom_query_is_row_zero_of_a_real_query() {
+        // the throwaway client of the reference is not needed: row 0 of any selection ciphertext is -a of the
+        // public stream, whatever the secret and the index
+        let s = server(2 * 2048, 1, 1);
+        let params = s.params();
+        let direct = generate_pseudorandom_query(params, 2, SEED_0);
+        let client = YpirClient::new(params, &mut test_rng(2));
+        let cts = client
+            .generate_query_impl(SEED_0, 3000, &mut test_rng(3))
+            .unwrap();
+        for (d, ct) in direct.iter().zip(&cts) {
+            let row0 = negacyclic_perm(ct.get_poly(0, 0), 0, params.modulus);
+            let mut pol = PolyMatrixRaw::zero(params, 1, 1);
+            pol.as_mut_slice().copy_from_slice(&row0);
+            assert_eq!(d.as_slice(), pol.ntt().as_slice());
+        }
+    }
+
+    #[test]
+    fn hint_matches_the_textbook_negacyclic_product() {
+        // H column = sum over blocks of perm0(-a_blk) * D_{col, blk} (a polynomial product), by the NTT path and by
+        // the O(n^2) definition
+        let s = server(2 * 2048, 1, 4);
+        let params = s.params();
+        let q = params.modulus;
+        let cols = [0usize, 1, 1234, 2047];
+        let mut rng_pub = ChaCha20Rng::from_seed(get_seed(SEED_0));
+        let perms: Vec<Vec<u64>> = (0..2)
+            .map(|_| {
+                let a = PolyMatrixRaw::random_rng(params, 1, 1, &mut rng_pub);
+                let neg: Vec<u64> = a.get_poly(0, 0).iter().map(|x| (q - x) % q).collect();
+                negacyclic_perm(&neg, 0, q)
+            })
+            .collect();
+        let hint = s.answer_hint_ring(SEED_0, 2048).unwrap();
+        assert_eq!(hint.len(), 2048 * 2048);
+        for col in cols {
+            let mut want = vec![0u64; 2048];
+            for (blk, perm) in perms.iter().enumerate() {
+                let d: Vec<u64> = (0..2048)
+                    .map(|z| u64::from(s.get_elem(blk * 2048 + z, col)))
+                    .collect();
+                let prod = naive_negacyclic_mul(perm, &d, q);
+                for z in 0..2048 {
+                    want[z] = (want[z] + prod[z]) % q;
+                }
+            }
+            assert_eq!(&hint[col * 2048..(col + 1) * 2048], &want[..], "col {col}");
+        }
+    }
+
+    #[test]
+    fn the_lwe_layer_alone_decrypts_to_the_database() {
+        // For every column j: d * (b_j + <h_j, s>) = Delta * D[idx][j] + e^T D_j, e small (T2 test plan 1c).
+        let s = server(3 * 2048, 1, 5);
+        let params = s.params();
+        let q = i128::from(params.modulus);
+        let delta = i128::from(params.modulus / params.pt_modulus);
+        let client = YpirClient::new(params, &mut test_rng(6));
+        for idx in [0usize, 2047, 2048, 3 * 2048 - 1] {
+            let b = client
+                .generate_query(SEED_0, idx, &mut test_rng(7))
+                .unwrap();
+            let intermediate = s.answer_query(&pack_query(params, &b)).unwrap();
+            let hint = s.answer_hint_ring(SEED_0, 2048).unwrap();
+            let sk = client.sk_reg().get_poly(0, 0);
+            let mut worst = 0i128;
+            for j in 0..2048 {
+                let h = &hint[j * 2048..(j + 1) * 2048];
+                let mut acc = i128::from(intermediate[j]);
+                for k in 0..2048 {
+                    acc += i128::from(h[k]) * i128::from(sk[k]);
+                }
+                let lhs = (acc.rem_euclid(q) * 2048).rem_euclid(q);
+                let want = delta * i128::from(s.get_elem(idx, j));
+                let diff = (lhs - want).rem_euclid(q);
+                worst = worst.max(diff.min(q - diff));
+            }
+            // noise e^T D_j: sqrt(rows) * 2^14 * sigma, far below Delta / 2 = 2^40.9
+            assert!(worst < 1 << 28, "idx {idx}: worst noise {worst}");
+        }
+    }
+
+    #[test]
+    fn first_pass_is_the_dot_product_with_the_query() {
+        // answer_query against a direct sum over the stored digits, any rows
+        let s = server(2 * 2048, 1, 8);
+        let params = s.params();
+        let mut r = test_rng(9);
+        let b: Vec<u64> = (0..2 * 2048)
+            .map(|_| r.next_u64() % params.modulus)
+            .collect();
+        let out = s.answer_query(&pack_query(params, &b)).unwrap();
+        let q = u128::from(params.modulus);
+        for j in [0usize, 5, 2047] {
+            let mut sum = 0u128;
+            for (i, bi) in b.iter().enumerate() {
+                sum = (sum + u128::from(*bi) * u128::from(s.get_elem(i, j))) % q;
+            }
+            assert_eq!(u128::from(out[j]), sum);
+        }
+    }
+}
