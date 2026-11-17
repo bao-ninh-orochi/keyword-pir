@@ -15,6 +15,7 @@ use keyword_pir_spiral::db::SpiralDb;
 use keyword_pir_spiral::params::{LATTICE, SpiralConfig, SpiralParams};
 use keyword_pir_spiral::spiral::client::Client;
 use keyword_pir_spiral::spiral::params::{MAX_Q2_BITS, MIN_Q2_BITS, Q2_VALUES};
+use keyword_pir_testkit::Tier;
 use rand::RngExt;
 use rand_chacha::ChaCha20Rng;
 
@@ -152,7 +153,18 @@ fn validate_accepts_exactly_the_sizes_with_an_entry() {
 /// the whole path must decode: keys, a query for every item, the answer, the decode.
 #[test]
 fn every_accepted_q2_size_initialises_and_round_trips() {
-    for bits in MIN_Q2_BITS as u32..=MAX_Q2_BITS as u32 {
+    // Every size at the Small and Heavy tiers (`KWPIR_TESTKIT_PROFILE`); by default the two ends of the range and 19
+    // bits (with 16, one of the entries upstream got wrong), each with its own seed (`bits`), so the cases are the
+    // same as in the full run. The table itself is recomputed for every size in
+    // `the_table_is_the_largest_prime_one_modulo_2d_below_two_to_the_bits`.
+    let all = MIN_Q2_BITS as u32..=MAX_Q2_BITS as u32;
+    let sizes: Vec<u32> = match Tier::from_env() {
+        Tier::Tiny => all
+            .filter(|b| [MIN_Q2_BITS as u32, 19, MAX_Q2_BITS as u32].contains(b))
+            .collect(),
+        Tier::Small | Tier::Heavy => all.collect(),
+    };
+    for bits in sizes {
         let cfg = SpiralConfig {
             n: 1,
             kappa: 8,

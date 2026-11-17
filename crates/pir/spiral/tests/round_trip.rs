@@ -4,6 +4,7 @@
 use keyword_pir_core::rand_core::SeedableRng;
 use keyword_pir_core::{BuildCtx, IndexPir, Seed};
 use keyword_pir_spiral::SpiralPir;
+use keyword_pir_testkit::Tier;
 use keyword_pir_testkit::data::random_cells;
 use rand_chacha::ChaCha20Rng;
 
@@ -64,8 +65,12 @@ fn l256_round_trips_across_slots_and_the_fold_dimension() {
     let pir = SpiralPir::l256();
     // 100 cells of 528 elements (kappa = 4): 4 items (31 cells each), nu2 = 2, dim0 = 1.
     check(&pir, 100, 528, &[0, 30, 31, 99]);
-    // 31 * 70 cells: 70 items, nu2 = 6, dim0 = 2 (the free first dimension).
-    check(&pir, 31 * 70, 528, &[0, 31 * 64, 31 * 70 - 1]);
+    // 31 * 70 cells: 70 items, nu2 = 6, dim0 = 2 (the free first dimension). Small and Heavy tiers only
+    // (`KWPIR_TESTKIT_PROFILE`; about 5 s in the test profile): the free first dimension is also covered by the
+    // 7-item case of `tiny_covers_the_layout_cases` and by `free_first_dim.rs`.
+    if Tier::from_env() != Tier::Tiny {
+        check(&pir, 31 * 70, 528, &[0, 31 * 64, 31 * 70 - 1]);
+    }
 }
 
 #[test]

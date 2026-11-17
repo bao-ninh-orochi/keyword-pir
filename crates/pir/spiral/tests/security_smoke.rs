@@ -9,16 +9,23 @@
 //! flagged with advantage above 0.99.
 use keyword_pir_core::{BuildCtx, IndexPir, PirSetup, Seed, Wire};
 use keyword_pir_spiral::{SpiralAnswer, SpiralPir, SpiralPublic, SpiralQuery};
-use keyword_pir_testkit::MockPir;
 use keyword_pir_testkit::data::{random_cells, rng};
 use keyword_pir_testkit::smoke::*;
+use keyword_pir_testkit::{MockPir, Tier};
 
 /// Cells of the database: two items of 682 cells of 3 elements (indices 0 and `N - 1` are in different items).
 const N: u64 = 683;
-/// Queries per index and trial.
-const QUERIES: usize = 400;
-/// Rounds of the distinguisher game.
-const TRIALS: u32 = 6;
+/// The full game of the distinguisher: 6 rounds of 400 queries per index (about 12 s for the real PIR in the test
+/// profile).
+const FULL_GAME: (u32, usize) = (6, 400);
+/// Rounds and queries per index and round of the game against the real PIR. The default tier runs a small game
+/// (3 rounds of 100, about 1 s); the Small and Heavy tiers (`KWPIR_TESTKIT_PROFILE`) run the full one. The seeds
+/// are the same and the assertion (no rejection at alpha = 1e-6) is the same; the negative control over `MockPir`
+/// keeps the full game in every tier.
+fn real_game() -> (u32, usize) {
+    Tier::from_env().pick((3, 100), FULL_GAME, FULL_GAME)
+}
+
 /// Coefficients of the query body the distinguisher reads (as `u32` words, after the 32-byte seed).
 const WINDOW_WORDS: usize = 64;
 
@@ -40,10 +47,14 @@ fn words_of(bytes: &[u8]) -> Vec<u32> {
         .collect()
 }
 
-fn game<P: IndexPir>(pir: &P, words: impl Fn(&P::Query) -> Vec<u32>) -> Advantage {
+fn game<P: IndexPir>(
+    pir: &P,
+    (trials, queries): (u32, usize),
+    words: impl Fn(&P::Query) -> Vec<u32>,
+) -> Advantage {
     let mut s = build(pir, 1, 1);
     let last = N - 1;
-    advantage(TRIALS, QUERIES, &mut |which, tag| {
+    advantage(trials, queries, &mut |which, tag| {
         let idx = if which == 0 { 0 } else { last };
         let (q, _) = pir
             .query(&s.public, &mut s.client, idx, &mut rng(tag))
@@ -60,7 +71,7 @@ fn body_window(q: &SpiralQuery) -> Vec<u32> {
 #[test]
 fn smoke_query_indistinguishable() {
     let pir = SpiralPir::tiny();
-    let adv = game(&pir, body_window);
+    let adv = game(&pir, real_game(), body_window);
     assert_eq!(
         (adv.alt_rejects, adv.null_rejects),
         (0, 0),
@@ -68,7 +79,7 @@ fn smoke_query_indistinguishable() {
     );
     // Negative control: the mock sends the selector in the clear.
     let mock = MockPir::new(8);
-    let adv = game(&mock, |q| words_of(&q.to_bytes()));
+    let adv = game(&mock, FULL_GAME, |q| words_of(&q.to_bytes()));
     assert!(adv.value() > 0.99, "MockPir not flagged: {adv:?}");
 }
 

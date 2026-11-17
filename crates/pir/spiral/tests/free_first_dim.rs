@@ -19,6 +19,7 @@ use common::{decode, finalize, keygen, partial, query, records};
 use keyword_pir_core::rand_core::SeedableRng;
 use keyword_pir_spiral::db::SpiralDb;
 use keyword_pir_spiral::params::{SpiralConfig, SpiralParams};
+use keyword_pir_testkit::Tier;
 use rand::RngExt;
 use rand_chacha::ChaCha20Rng;
 
@@ -70,7 +71,14 @@ fn free_first_dimension_decodes_like_the_zero_padded_power_of_two_shape() {
     );
 
     let w = WIDTH as usize;
-    for row in [0u32, 1, 7, 8, 399, 799] {
+    // Six rows at the Small and Heavy tiers (`KWPIR_TESTKIT_PROFILE`); by default the three that cover the cases
+    // (row 1 in the first first-dimension block, row 8 in the second, the last row), each run on both shapes (about
+    // 0.5 s per row and shape in the test profile). The databases, keys and the assertions are the same.
+    let rows: &[u32] = match Tier::from_env() {
+        Tier::Tiny => &[1, 8, 799],
+        Tier::Small | Tier::Heavy => &[0, 1, 7, 8, 399, 799],
+    };
+    for &row in rows {
         let one = |params: &SpiralParams, key, db, pp| {
             let q = query(
                 params,
