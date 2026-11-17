@@ -181,3 +181,36 @@ another shape (`Mismatch`) and size every buffer against `Limits` before allocat
 layout cases), `tests/unhappy.rs`, `tests/sizes.rs`, `tests/bounds.rs`, `tests/lattice.rs`, `tests/q2_table.rs`, `tests/security_smoke.rs` (sanity
 checks, not proofs) and the tests of the math from the first phase of the port (`tests/end_to_end.rs`,
 `tests/free_first_dim.rs`, `tests/lemma_rlwe_spiral.rs`, `tests/sum_before_switch.rs`).
+
+## YPIR+SP (in progress)
+
+`src/ypir/` is phase 1 of YPIR with a SimplePIR first pass (Menon and Wu, "YPIR: High-Throughput Single-Server PIR
+with Silent Preprocessing", USENIX Security 2024, Sec. 4.3): a scalar, safe, single-thread port of
+`menonsamir/ypir` @ `a73e550` (MIT, Copyright (c) 2024, Samir Menon), which needs AVX-512 and nightly. It has **no
+`IndexPir` yet** and nothing public (the module is `#[doc(hidden)]`); the wrapper, the layout of cells into rows and
+the wire format are phase 2. Files, deviations and licences: `NOTICE.md` and the `Changed:` paragraph of each file;
+the design is the T2 report.
+
+*Ported:* the first pass (`firstpass.rs`, the AVX-512 kernel rewritten as scalar loops, any row count), the CDKS packing with
+its offline tables (`packing.rs`: 2047 nodes of 3 condensed gadget digits per instance, 100,614,144 bytes, and
+deterministic NTT-domain automorphism tables), the modulus switch to `q'_1 = 2^20` and `q'_2 = 268369921`
+(`modswitch.rs`, 12,288 bytes per instance), the server (silent preprocessing: the hint `H = A^T DB` and the
+tables, a pure function of the database) and the client (a fresh secret and fresh packing keys for every query, P9), the
+noise analysis, and the five functions of the reference's `spiral-rs` fork that the vendored `spiral` module lacks
+(`ring.rs`). The recursive and non-recursive packing of the reference are kept as test oracles (`packing_ref.rs`).
+
+*Reference parameters*, in one constant `ypir::params::YPIR_LATTICE`, apart from Spiral's `LATTICE`: ring degree
+`d = 2048`, `q = 268369921 * 249561089` (`q = 1 mod 2^14`), error width `6.4 sqrt(2 pi)`, `p = 2^14`, key-switching gadget
+`t = 3` digits of 19 bits, and the secret as the **code** samples it: sparse ternary with 256 coefficients `+1` and 256
+`-1` (the paper says Gaussian). **No 128-bit claim is made for them**: the full lattice estimator was not run for this
+exact set (the rough run of the T2 study gave `2^92` to `2^94` for the sparse secret, and the ring `d = 2048` with Spiral's
+`q` and secret is 118 bits in the section above); phase 2 changes `YPIR_LATTICE` (the ring degree enters through
+`POLY_LEN` and `POLY_LEN_LOG2`, the moduli and `q'` through `params.rs`) and re-derives the bounds. The number of rows
+is any multiple of `d` (a free first dimension; the reference pads to a power of two).
+
+*Checks:* the external known-answer value of the reference packing test (`47649720264253743`, `packing_ref.rs`), the layers
+against textbook arithmetic (first pass, hint, the LWE layer alone, the automorphism tables), end-to-end round trips
+(`tests/ypir_round_trip.rs`), adversarial keys, queries, databases and responses (errors, never panics), and the noise
+of the recovered response against the analysis (`tests/ypir_noise.rs`; the analysis as the reference writes it uses the
+gadget base `2^18.67`, the code cuts the modulus into digits of `2^19`, and the measurement sits at about 1.5 times the
+formula as written and at about the formula with the code's digit; no decode failure, `delta` is `2^-175`).
