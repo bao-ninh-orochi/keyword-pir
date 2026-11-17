@@ -4,7 +4,7 @@ use crate::cost::CostReport;
 use crate::ctx::BuildCtx;
 use crate::error::{Error, Result};
 use crate::kv::KvSource;
-use crate::plan::{ConstructionKind, StoreShape};
+use crate::plan::{Caps, ConstructionKind, StoreShape};
 use crate::report::SetupReport;
 use crate::wire::Wire;
 use rand_core::CryptoRng;
@@ -82,6 +82,12 @@ pub trait KeywordPir {
     fn name(&self) -> String;
     /// Theorem selector for bounds and costs.
     fn kind(&self) -> ConstructionKind;
+    /// The capability flags of the index PIR this construction runs. The conformance laws read it: a keyword PIR
+    /// over a client-keyed index PIR ([`Caps::CLIENT_KEYS`], D144) gets the keyed variants of S1 and S2. The default,
+    /// for a keyword PIR that is not built over one index PIR, is no flag.
+    fn index_caps(&self) -> Caps {
+        Caps::NONE
+    }
     /// Cost, bounds and notes from plans. Allocates nothing proportional to the number of keys and runs no
     /// `Encode`.
     fn plan(&self, store: &StoreShape) -> Result<KeywordPlan>;

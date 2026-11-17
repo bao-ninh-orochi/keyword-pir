@@ -23,6 +23,8 @@ pub struct Sizes {
     pub client_resident: u64,
     /// Bytes held by `DB~`.
     pub server_resident: u64,
+    /// One-time client upload at setup (evaluation keys), bytes; 0 for PIRs without [`Caps::CLIENT_KEYS`] (D144).
+    pub upload: u64,
 }
 
 impl Add for Sizes {
@@ -38,6 +40,7 @@ impl Add for Sizes {
             public: self.public.saturating_add(o.public),
             client_resident: self.client_resident.saturating_add(o.client_resident),
             server_resident: self.server_resident.saturating_add(o.server_resident),
+            upload: self.upload.saturating_add(o.upload),
         }
     }
 }
@@ -111,6 +114,9 @@ impl Caps {
     pub const STATEFUL_CLIENT: Caps = Caps(16);
     /// Several non-colluding servers (simulated).
     pub const MULTI_SERVER: Caps = Caps(32);
+    /// The client uploads client-specific evaluation keys once at setup; they live in `DB~`, never in `Public`
+    /// (D144).
+    pub const CLIENT_KEYS: Caps = Caps(64);
 
     /// True if every flag of `o` is set.
     #[must_use]
@@ -331,6 +337,17 @@ mod tests {
         };
         let t: Sizes = [s, s, s].into_iter().sum();
         assert_eq!((t.query, t.answer, t.hint), (3, 6, 0));
+        // D144: `upload` adds like the other fields and `CLIENT_KEYS` is a flag of its own.
+        let u = Sizes {
+            upload: 8,
+            ..Default::default()
+        };
+        let t: Sizes = [u, u, s].into_iter().sum();
+        assert_eq!((t.upload, t.query), (16, 1));
+        assert_eq!(Sizes::default().upload, 0);
+        let k = Caps::CLIENT_KEYS | Caps::HINTLESS;
+        assert!(k.contains(Caps::CLIENT_KEYS) && !Caps::ADDITIVE.contains(Caps::CLIENT_KEYS));
+        assert_eq!(k.difference(Caps::HINTLESS), Caps::CLIENT_KEYS);
     }
 
     #[test]

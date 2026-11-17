@@ -21,6 +21,10 @@ impl IndexPir for MockPir {
         if self.stateful.is_some() {
             caps |= Caps::STATEFUL_CLIENT;
         }
+        if self.keyed {
+            // A keyed PIR declares no additive or linear-answer capability yet (D144).
+            caps = caps.difference(Caps::ADDITIVE | Caps::LINEAR_ANSWER) | Caps::CLIENT_KEYS;
+        }
         if self.has(Flaw::LyingCaps) {
             caps = Caps::LINEAR_ANSWER;
         }
@@ -97,7 +101,11 @@ impl IndexPir for MockPir {
     }
 
     fn client_init(&self, pp: &MockPublic) -> Result<MockClient> {
+        if self.keyed {
+            return Err(Error::unsupported("client_init"));
+        }
         Ok(MockClient {
+            key: 0,
             remaining: (pp.budget > 0).then_some(pp.budget),
             broken: self.has(Flaw::ClientNeedsSetupState),
             counter: 0,

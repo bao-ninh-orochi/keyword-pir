@@ -169,6 +169,10 @@ impl<P: IndexPir, A: Adapter + Partite> KeywordPir for PartiteReduction<P, A> {
         ConstructionKind::Partite
     }
 
+    fn index_caps(&self) -> Caps {
+        self.pir.info().caps
+    }
+
     fn plan(&self, store: &StoreShape) -> Result<KeywordPlan> {
         let space = self.pir.plain_space();
         let codec = PayloadCodec::new(self.adapter.fingerprint_bits(), store.value_bytes, space)?;

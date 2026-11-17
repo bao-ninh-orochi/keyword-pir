@@ -35,6 +35,12 @@ user data.
   seed) lets it read the queried index off the query; a `Seed` is for the reproducible public setup only, and the
   routines that take an `rng` (`IndexPir::query`, `LinearAnswerPir::query_vector`, `KeywordPir::query`) document the
   same requirement.
+- **Client-keyed PIRs (D144).** A PIR that declares `Caps::CLIENT_KEYS` (the RLWE PIRs of the papers) draws the client's
+  secret key in `setup` from the `rng` argument and uploads its evaluation keys once, so they sit in `DB~`, never in
+  `Public`. The rule above applies to that `rng` as well: a key the server can recompute (from the seed, say) breaks
+  privacy for every query of the client. `Public` stays a function of `(config, db, seed)`; the keyed variants of the
+  laws S1 and S2 check both. The upload is in `Sizes::upload`, and a keyed `ClientPriv` is not rebuilt from `pp`
+  (`client_init` is `Unsupported`).
 - **The master seed.** Every public and server-side value (the matrix `A`, the lane
   free rows, the solver seed) derives from the recipe's master seed, and every paper
   recipe uses a public label (`label:keyword-pir/<id>`). The paper assumes the seed

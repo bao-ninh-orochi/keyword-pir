@@ -85,6 +85,7 @@ fn plan_sqrt(_: &ParamMap, s: &DbShape) -> Result<Plan> {
             public: hint,
             client_resident: hint,
             server_resident,
+            upload: 0,
         },
         work: Work {
             macs,
@@ -119,6 +120,7 @@ fn plan_linear(_: &ParamMap, s: &DbShape) -> Result<Plan> {
             public: hint,
             client_resident: hint,
             server_resident,
+            upload: 0,
         },
         work: Work {
             macs,

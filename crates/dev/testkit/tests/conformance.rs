@@ -15,6 +15,10 @@ index_pir_conformance!(
         .sizes(SizeModel::LweLike { n: 64 })
         .with_failure(FailureModel::Constant(1e-9))
 );
+// Client-keyed mocks (D144): the keyed variants of `setup_is_pure` and `client_secrets_from_rng_only`, and
+// `upload_matches_caps` with an upload. A keyed mock declares neither `AdditivePir` nor `LinearAnswerPir`.
+index_pir_conformance!(mock8_keyed, MockPir::new(8).keyed());
+index_pir_conformance!(mock16_lanes4_keyed, MockPir::new(16).with_lanes(4).keyed());
 additive_conformance!(mock8_add, MockPir::new(8));
 additive_conformance!(mock9_lanes4_add, MockPir::new(9).with_lanes(4));
 additive_conformance!(

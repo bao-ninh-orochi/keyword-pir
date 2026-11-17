@@ -123,6 +123,122 @@ fn index_pir_controls() {
     passes(index_pir::metadata_total(&mock(), &k));
 }
 
+/// D144: the keyed variants of `setup_is_pure` and `client_secrets_from_rng_only`, and `upload_matches_caps`.
+#[test]
+fn keyed_index_pir_controls() {
+    use keyword_pir_core::{Caps, IndexPir};
+    let k = knobs("ctl-keyed");
+    let keyed = || MockPir::new(8).keyed();
+    let flawed = |f| keyed().with_flaw(f);
+    // The honest keyed mock passes the three laws; the unkeyed one passes `upload_matches_caps` with no upload.
+    assert!(keyed().info().caps.contains(Caps::CLIENT_KEYS));
+    assert!(!mock().info().caps.contains(Caps::CLIENT_KEYS));
+    passes(index_pir::setup_is_pure(&keyed(), &k));
+    passes(index_pir::client_secrets_from_rng_only(&keyed(), &k));
+    passes(index_pir::upload_matches_caps(&keyed(), &k));
+    passes(index_pir::upload_matches_caps(&mock(), &k));
+    // The key derived from the public seed instead of the setup rng: two setups with another rng give the same
+    // first query (the keyed half (ii)).
+    trips_with(
+        index_pir::client_secrets_from_rng_only(&flawed(Flaw::KeyFromSeed), &k),
+        FailureKind::SecretFromSeed,
+        "do not come from the setup rng",
+    );
+    // The key in `Public`: it depends on the setup rng, so `Public` differs across two setup rngs.
+    trips_with(
+        index_pir::setup_is_pure(&flawed(Flaw::KeyInPublic), &k),
+        FailureKind::SetupImpure,
+        "Public differs",
+    );
+    // `CLIENT_KEYS` without an upload.
+    trips_with(
+        index_pir::upload_matches_caps(&flawed(Flaw::UploadZero), &k),
+        FailureKind::PlanMismatch,
+        "CLIENT_KEYS",
+    );
+    // The unkeyed flaws still trip their laws on a keyed mock.
+    trips(
+        index_pir::setup_is_pure(&flawed(Flaw::ImpureSetup), &k),
+        FailureKind::SetupImpure,
+    );
+    trips(
+        index_pir::client_secrets_from_rng_only(&flawed(Flaw::SecretReuse), &k),
+        FailureKind::SecretFromSeed,
+    );
+}
+
+/// D144: a `STATEFUL_CLIENT` PIR draws its client secrets in `setup` (Piano, RMS24), so the keyed variant of
+/// `client_secrets_from_rng_only` applies to it although it uploads nothing; `setup_is_pure` stays unkeyed because
+/// `DB~` is client-independent.
+#[test]
+fn stateful_index_pir_secrets_come_from_the_setup_rng() {
+    let mut k = knobs("ctl-stateful-secrets");
+    k.stateful = Some(10);
+    let stateful = || MockPir::new(8).stateful(10);
+    passes(index_pir::client_secrets_from_rng_only(&stateful(), &k));
+    passes(index_pir::setup_is_pure(&stateful(), &k));
+    passes(index_pir::upload_matches_caps(&stateful(), &k));
+    // A client secret derived from the public seed: two clients set up from another rng give the same query.
+    trips_with(
+        index_pir::client_secrets_from_rng_only(&stateful().with_flaw(Flaw::KeyFromSeed), &k),
+        FailureKind::SecretFromSeed,
+        "do not come from the setup rng",
+    );
+    // The older flaws still trip their law on the keyed branch.
+    trips(
+        index_pir::client_secrets_from_rng_only(&stateful().with_flaw(Flaw::SecretReuse), &k),
+        FailureKind::SecretFromSeed,
+    );
+}
+
+/// D144: the keys really live in `DB~`. A server holding the evaluation key of another client answers wrongly, and
+/// the unkeyed laws would fail a keyed PIR (this is why the keyed variants exist).
+#[test]
+fn a_keyed_server_answers_only_its_own_client() {
+    use keyword_pir_core::rand_core::SeedableRng;
+    use keyword_pir_core::{BuildCtx, CellArray, IndexPir, Seed, Wire};
+    let pir = MockPir::new(8).keyed();
+    let src = CellArray::new(
+        pir.plain_space(),
+        3,
+        (0..21).map(|i| (i * 7 % 256) as u16).collect(),
+    )
+    .unwrap();
+    let setup = |rng_seed: u64| {
+        let mut ctx = BuildCtx::new(Seed::from_u64(5));
+        let mut rng = rand_chacha::ChaCha20Rng::seed_from_u64(rng_seed);
+        pir.setup(src.clone(), &mut ctx, &mut rng).unwrap()
+    };
+    let (mut a, same, other) = (setup(1), setup(1), setup(2));
+    assert_eq!(
+        a.public.to_bytes(),
+        other.public.to_bytes(),
+        "Public is a function of the seed"
+    );
+    let mut qr = rand_chacha::ChaCha20Rng::seed_from_u64(9);
+    let (q, st) = pir.query(&a.public, &mut a.client, 4, &mut qr).unwrap();
+    let ok = pir.answer(&a.public, &same.server, &q).unwrap();
+    let bad = pir.answer(&a.public, &other.server, &q).unwrap();
+    let want = src.cell(4).unwrap().to_vec();
+    assert_ne!(ok, bad);
+    let mut qr = rand_chacha::ChaCha20Rng::seed_from_u64(9);
+    let (_, st2) = pir.query(&a.public, &mut a.client, 4, &mut qr).unwrap();
+    assert_eq!(
+        pir.recover(&a.public, &mut a.client, st, &ok).unwrap(),
+        want
+    );
+    assert_ne!(
+        pir.recover(&a.public, &mut a.client, st2, &bad).unwrap(),
+        want
+    );
+    // The upload is the evaluation key, counted once at setup and in the resident bytes of `DB~`.
+    let plan = pir.plan_for(&a.public).unwrap();
+    assert_eq!(plan.sizes.upload, 8);
+    assert!(plan.sizes.server_resident >= plan.sizes.upload);
+    // `client_init` cannot rebuild a keyed client: its keys are not in `pp`.
+    assert!(pir.client_init(&a.public).is_err());
+}
+
 #[test]
 fn additive_controls() {
     let k = knobs("ctl-additive");

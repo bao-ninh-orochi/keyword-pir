@@ -5,6 +5,13 @@ use keyword_pir_core::num::u64_of;
 use keyword_pir_core::rand_core::CryptoRng;
 
 impl LinearAnswerPir for MockPir {
+    fn linear_available(&self) -> Result<()> {
+        if self.keyed {
+            return Err(Error::unsupported("linear answer on a keyed PIR"));
+        }
+        Ok(())
+    }
+
     fn plan_matrix(&self, shape: &MatrixShape) -> Result<Plan> {
         if shape.space != self.space {
             return Err(Error::Mismatch {
@@ -43,6 +50,19 @@ impl LinearAnswerPir for MockPir {
         } else {
             Vec::new()
         };
+        // A keyed or stateful mock draws its client secret from `rng` (S2; a stateful one models a PIR that draws its
+        // PRF key and hint in `setup`, as Piano and RMS24 do); the flaw draws it from the seed instead.
+        let key = if !self.keyed && self.stateful.is_none() {
+            0
+        } else if self.has(Flaw::KeyFromSeed) {
+            let s = ctx.seed().derive(KEY_LABEL);
+            u64::from_le_bytes(s.as_bytes()[..8].try_into().unwrap_or([0; 8]))
+        } else {
+            rng.next_u64()
+        };
+        if self.has(Flaw::KeyInPublic) {
+            salt = key;
+        }
         let public = MockPublic {
             rows: db.rows(),
             lanes: db.lanes(),
@@ -56,12 +76,13 @@ impl LinearAnswerPir for MockPir {
         Ok(PirSetup {
             public,
             client: MockClient {
+                key,
                 remaining: self.stateful,
                 broken: false,
                 counter: 0,
                 last_lane: 0,
             },
-            server: MockDb(db),
+            server: MockDb(db, if self.keyed { Self::eval_key(key) } else { 0 }),
         })
     }
 

@@ -74,6 +74,9 @@ pub struct CostReport {
     pub client_map_bytes: u64,
     /// Server storage bytes.
     pub server_storage_bytes: u64,
+    /// One-time client upload at setup (evaluation keys), bytes; 0 for PIRs without `Caps::CLIENT_KEYS` (D144). Not a
+    /// CSV column (schema v1 is frozen): `run.json` and the CLI report it when it is not 0.
+    pub upload_bytes: u64,
 }
 
 /// The communication and cell columns of paper Table II (the final paper's `tab:steps`) and the cells' work multiple.
@@ -244,6 +247,7 @@ mod tests {
             adapter_seed_bytes: 64,
             client_map_bytes: 0,
             server_storage_bytes: 0,
+            upload_bytes: 0,
         }
     }
 

@@ -197,6 +197,10 @@ impl<P: AdditivePir, A: Adapter + Partite + Mergeable> KeywordPir for Homomorphi
         ConstructionKind::Homomorphic
     }
 
+    fn index_caps(&self) -> Caps {
+        self.pir.info().caps
+    }
+
     fn plan(&self, store: &StoreShape) -> Result<KeywordPlan> {
         let space = self.pir.plain_space();
         let codec = PayloadCodec::new(self.adapter.fingerprint_bits(), store.value_bytes, space)?;

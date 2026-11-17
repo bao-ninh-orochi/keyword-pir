@@ -24,6 +24,7 @@ fn plan_with(delta: f64, lin: f64, alt: Option<(f64, f64)>) -> Plan {
             public: 36,
             client_resident: 0,
             server_resident: 100,
+            upload: 0,
         },
         work: Work {
             macs: 0,

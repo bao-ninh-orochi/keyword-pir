@@ -160,7 +160,7 @@ macro_rules! __kp_twin {
 
 /// The laws of `IndexPir`: `roundtrip`, `edge_errors`, `setup_is_pure`,
 /// `client_secrets_from_rng_only`, `wire`, `state_single_use`, `server_pure`, `query_shape_independent`,
-/// `stateful_budget`, `metadata_total`, `plan_matches_pp`, `client_init_ok`.
+/// `stateful_budget`, `metadata_total`, `plan_matches_pp`, `client_init_ok`, `upload_matches_caps`.
 #[macro_export]
 macro_rules! index_pir_conformance {
     ($suite:ident, $ctor:expr $(, $($opts:tt)*)?) => {
@@ -179,6 +179,7 @@ macro_rules! index_pir_conformance {
             $crate::__kp_case!([$($($opts)*)?], metadata_total, |k| $crate::checks::index_pir::metadata_total(&$ctor, &k));
             $crate::__kp_case!([$($($opts)*)?], plan_matches_pp, |k| $crate::checks::index_pir::plan_matches_pp(&$ctor, &k));
             $crate::__kp_case!([$($($opts)*)?], client_init_ok, |k| $crate::checks::index_pir::client_init_ok(&$ctor, &k));
+            $crate::__kp_case!([$($($opts)*)?], upload_matches_caps, |k| $crate::checks::index_pir::upload_matches_caps(&$ctor, &k));
         }
     };
 }

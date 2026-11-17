@@ -108,6 +108,7 @@ mod tests {
             hint_bytes: 4 * 1566 * 918,
             pir_public_bytes: 52,
             client_key_bytes: 4 * 1_130_496 * 1566,
+            upload_bytes: 0,
             adapter_seed_bytes: 40,
             client_map_bytes: 0,
             server_storage_bytes: 4 * 1_130_496 * 918,

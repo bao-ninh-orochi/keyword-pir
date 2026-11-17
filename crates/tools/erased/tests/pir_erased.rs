@@ -252,6 +252,7 @@ fn every_other_capability_of_the_wrapped_pir_survives_info() {
         Caps::HINTLESS,
         Caps::STATEFUL_CLIENT,
         Caps::MULTI_SERVER,
+        Caps::CLIENT_KEYS,
     ];
     let inner = pir(2).info().caps;
     for c in others {

@@ -138,7 +138,10 @@ the CLI, `--dev`, a debug build, the `fast` profile, `MockPir`, or any override 
 - One `keyword_pir_core::Error` (non-exhaustive) plus a `Copy` `ErrorKind`; no panics on caller input; sizes are
   checked against `Limits` before allocation.
 - Setup is deterministic from the seed for everything public and server-side (S1). Client secrets come only from the
-  rng argument (S2).
+  rng argument (S2). The one exception is a client-keyed PIR (`Caps::CLIENT_KEYS`, D144): its client key comes from the
+  setup rng and its evaluation key, uploaded once (`Sizes::upload`, in `run.json` and the CLI, not in the CSV), lives in
+  `DB~`. `Public` stays a pure function of `(config, db, seed)`, and S1 and S2 have keyed variants: answers are compared
+  across two setups with the same client rng, and two setups from one rng give one query while another rng gives another.
 - Derived seeds go through `<crate>/<role>` labels (D12, D77) and the open domain registry of `keyword-pir-hash`;
   the labels in `keyword_pir_hash::RESERVED_DOMAINS` belong to the hash crate (D126).
 - Secret hygiene (`keyword-pir-lwe`): the client's secret, the negated secret, `s^T H` and the recovered vectors are

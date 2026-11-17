@@ -406,6 +406,9 @@ impl<K: KeywordPir> KeywordPir for KwMutant<K> {
     fn kind(&self) -> ConstructionKind {
         self.inner.kind()
     }
+    fn index_caps(&self) -> Caps {
+        self.inner.index_caps()
+    }
     fn plan(&self, store: &StoreShape) -> Result<KeywordPlan> {
         self.inner.plan(store)
     }

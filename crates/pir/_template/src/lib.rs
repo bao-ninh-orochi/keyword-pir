@@ -80,6 +80,7 @@ impl TemplatePir {
                 public: PUBLIC_BYTES,
                 client_resident: 0,
                 server_resident: 2 * n * w,
+                upload: 0,
             },
             work: Work {
                 macs: 0,

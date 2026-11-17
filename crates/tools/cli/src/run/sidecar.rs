@@ -169,6 +169,10 @@ pub(super) fn cost_map(c: &CostReport) -> BTreeMap<String, Scalar> {
     ] {
         m.insert(k.to_string(), scalar_u(v));
     }
+    // Only a client-keyed PIR (`Caps::CLIENT_KEYS`, D144) has an upload; run.json of the others is unchanged.
+    if c.upload_bytes > 0 {
+        m.insert("upload_bytes".into(), scalar_u(c.upload_bytes));
+    }
     m.insert("expansion".into(), Scalar::Float(c.expansion));
     m.insert("work_multiple".into(), Scalar::Float(c.work_multiple));
     if let Some(r) = c.rho {

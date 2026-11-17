@@ -55,13 +55,14 @@ pub fn md_table(header: &[&str], rows: &[Vec<String>]) -> String {
     out
 }
 
-const PIR_CAPS: [(Caps, &str); 6] = [
+const PIR_CAPS: [(Caps, &str); 7] = [
     (Caps::ADDITIVE, "additive"),
     (Caps::LINEAR_ANSWER, "linear-answer"),
     (Caps::SAME_SLOT_MERGE, "same-slot-merge"),
     (Caps::HINTLESS, "hintless"),
     (Caps::STATEFUL_CLIENT, "stateful-client"),
     (Caps::MULTI_SERVER, "multi-server"),
+    (Caps::CLIENT_KEYS, "client-keys"),
 ];
 
 /// The names of the PIR capability flags.
