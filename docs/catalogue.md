@@ -15,6 +15,7 @@ Every plugin of the workspace, sorted by id. A keyword PIR is a triple of a cons
 | `rms24` | RMS24 | experimental | stateful-client | keyword-pir-rms24 | Single-server client-preprocessing index PIR from a PRF: the client keeps hints, each query is sublinear |
 | `simple` | SimplePIR | reference | additive,linear-answer,same-slot-merge | keyword-pir-lwe | LWE index PIR with Gaussian error; a near-square matrix by default |
 | `spiral` | Spiral | experimental | hintless,client-keys | keyword-pir-spiral | Single-server RLWE index PIR with no hint: the client uploads its evaluation keys once, each query is one ciphertext |
+| `ypir` | YPIR+SP | experimental | hintless | keyword-pir-spiral | Single-server RLWE index PIR with silent preprocessing: no hint, no client upload at setup, one query of the row selector and fresh packing keys |
 
 ### `frodo`
 
@@ -116,6 +117,22 @@ Client-keyed (D144): setup draws the client's secret key and the server stores t
 | parameter | type | default | range | meaning |
 |---|---|---|---|---|
 | preset | string | l256 | - | named configuration: l256 (cells of 256 bytes, kappa 4), l1024 (cells of 1024 bytes, kappa 5) or tiny (a test set, kappa 8, not a deployment set) |
+
+### `ypir`
+
+Single-server RLWE index PIR with silent preprocessing: no hint, no client upload at setup, one query of the row selector and fresh packing keys (pir).
+
+- caps: hintless
+- serves: tall
+- build: yes
+- cites: menon2024ypir
+
+Stateless (P9): every query draws a fresh secret and fresh packing keys, which travel in the query and count in its size (about 0.47 MB of keys at d = 2048). Hintless, not additive, not linear-answer. A cell is bit-packed into a row of 14-bit digits and the whole row comes back, so one answer holds several cells and Sigma_hom would need slot alignment. The parameters are the reference implementation's (ring degree 2048, p = 2^14) and carry no 128-bit claim yet; the sparse ternary secret is the code's, not the paper's Gaussian.
+
+| parameter | type | default | range | meaning |
+|---|---|---|---|---|
+| kappa | int | 9 | 1..=16 | bits per cell element; the plaintext space is Z_{2^kappa}, a cell is the bit string of its elements packed into 14-bit digits |
+| preset | string | reference | - | the ring: reference (the reference implementation's lattice, d = 2048; no 128-bit claim yet) or tiny (a test ring of degree 128, not a deployment set) |
 
 ## Leaf adapters
 

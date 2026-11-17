@@ -1,5 +1,5 @@
 //! The index PIRs of the catalogue: `frodo` and `simple`, both `LwePir` (params `kappa`, `n`, `shape`), `rms24`
-//! (params `kappa`, `lambda`, `backup_hints`), `spiral` and `respire` (param `preset`).
+//! (params `kappa`, `lambda`, `backup_hints`), `spiral` and `respire` (param `preset`) and `ypir` (params `kappa`, `preset`).
 use crate::convert::uint;
 use keyword_pir_core::{Caps, DbShape, Error, IndexPir, PlainSpace, Plan, Result};
 use keyword_pir_erased::{DynPir, erase};
@@ -297,6 +297,86 @@ pub mod spiral {
     }
 }
 
+/// The `ypir` entry: YPIR with a SimplePIR first pass, stateless and hintless (P9). It lives in its own module so that its
+/// conformance hook does not clash with the testkit macro the LWE declarations above import.
+pub mod ypir {
+    use super::uint;
+    use keyword_pir_core::{Caps, DbShape, Error, IndexPir, Plan, Result};
+    use keyword_pir_erased::{DynPir, erase};
+    use keyword_pir_registry::{
+        Cite, Maturity, ParamDefault, ParamMap, ParamSpec, ParamTy, ShapeSupport, declare_index_pir,
+    };
+    use keyword_pir_spiral::YpirSp;
+    #[cfg(test)]
+    use keyword_pir_testkit::index_pir_conformance;
+
+    const YPIR: &str = "keyword-pir-spiral";
+
+    /// Parameters of `ypir` (the recipe's `[pir]` table). `kappa` is the plaintext space `Z_{2^kappa}` (cells are packed
+    /// tightly into 14-bit digits, so any `kappa` serves); `preset` picks the ring.
+    pub const YPIR_PARAMS: &[ParamSpec] = &[
+        ParamSpec {
+            name: "kappa",
+            ty: ParamTy::Int,
+            default: ParamDefault::Int(9),
+            range: Some((1, 16)),
+            doc: "bits per cell element; the plaintext space is Z_{2^kappa}, a cell is the bit string of its elements packed into 14-bit digits",
+            suggest: &[],
+        },
+        ParamSpec {
+            name: "preset",
+            ty: ParamTy::Str,
+            default: ParamDefault::Str("reference"),
+            range: None,
+            doc: "the ring: reference (the reference implementation's lattice, d = 2048; no 128-bit claim yet) or tiny (a test ring of degree 128, not a deployment set)",
+            suggest: &[],
+        },
+    ];
+
+    /// The YPIR+SP PIR of a parameter map.
+    ///
+    /// # Errors
+    /// [`Error::InvalidParams`] for a `kappa` outside `1..=16` or a `preset` that is not `reference` or `tiny`.
+    pub fn ypir_pir(p: &ParamMap) -> Result<YpirSp> {
+        let p = p.resolve(YPIR_PARAMS)?;
+        let kappa = uint(&p, "kappa")?;
+        match p.str("preset").unwrap_or("reference") {
+            "reference" => YpirSp::new(kappa),
+            "tiny" => YpirSp::tiny_ring(kappa),
+            other => Err(Error::invalid(format!(
+                "unknown ypir preset `{other}` (reference or tiny)"
+            ))),
+        }
+    }
+
+    fn plan_ypir(p: &ParamMap, shape: &DbShape) -> Result<Plan> {
+        ypir_pir(p)?.plan(shape)
+    }
+
+    fn build_ypir(p: &ParamMap) -> Result<DynPir> {
+        Ok(erase(ypir_pir(p)?).finish())
+    }
+
+    const YPIR_CITES: &[Cite] = &[Cite {
+        key: "menon2024ypir",
+    }];
+
+    // The conformance instance is the test ring at the default `kappa` (9): the declaration's wiring test plans with the
+    // default parameters over the plain space of the instance. The laws run in about a second on it.
+    declare_index_pir! {
+        module: ypir_decl, ty: YpirSp,
+        id: "ypir", name: "YPIR+SP", maturity: Maturity::Experimental, cites: YPIR_CITES,
+        summary: "Single-server RLWE index PIR with silent preprocessing: no hint, no client upload at setup, one query of the row selector and fresh packing keys",
+        notes: "Stateless (P9): every query draws a fresh secret and fresh packing keys, which travel in the query and count in its size (about 0.47 MB of keys at d = 2048). Hintless, not additive, not linear-answer. A cell is bit-packed into a row of 14-bit digits and the whole row comes back, so one answer holds several cells and Sigma_hom would need slot alignment. The parameters are the reference implementation's (ring degree 2048, p = 2^14) and carry no 128-bit claim yet; the sparse ternary secret is the code's, not the paper's Gaussian.",
+        crate_name: YPIR,
+        caps: [], flags: Caps::HINTLESS,
+        serves: ShapeSupport::TALL,
+        params: YPIR_PARAMS, plan: plan_ypir, build: Some(build_ypir),
+        ctor: YpirSp::tiny(),
+        conformance: [index_pir_conformance as ypir_index],
+    }
+}
+
 /// The `respire` entry. It lives in its own module so that its conformance hook (a local `index_pir_conformance!`
 /// capped at the Tiny tier) does not clash with the testkit macro the LWE declarations above import.
 pub mod respire {
@@ -421,7 +501,7 @@ pub mod respire {
     }
 }
 
-/// Add `frodo`, `simple`, `rms24`, `spiral` and `respire`.
+/// Add `frodo`, `simple`, `rms24`, `spiral`, `respire` and `ypir`.
 ///
 /// # Errors
 /// [`Error::InvalidParams`] on a duplicate id.
@@ -430,5 +510,6 @@ pub fn register(r: &mut Registry) -> Result<()> {
     simple_decl::register(r)?;
     rms24::rms24_decl::register(r)?;
     spiral::spiral_decl::register(r)?;
-    respire::respire_decl::register(r)
+    respire::respire_decl::register(r)?;
+    ypir::ypir_decl::register(r)
 }

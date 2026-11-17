@@ -91,8 +91,17 @@ impl YpirSp {
         })
     }
 
-    /// The conformance set: `kappa = 9` on a ring of degree 128, so that a setup costs milliseconds. **Not a
-    /// deployment set**: no hardness is claimed for the ring.
+    /// The conformance ring for any `kappa`: degree [`TINY_RING_DEGREE`] (128), so that a setup costs milliseconds.
+    /// **Not a deployment set**: no hardness is claimed for the ring.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidParams`] when `kappa` is not in `1..=16`.
+    pub fn tiny_ring(kappa: u32) -> Result<Self> {
+        Self::with_ring_degree(kappa, TINY_RING_DEGREE)
+    }
+
+    /// The conformance set: `kappa = 9` on the ring of degree 128 ([`YpirSp::tiny_ring`]). **Not a deployment set.**
     #[must_use]
     pub fn tiny() -> Self {
         YpirSp {
