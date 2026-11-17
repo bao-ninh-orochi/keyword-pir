@@ -40,7 +40,12 @@ fn read_bits(data: &[u8], bit_offs: usize, num_bits: usize) -> u64 {
 
 /// Bytes of a switched ciphertext: `d (ceil(log2 q_2) + ceil(log2 q_1))` bits (`12 288` for the reference).
 pub fn switched_len(params: &Params, q_1: u64, q_2: u64) -> usize {
-    (params.poly_len * (bits_of(q_2) + bits_of(q_1))).div_ceil(8)
+    switched_len_for(params.poly_len, q_1, q_2)
+}
+
+/// [`switched_len`] for the ring degree `degree`, without a `Params` object.
+pub fn switched_len_for(degree: usize, q_1: u64, q_2: u64) -> usize {
+    (degree * (bits_of(q_2) + bits_of(q_1))).div_ceil(8)
 }
 
 /// Switch the `2 x 1` ciphertext `ct` (modulus `q`): row 0 to `q_2` (`ceil(log2 q_2)` bits per coefficient), row 1

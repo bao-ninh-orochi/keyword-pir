@@ -38,11 +38,14 @@
 
 pub mod client;
 pub mod firstpass;
+pub mod layout;
 pub mod modswitch;
 pub mod noise;
 pub mod packing;
 #[cfg(test)]
 mod packing_ref;
 pub mod params;
+pub mod pir;
 pub mod ring;
 pub mod server;
+pub mod wire;

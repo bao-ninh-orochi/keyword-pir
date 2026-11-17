@@ -39,7 +39,7 @@ use crate::ypir::modswitch;
 use crate::ypir::packing::{
     Condensed, Precomp, YConstants, pack_many_lwes, precompute_pack, prep_pack_lwes,
 };
-use crate::ypir::params::{SEED_0, STATIC_SEED_2, YpirShape, get_seed, q_prime_1, q_prime_2};
+use crate::ypir::params::{STATIC_SEED_2, YpirSeeds, YpirShape, get_seed, q_prime_1, q_prime_2};
 use crate::ypir::ring::{add_into_no_reduce, negacyclic_perm};
 
 /// `Y = X^(d / 2^l)` and `-Y` for `l = 1..=log2 d`, NTT form (`generate_y_constants`).
@@ -68,13 +68,18 @@ pub fn generate_y_constants(params: &Params) -> YConstants {
 /// The key-switching keys of the zero secret (`generate_fake_pack_pub_params`): row 0 is the public `a`-row of the
 /// clients' keys (`STATIC_SEED_2`), row 1 is 0.
 pub fn generate_fake_pack_pub_params(params: &Params) -> Vec<PolyMatrixNTT> {
+    generate_fake_pack_pub_params_with(params, STATIC_SEED_2)
+}
+
+/// [`generate_fake_pack_pub_params`] with the public seed `seed_k` of the keys' `a`-parts.
+pub fn generate_fake_pack_pub_params_with(params: &Params, seed_k: [u8; 32]) -> Vec<PolyMatrixNTT> {
     let mut pack_pub_params = raw_generate_expansion_params(
         params,
         &PolyMatrixRaw::zero(params, 1, 1),
         params.poly_len_log2,
         params.t_exp_left,
         &mut ChaCha20Rng::from_seed([0u8; 32]),
-        &mut ChaCha20Rng::from_seed(STATIC_SEED_2),
+        &mut ChaCha20Rng::from_seed(seed_k),
     );
     for w in &mut pack_pub_params {
         for col in 0..w.cols {
@@ -91,7 +96,16 @@ pub fn generate_pseudorandom_query(
     blocks: usize,
     public_seed_idx: u8,
 ) -> Vec<PolyMatrixNTT> {
-    let mut rng_pub = ChaCha20Rng::from_seed(get_seed(public_seed_idx));
+    generate_pseudorandom_query_with(params, blocks, get_seed(public_seed_idx))
+}
+
+/// [`generate_pseudorandom_query`] with the public seed `seed_a` itself.
+pub fn generate_pseudorandom_query_with(
+    params: &Params,
+    blocks: usize,
+    seed_a: [u8; 32],
+) -> Vec<PolyMatrixNTT> {
+    let mut rng_pub = ChaCha20Rng::from_seed(seed_a);
     (0..blocks)
         .map(|_| {
             let a = PolyMatrixRaw::random_rng(params, 1, 1, &mut rng_pub);
@@ -117,6 +131,30 @@ pub struct OfflinePrecomputedValues {
     pub precomp: Precomp,
 }
 
+impl OfflinePrecomputedValues {
+    /// Bytes held: the constants, the fake keys and the per-instance tables (`Sizes::server_resident` of the wrapper
+    /// counts exactly these words).
+    pub fn resident_bytes(&self) -> u64 {
+        let polys = |v: &[PolyMatrixNTT]| v.iter().map(|m| m.data.len() as u64 * 8).sum::<u64>();
+        let tables: u64 = self
+            .precomp
+            .iter()
+            .map(|(res, digits, tables)| {
+                res.data.len() as u64 * 8
+                    + digits.iter().map(|c| c.data.len() as u64 * 8).sum::<u64>()
+                    + tables
+                        .iter()
+                        .map(|t| t.len() as u64 * size_of::<usize>() as u64)
+                        .sum::<u64>()
+            })
+            .sum();
+        polys(&self.y_constants.0)
+            + polys(&self.y_constants.1)
+            + polys(&self.fake_pack_pub_params)
+            + tables
+    }
+}
+
 /// The database and its offline/online computation (`YServer<u16>` with `is_simplepir`).
 pub struct YpirServer {
     params: Params,
@@ -129,7 +167,7 @@ impl YpirServer {
     /// A server over the column-major digit matrix `db` (`rows * cols` digits below `p`). `params` must be built
     /// for `shape` (`params::build_params`).
     pub fn new(params: &Params, shape: &YpirShape, db: Vec<u16>) -> Result<Self> {
-        if params.poly_len != crate::ypir::params::POLY_LEN
+        if params.poly_len != shape.degree()
             || params.dim0 != shape.blocks()
             || params.instances != shape.instances()
         {
@@ -182,6 +220,11 @@ impl YpirServer {
 
     pub fn shape(&self) -> &YpirShape {
         &self.shape
+    }
+
+    /// Bytes of the digit matrix (`u16` per digit).
+    pub fn db_bytes(&self) -> u64 {
+        self.db.len() as u64 * 2
     }
 
     pub fn db_rows_padded(&self) -> usize {
@@ -274,14 +317,23 @@ impl YpirServer {
         self.multiply_with_db_ring(&preprocessed_query, 0..cols)
     }
 
-    /// The silent preprocessing (`perform_offline_precomputation_simplepir`): a pure function of the database.
+    /// The silent preprocessing (`perform_offline_precomputation_simplepir`) with the reference's fixed public seeds.
     pub fn perform_offline_precomputation_simplepir(&self) -> Result<OfflinePrecomputedValues> {
+        self.perform_offline_precomputation_with(&YpirSeeds::reference())
+    }
+
+    /// The silent preprocessing for the public seeds `seeds`: a pure function of the database and the seeds.
+    pub fn perform_offline_precomputation_with(
+        &self,
+        seeds: &YpirSeeds,
+    ) -> Result<OfflinePrecomputedValues> {
         let params = &self.params;
         let num_rlwe_outputs = self.shape.instances();
 
-        let preprocessed_query = generate_pseudorandom_query(params, self.shape.blocks(), SEED_0);
+        let preprocessed_query =
+            generate_pseudorandom_query_with(params, self.shape.blocks(), seeds.a);
         let y_constants = generate_y_constants(params);
-        let fake_pack_pub_params = generate_fake_pack_pub_params(params);
+        let fake_pack_pub_params = generate_fake_pack_pub_params_with(params, seeds.k);
 
         let mut precomp: Precomp = Vec::with_capacity(num_rlwe_outputs);
         for i in 0..num_rlwe_outputs {
@@ -366,7 +418,7 @@ mod test {
     use super::*;
     use crate::spiral::util::test_rng;
     use crate::ypir::client::{YpirClient, pack_query};
-    use crate::ypir::params::{PT_MODULUS, build_params};
+    use crate::ypir::params::{PT_MODULUS, SEED_0, build_params};
 
     fn server(rows: usize, instances: usize, seed: u64) -> YpirServer {
         let shape = YpirShape::new(rows, instances, &Limits::DEFAULT).unwrap();

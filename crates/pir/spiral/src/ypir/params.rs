@@ -6,7 +6,10 @@
 // this one constant and the reduced moduli. The row count is `YpirShape::rows`, any multiple of `d` (a free first
 // dimension, as the Spiral port has; upstream pads to a power of two), checked before any allocation. The reduced
 // moduli are functions (`q_prime_1`, `q_prime_2`) instead of the `GetQPrime` trait. Seeds: `scheme.rs` constants
-// `STATIC_PUBLIC_SEED`, `SEED_0`, `STATIC_SEED_2` and `client.rs` `get_seed`.
+// `STATIC_PUBLIC_SEED`, `SEED_0`, `STATIC_SEED_2` and `client.rs` `get_seed`. Phase 2: the ring degree is a field of
+// `YpirShape` (`YPIR_LATTICE.ring_degree` is the default, `TINY_RING_DEGREE` the conformance set), the secret weight
+// follows it (`hamming_weight_for`), and `YpirSeeds` carries the two public seeds the PIR derives from the build seed (the
+// reference's fixed seeds stay for the known-answer test and the phase-1 tests).
 
 use keyword_pir_core::{Error, Limits, Result};
 
@@ -72,6 +75,11 @@ pub fn q_prime_2(params: &Params) -> u64 {
     }
 }
 
+/// `q'_2` without a `Params` object: `Q2_VALUES[Q2_BITS]`.
+pub fn q_prime_2_const() -> u64 {
+    Q2_VALUES[Q2_BITS as usize]
+}
+
 /// The public seed of the `a`-polynomials of the query ciphertexts is `get_seed(SEED_0)` (`scheme.rs:19-21`).
 pub const STATIC_PUBLIC_SEED: [u8; 32] = [0u8; 32];
 /// Index of the public seed of the query `a`-polynomials (`scheme.rs:22`).
@@ -90,30 +98,77 @@ pub fn get_seed(public_seed_idx: u8) -> [u8; 32] {
     seed
 }
 
+/// The ring degree of the conformance set (`YpirSp::tiny`): a small power of two, so a setup costs milliseconds. Not a
+/// deployment set; the lattice hardness is not claimed for it.
+pub const TINY_RING_DEGREE: usize = 128;
+
+/// The number of `+1` (and of `-1`) coefficients of the sparse ternary secret at ring degree `d`: the lattice's weight, at
+/// most a quarter of the ring (so a small test ring has a valid secret).
+pub fn hamming_weight_for(degree: usize) -> usize {
+    YPIR_LATTICE.hamming_weight.min(degree / 4)
+}
+
+/// The two public seeds of one instance: the `a`-polynomials of the selection ciphertexts and the `a`-parts of the
+/// packing keys. The PIR derives them from the build seed; the reference fixes them (`STATIC_PUBLIC_SEED`,
+/// `STATIC_SEED_2`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct YpirSeeds {
+    /// Seed of the query `a`-polynomials (the reference's `get_seed(SEED_0)`).
+    pub a: [u8; 32],
+    /// Seed of the packing keys' `a`-parts (the reference's `STATIC_SEED_2`).
+    pub k: [u8; 32],
+}
+
+impl YpirSeeds {
+    /// The reference's fixed seeds.
+    pub fn reference() -> Self {
+        Self {
+            a: get_seed(SEED_0),
+            k: STATIC_SEED_2,
+        }
+    }
+}
+
 /// The database shape of one SP instance: `rows` rows of `instances * d` columns of `kappa`-bit digits.
 ///
 /// The reference derives `nu_1` from `rows` with `rows = 2^(nu_1 + 11)` and `instances = ceil(item_bits / (d * 14))`
 /// (`params_for_scenario_simplepir`); the port keeps `instances` and lets `rows` be any multiple of `d`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct YpirShape {
+    degree: usize,
     rows: usize,
     instances: usize,
 }
 
 impl YpirShape {
-    /// `rows` must be a positive multiple of `d`, `instances` positive; the digit matrix and the first-pass
-    /// vectors must fit `limits` (`u32` words).
+    /// At the reference ring degree. `rows` must be a positive multiple of `d`, `instances` positive; the digit
+    /// matrix and the first-pass vectors must fit `limits` (`u32` words).
     pub fn new(rows: usize, instances: usize, limits: &Limits) -> Result<Self> {
-        if rows == 0 || rows % POLY_LEN != 0 {
+        Self::with_degree(POLY_LEN, rows, instances, limits)
+    }
+
+    /// At ring degree `degree` (a power of two, a multiple of 8, at most 4096: the moduli are `1 mod 8192`).
+    pub fn with_degree(
+        degree: usize,
+        rows: usize,
+        instances: usize,
+        limits: &Limits,
+    ) -> Result<Self> {
+        if !degree.is_power_of_two() || !(64..=4096).contains(&degree) {
             return Err(Error::invalid(
-                "ypir: rows must be a positive multiple of the ring degree 2048",
+                "ypir: the ring degree must be a power of two in 64..=4096",
+            ));
+        }
+        if rows == 0 || rows % degree != 0 {
+            return Err(Error::invalid(
+                "ypir: rows must be a positive multiple of the ring degree",
             ));
         }
         if instances == 0 {
             return Err(Error::invalid("ypir: instances must be positive"));
         }
         let cols = (instances as u64)
-            .checked_mul(POLY_LEN as u64)
+            .checked_mul(degree as u64)
             .ok_or_else(|| Error::invalid("ypir: instance count overflows"))?;
         let cells = (rows as u64)
             .checked_mul(cols)
@@ -122,10 +177,19 @@ impl YpirShape {
         // the first pass holds the CRT-packed query (u64 per row) and the CDKS tables (3 polys of d u64 per node)
         limits.check("ypir query", 2 * rows as u64)?;
         let tables = (instances as u64)
-            .checked_mul(2 * 3 * POLY_LEN as u64 * (2 * POLY_LEN as u64 - 1))
+            .checked_mul(2 * 3 * degree as u64 * (2 * degree as u64 - 1))
             .ok_or_else(|| Error::invalid("ypir: instance count overflows"))?;
         limits.check("ypir packing tables", tables)?;
-        Ok(Self { rows, instances })
+        Ok(Self {
+            degree,
+            rows,
+            instances,
+        })
+    }
+
+    /// The ring degree `d`.
+    pub fn degree(&self) -> usize {
+        self.degree
     }
 
     /// Number of rows `rho`.
@@ -133,19 +197,19 @@ impl YpirShape {
         self.rows
     }
 
-    /// Number of 2048-column instances `c`.
+    /// Number of `d`-column instances `c`.
     pub fn instances(&self) -> usize {
         self.instances
     }
 
     /// `rho / d`, the number of selection ciphertexts.
     pub fn blocks(&self) -> usize {
-        self.rows / POLY_LEN
+        self.rows / self.degree
     }
 
     /// `omega = c * d`.
     pub fn cols(&self) -> usize {
-        self.instances * POLY_LEN
+        self.instances * self.degree
     }
 }
 
@@ -165,9 +229,9 @@ pub fn build_params(shape: &YpirShape, p: u64, t_exp_left: usize) -> Result<Para
         });
     }
     let nu_1 = log2_ceil_usize(shape.blocks());
-    let db_item_size = shape.instances * POLY_LEN * log2_ceil(p) as usize / 8;
+    let db_item_size = shape.instances * shape.degree * log2_ceil(p) as usize / 8;
     let params = Params::init(
-        POLY_LEN,
+        shape.degree,
         &YPIR_LATTICE.moduli,
         YPIR_LATTICE.error_width,
         1,

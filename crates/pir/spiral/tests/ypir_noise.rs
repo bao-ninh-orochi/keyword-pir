@@ -57,12 +57,13 @@ fn measure(rows: usize, instances: usize, p: u64, queries: usize, seed: u64) -> 
             .count();
     }
     let a = YpirSpSchemeParams::from_params(&params, rows);
-    let (_, sigma2) = a.delta_double_with_gadget(YpirSpSchemeParams::gadget_base(&params));
-    let expected_code_digit = (a.q2 / a.q2_2_prime).powi(2) * sigma2;
+    let expected_code_digit = a.expected_outer_noise();
+    let (_, sigma2) = a.delta_double_with_gadget(a.z_as_coded());
+    let expected_reference = (a.q2 / a.q2_2_prime).powi(2) * sigma2;
     Measured {
         mean: sum / n as f64,
         max,
-        expected: a.expected_outer_noise(),
+        expected: expected_reference,
         expected_code_digit,
         decryptions,
         failures,

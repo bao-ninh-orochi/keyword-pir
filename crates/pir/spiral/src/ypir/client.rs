@@ -33,7 +33,9 @@ use crate::spiral::poly::{
 use crate::spiral::shuffle::shuffle;
 use crate::ypir::modswitch;
 use crate::ypir::packing::{Condensed, condense_matrix};
-use crate::ypir::params::{SEED_0, STATIC_SEED_2, YPIR_LATTICE, get_seed, q_prime_1, q_prime_2};
+use crate::ypir::params::{
+    STATIC_SEED_2, YpirSeeds, get_seed, hamming_weight_for, q_prime_1, q_prime_2,
+};
 
 /// The `b` scalar of each query ciphertext: the last row (`rlwe_to_lwe_last_row`).
 pub fn rlwe_to_lwe_last_row(_params: &Params, ct: &PolyMatrixRaw) -> Vec<u64> {
@@ -202,7 +204,7 @@ impl YpirClient {
     /// A client with a fresh secret drawn from `rng`.
     pub fn new<R: CryptoRng + ?Sized>(params: &Params, rng: &mut R) -> Self {
         let mut stream = chacha_from(rng);
-        let sk = gen_ternary_poly(params, YPIR_LATTICE.hamming_weight, &mut stream);
+        let sk = gen_ternary_poly(params, hamming_weight_for(params.poly_len), &mut stream);
         Self::from_secret(params, sk)
     }
 
@@ -228,6 +230,32 @@ impl YpirClient {
         &self.sk_reg
     }
 
+    /// The `d` coefficients of `s` (each `0`, `1` or `q - 1`). The wrapper keeps them between a query and its recovery.
+    pub fn secret_coefficients(&self) -> &[u64] {
+        &self.sk_reg.data
+    }
+
+    /// A client from the coefficients of its secret (`secret_coefficients`): `d` values below `q`.
+    pub fn from_secret_coefficients(params: &Params, coeffs: &[u64]) -> Result<Self> {
+        if coeffs.len() != params.poly_len {
+            return Err(Error::ShapeMismatch {
+                what: "ypir secret",
+                expected: params.poly_len as u64,
+                got: coeffs.len() as u64,
+            });
+        }
+        if let Some(bad) = coeffs.iter().find(|c| **c >= params.modulus) {
+            return Err(Error::ValueOutOfRange {
+                what: "ypir secret coefficient",
+                value: *bad,
+                modulus: params.modulus,
+            });
+        }
+        let mut sk = PolyMatrixRaw::zero(params, 1, 1);
+        sk.data.copy_from_slice(coeffs);
+        Ok(Self::from_secret(params, sk))
+    }
+
     /// `(s | 1) * ct` for a `2 x 1` NTT ciphertext: the message plus noise (`Client::decrypt_matrix_reg`).
     pub fn decrypt_matrix_reg(&self, ct: &PolyMatrixNTT) -> PolyMatrixNTT {
         &self.sk_full_ntt * ct
@@ -235,13 +263,22 @@ impl YpirClient {
 
     /// The packing keys, 11 of them (one per level `log2 d`), with the public `a`-parts of `STATIC_SEED_2`.
     pub fn generate_packing_keys<R: CryptoRng + ?Sized>(&self, rng: &mut R) -> Vec<PolyMatrixNTT> {
+        self.generate_packing_keys_with(STATIC_SEED_2, rng)
+    }
+
+    /// The packing keys with the public seed `seed_k` for the `a`-parts.
+    pub fn generate_packing_keys_with<R: CryptoRng + ?Sized>(
+        &self,
+        seed_k: [u8; 32],
+        rng: &mut R,
+    ) -> Vec<PolyMatrixNTT> {
         raw_generate_expansion_params(
             &self.params,
             &self.sk_reg,
             self.params.poly_len_log2,
             self.params.t_exp_left,
             &mut chacha_from(rng),
-            &mut ChaCha20Rng::from_seed(STATIC_SEED_2),
+            &mut ChaCha20Rng::from_seed(seed_k),
         )
     }
 
@@ -251,6 +288,16 @@ impl YpirClient {
     pub fn generate_query_impl<R: CryptoRng + ?Sized>(
         &self,
         public_seed_idx: u8,
+        index: usize,
+        rng: &mut R,
+    ) -> Result<Vec<PolyMatrixRaw>> {
+        self.generate_query_impl_with(get_seed(public_seed_idx), index, rng)
+    }
+
+    /// [`YpirClient::generate_query_impl`] with the public seed `seed_a` itself.
+    pub fn generate_query_impl_with<R: CryptoRng + ?Sized>(
+        &self,
+        seed_a: [u8; 32],
         index: usize,
         rng: &mut R,
     ) -> Result<Vec<PolyMatrixRaw>> {
@@ -264,7 +311,7 @@ impl YpirClient {
             });
         }
         let mut rng = chacha_from(rng);
-        let mut rng_pub = ChaCha20Rng::from_seed(get_seed(public_seed_idx));
+        let mut rng_pub = ChaCha20Rng::from_seed(seed_a);
 
         let mut out = Vec::with_capacity(blocks);
         let scale_k = params.modulus / params.pt_modulus;
@@ -305,17 +352,37 @@ impl YpirClient {
         index: usize,
         rng: &mut R,
     ) -> Result<Vec<u64>> {
-        let cts = self.generate_query_impl(public_seed_idx, index, rng)?;
+        self.generate_query_with(get_seed(public_seed_idx), index, rng)
+    }
+
+    /// [`YpirClient::generate_query`] with the public seed `seed_a` itself.
+    pub fn generate_query_with<R: CryptoRng + ?Sized>(
+        &self,
+        seed_a: [u8; 32],
+        index: usize,
+        rng: &mut R,
+    ) -> Result<Vec<u64>> {
+        let cts = self.generate_query_impl_with(seed_a, index, rng)?;
         Ok(cts
             .iter()
             .flat_map(|ct| rlwe_to_lwe_last_row(&self.params, ct))
             .collect())
     }
 
-    /// The whole upload of one query for row `index`: the `b` vector and the packing keys.
+    /// The whole upload of one query for row `index`: the `b` vector and the packing keys (the reference's seeds).
     pub fn query<R: CryptoRng + ?Sized>(&self, index: usize, rng: &mut R) -> Result<YpirQuery> {
-        let keys = self.generate_packing_keys(rng);
-        let b = self.generate_query(SEED_0, index, rng)?;
+        self.query_with(&YpirSeeds::reference(), index, rng)
+    }
+
+    /// [`YpirClient::query`] with the public seeds `seeds`.
+    pub fn query_with<R: CryptoRng + ?Sized>(
+        &self,
+        seeds: &YpirSeeds,
+        index: usize,
+        rng: &mut R,
+    ) -> Result<YpirQuery> {
+        let keys = self.generate_packing_keys_with(seeds.k, rng);
+        let b = self.generate_query_with(seeds.a, index, rng)?;
         Ok(YpirQuery {
             b,
             pack_pub_params_row_1s: pack_pub_params_row_1s(&self.params, &keys),
@@ -361,7 +428,7 @@ impl YpirClient {
 mod test {
     use super::*;
     use crate::spiral::util::test_rng;
-    use crate::ypir::params::{YpirShape, params_for_shape};
+    use crate::ypir::params::{SEED_0, YpirShape, params_for_shape};
     use keyword_pir_core::Limits;
 
     fn params(rows: usize) -> Params {

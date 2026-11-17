@@ -25,3 +25,8 @@ pub use pir::{
     SpiralState,
 };
 pub use wire::{SpiralAnswer, SpiralPublic, SpiralQuery};
+pub use ypir::pir::{
+    BOUND_LABEL as YPIR_BOUND_LABEL, SEED_A_LABEL as YPIR_SEED_A_LABEL,
+    SEED_K_LABEL as YPIR_SEED_K_LABEL, YpirSp, YpirSpServerDb, YpirSpState,
+};
+pub use ypir::wire::{YpirSpAnswer, YpirSpPublic, YpirSpQuery};
