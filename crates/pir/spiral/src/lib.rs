@@ -15,6 +15,9 @@ pub mod presets;
 #[doc(hidden)]
 pub mod spiral;
 pub mod wire;
+/// YPIR+SP: the scalar port of the reference and its `IndexPir` wrapper `YpirSp`.
+#[doc(hidden)]
+pub mod ypir;
 
 pub use params::SpiralConfig;
 pub use pir::{
@@ -22,3 +25,8 @@ pub use pir::{
     SpiralState,
 };
 pub use wire::{SpiralAnswer, SpiralPublic, SpiralQuery};
+pub use ypir::pir::{
+    BOUND_LABEL as YPIR_BOUND_LABEL, SEED_A_LABEL as YPIR_SEED_A_LABEL,
+    SEED_K_LABEL as YPIR_SEED_K_LABEL, YpirSp, YpirSpServerDb, YpirSpState,
+};
+pub use ypir::wire::{YpirSpAnswer, YpirSpPublic, YpirSpQuery};

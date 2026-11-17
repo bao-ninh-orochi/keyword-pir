@@ -45,6 +45,39 @@ modules are in `tests/`, driven by the helper in `tests/common/mod.rs` instead o
 Rand project), over `rand_core::Rng`, so that `rand` is not a normal dependency. A unit test compares it with
 `rand::seq::SliceRandom::shuffle` (rand is a dev-dependency).
 
+## YPIR+SP (ypir)
+
+Source: `menonsamir/ypir` @ a73e550a469605c2fa23945a4d96c20fb2f4a839 (MIT, Copyright (c) 2024, Samir Menon), the
+SimplePIR variant of YPIR (Menon and Wu, USENIX Security 2024), ported to `src/ypir/` as a scalar, safe, single-thread
+Rust module (the reference needs AVX-512 and nightly). Five functions come from the `spiral-rs` fork the reference uses
+(`menonsamir/spiral-rs`, MIT, Copyright (c) 2023, Samir Menon, itself derived from the Blyss `spiral-rs` above): the
+reference pins the fork at 6929441, which is not in the local clone, so the functions were read from the clone at
+335aebf (`src/poly.rs`; the licence file of the clone was added after the pin). Every ported file starts with a
+`PORTED-FROM` header and a `Changed:` paragraph; `ported.lock` has `verbatim=false` for all of them. The upstream licence
+texts are reproduced at the end of this file.
+
+| File (`src/ypir/`) | Source (`ypir/src/`) | Changes |
+|---|---|---|
+| `params.rs` | `params.rs` | SimplePIR path only; the lattice is the constant `YPIR_LATTICE` (separate from Spiral's `LATTICE`), `YpirShape` (any multiple of `d` rows), no JSON |
+| `ring.rs` | `util.rs`, fork `poly.rs` | `negacyclic_perm` and the helpers; the five fork functions (`multiply_no_reduce`, `multiply_poly_avx`, `multiply_add_poly_avx`, `from_ntt_scratch`, `automorph_poly_uncrtd`) in scalar form |
+| `firstpass.rs` | `kernel.rs` | rewritten scalar (the AVX-512 kernel), any row count |
+| `packing.rs` | `packing.rs` | `precompute_pack`, `pack_using_precomp_vals`, `pack_many_lwes`, `prep_pack_*`, tables, scalar and safe; condensed words stored as `d` per polynomial; deterministic automorphism tables; every node reduced |
+| `packing_ref.rs` | `packing.rs` | test builds only: the recursive and non-recursive oracles and the upstream packing tests |
+| `server.rs` | `server.rs` | the SP parts; `Vec<u16>` database; the hint per instance without transposes; deterministic fake keys; no throwaway client |
+| `client.rs` | `client.rs`, fork `client.rs` | the SP parts; own secret (the paper's discrete Gaussian of the error's width, P16, in place of the code's sparse ternary one) and `encrypt_scaled`; the caller's `CryptoRng` |
+| `modswitch.rs` | `modulus_switch.rs` | free functions, safe bit stream, typed errors on malformed input |
+| `noise.rs` | `noise_analysis.rs` | the ring pass of SP only, with the measurement |
+
+Written for this crate, with no `PORTED-FROM` header: `src/ypir/mod.rs`, and the wrapper of phase 2: `src/ypir/pir.rs` (the
+`IndexPir` implementation `YpirSp`, in the structure of `src/pir.rs`), `src/ypir/layout.rs` (the tight bit packing,
+`choose_layout` and the closed forms of the sizes) and `src/ypir/wire.rs` (the wire types). The phase-2 edits of the ported
+files (the ring degree as a field of the shape, the public seeds as arguments, the code's gadget digit in `noise.rs`) are in
+their `Changed:` paragraphs.
+
+Not ported: standard YPIR (`lwe.rs`, `matmul.rs`, `matmul.cpp`, `transpose.rs`, `convolution.rs`, `bits.rs`, the
+DoublePIR parts of `server.rs`, `client.rs` and `noise_analysis.rs`), `measurement.rs`, `scheme.rs` (the runner; its
+constants and the SP flow are in `params.rs`, `server.rs` and `client.rs`), `bin/`.
+
 ## Upstream licence (blyssprivacy/sdk lib/spiral-rs)
 
 ```
@@ -70,3 +103,31 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Upstream licence (menonsamir/ypir and menonsamir/spiral-rs)
+
+```
+MIT License
+
+Copyright (c) 2024, Samir Menon
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+The `menonsamir/spiral-rs` licence file reads the same with "Copyright (c) 2023, Samir Menon".

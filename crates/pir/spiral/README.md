@@ -181,3 +181,111 @@ another shape (`Mismatch`) and size every buffer against `Limits` before allocat
 layout cases), `tests/unhappy.rs`, `tests/sizes.rs`, `tests/bounds.rs`, `tests/lattice.rs`, `tests/q2_table.rs`, `tests/security_smoke.rs` (sanity
 checks, not proofs) and the tests of the math from the first phase of the port (`tests/end_to_end.rs`,
 `tests/free_first_dim.rs`, `tests/lemma_rlwe_spiral.rs`, `tests/sum_before_switch.rs`).
+
+## YPIR+SP (`YpirSp`)
+
+`YpirSp` is YPIR with a SimplePIR first pass (Menon and Wu, "YPIR: High-Throughput Single-Server PIR with Silent
+Preprocessing", USENIX Security 2024, Sec. 4.3, citation key `menon2024ypir`) as a **stateless, hintless** `IndexPir`.
+Catalogue id `ypir`; capabilities `HINTLESS` only (no `CLIENT_KEYS`, `upload = 0`; no `AdditivePir`, no `LinearAnswerPir`,
+both deferred); `PirInfo.security` is the 128-bit claim at the reference ring (section "128-bit parameters of YPIR+SP" below) and `None`
+on the tiny test ring. The code is `src/ypir/`, a scalar, safe,
+single-thread port of `menonsamir/ypir` @ `a73e550` (MIT, Copyright (c) 2024, Samir Menon), which needs AVX-512 and nightly;
+files, deviations and licences are in `NOTICE.md` and the `Changed:` paragraph of each ported file. The module is
+`#[doc(hidden)]`; the public API is `YpirSp` and its wire types, re-exported at the crate root.
+
+**Stateless model (P9).** YPIR's query `a`-polynomials are the fixed public matrix `A` (the server precomputes `A^T DB`:
+the "silent preprocessing"), so a client that kept one secret would give the server fresh samples of one RLWE instance with
+a fixed `A` and the same `s` on every query, and averaging the coordinates that carry no message shrinks the noise like
+`1 / sqrt(Q)`: after about 2^10 queries the instance is far below 128 bits. The reference therefore draws a **fresh secret
+and fresh packing keys in every query**, and so does `YpirSp`, all from the query `rng`. `ClientPriv` is `()`; the secret
+lives in the `YpirSpState` until `recover` (wiped on drop; its `d` words are not counted in `client_resident`); `client_init` is supported and does nothing. The keys travel in
+the query and **count in `Sizes.query`**, as the paper's upload counts them. `Public` (the shape, `kappa`, the ring degree and
+two 32-byte public seeds) and `ServerDb` (the digit matrix and the offline tables) are pure functions of `(config, db,
+ctx.seed())`: the seeds of the query `a`-polynomials and of the keys' `a`-parts derive from the build seed with the labels
+`spiral/ypir-query-a` and `spiral/ypir-key-a`; the reference's fixed seeds appear only in the known-answer test and the
+phase-1 tests.
+
+**Layout (design 4.3, "tight").** A row is `c` instances of `d` columns of 14-bit digits (`p = 2^14`), `14 c d` bits. A cell of
+`w` elements is `W = w kappa` bits (element `j` at bits `[j kappa, (j + 1) kappa)`), a row holds `b = floor(14 c d / W)` cells
+back to back as one bit stream cut into digits, a cell may straddle digits, rows are padded with zero rows to a multiple of
+`d`. Cell `i` is row `i / b`, slot `i % b` (arrangement `rows = ceil(N / b)`, lanes `b`, width `w`); the answer is the whole
+row and the client reads the slot. `kappa` is a constructor parameter (`YpirSp::new(kappa)`, `1..=16`); a cell wider than the
+widest row (`14 d * 4096` bits) is a `ShapeMismatch`. `layout::choose_layout` picks `c` to minimise `query + answer` bytes
+among the `c` whose server fits the allocation ceiling (`Limits`, 8 GiB by default; 4 to 8 instances for `N = 10^6` cells of
+256 bytes).
+
+**Sizes** (payload bytes, each asserted against the real wire payload or buffer in `tests/ypir_pir.rs`; `rho` padded rows, `c`
+instances, ring degree `d`, `t = 3` key digits):
+
+| size | formula | `d = 2048`, `c = 4`, `rho = 18432` |
+|---|---|---|
+| query | `7 (rho + log2(d) t d)` (`rho` words below `q`, then the keys, 7 bytes a word) plus 8 bytes of framing | 129,024 + 473,088 = 602,112 |
+| answer | `6 c d` (one modulus-switched ciphertext of `d (28 + 20)` bits per instance) plus 4 bytes of framing | 49,152 |
+| public | 84 (`kappa`, `log2 d`, cells, width, two seeds) | 84 |
+| hint, upload, partial | 0 | 0 |
+| client resident | 0: bytes held by `ClientPriv`, which is `()`; the per-query secret (`d` words) is query state, as FrodoPIR's | 0 |
+| server resident | `2 rho c d` (the `u16` digit matrix) + `c ((d - 1) t d 8 + 4 d 8 + log2(d) d 8)` (the CDKS tables of `d - 1` nodes, the public part of the packed ciphertext, the automorphism tables) + the constants and the fake keys | about 302 MB + 403 MB |
+
+The keys (473,088 bytes at `d = 2048`) are the floor of the query and do not depend on `N`; the whole row comes back, so an
+answer holds `b` cells and the response rate is `3584 / 12288` per ciphertext. The plan is analytic (`plan(shape)` equals
+`plan_for(pp)`, law I4, and allocates nothing).
+
+**Bound** (`bounds.paper`, label `ypir-sp`): Theorem 3.3 of the paper as `noise_analysis.rs` writes it, for the ring pass of
+the SimplePIR variant, with **the gadget digit of the code** (`2^19`, `gadget::get_bits_per`) instead of the reference's
+`ceil(2^(ceil(log2 q) / t)) = 2^18.67` (the dominant key-switching term scales with the square of the digit), and with
+`sigma^2` **doubled** (`noise::NOISE_MARGIN`): the measured noise of the packed response is 0.71 to 1.46 times the formula
+with the code's digit (the 33 key polynomials' noise is fixed within a query, so one query's variance is not the formula's
+average; `tests/ypir_noise.rs`), the formula being a subgaussian parameter and not an upper bound on the realised variance.
+The factor 2 is the study's gate G2 and the tolerance of the noise test. The result is `log2 delta = -56.3` per coefficient
+at `d = 2048` (the formula alone: `-113.6`), union-bounded over the `ceil(W / 14) + 1` digits one cell reads: **`-49.1` for
+256-byte cells and `-47.1` for 1024-byte cells at `N = 10^6`**, below the `-40` gate. The first pass (`rho p^2 sigma^2 / 4`)
+is negligible even at `rho = 2^29`. No `alt` form.
+
+### 128-bit parameters of YPIR+SP (P10, P16)
+
+**The lattice** is one constant, `ypir::params::YPIR_LATTICE`: ring degree `d = 2048`, `q = 268369921 * 249561089` (both
+primes `= 1 mod 8192`, `q = 1 mod 2^16`), error width `6.4 sqrt(2 pi) = 16.042421` (std 6.4), `p = 2^14`, `t = 3` key digits
+of 19 bits, `q'_1 = 2^20`, `q'_2 = 268369921`: **every constant of the reference**. The one change is the secret: **the
+paper's discrete Gaussian of the error's width (Sec. 3 and 4, "the secret is sampled from the error distribution")**,
+drawn by the crate's constant-time Gaussian sampler from the query rng, **in place of the reference code's sparse ternary
+secret** (256 `+1`, 256 `-1`; `spiral-rs` `client.rs:13`), a deliberate deviation from the reference *code* to follow the
+*paper*. Why: the sparse secret is 121.35 bits by the full lattice estimator, below the yardstick; the Gaussian secret is
+**131.50 bits** (`docs/security/`, set `ypir_sp`; minimum `bdd` 131.50, `bdd_hybrid` 131.52, `usvp` 132.56, `dual_hybrid`
+134.48, `dual` 134.52, `bdd_mitm_hybrid` 241.75, `bkw` `2^524.1`, `arora-gb` no finite cost; the same at the finite
+`m = rho + 11 * 3 * 2048` of the workloads; study `reports/Y2a-ypir-params.md`). `PirInfo.security` is
+`Some(128, "RLWE d=2048 Gaussian secret, lattice-estimator 7d59f86 full (MATZOV) 131.5 bits (D145)")` for the reference ring;
+the claim is the yardstick, the estimate is in the assumption. Not modelled: the circular-security assumption of the packing
+keys (paper Thm 3.4), the ring structure, side channels. `YpirSp::tiny()` and `YpirSp::with_ring_degree` run the same code
+on rings of degree 64 to 4096 for the conformance suite and the layout tests: **no claim, not a deployment set** (`security`
+is `None` off the reference degree).
+
+Changing the secret changes the measured noise by about 1.5 % (the mean ratio to the formula with the code's digit went from
+1.39 / 1.44 / 0.83 to 1.41 / 1.46 / 0.84 on the same shapes and seeds): the only term that involves `s` is the rounding of the
+first row to `q'_2` times `s`, which the formula already models with a Gaussian secret (`d s^2 / 4`), and the key-switching
+term, which dominates, does not involve it. The known-answer test of the reference packing is unchanged (its first row
+depends only on public streams).
+
+**Hardening.** `YpirSpQuery::decode` takes `u32` counts, then 7-byte words, and requires every `b` word below `q` and every
+key limb below its prime before anything is reserved from a count (the reads are bounded by the input); `answer` checks the
+counts against the instance and the keys again (`packing::check_pub_params_row_1s`); `YpirSpAnswer::decode` bounds the length
+and `recover` checks it exactly and that every first-row field is below `q'_2` (`modswitch::recover`); `YpirSpPublic::decode`
+checks `kappa` and the ring degree range. Every size is checked against `Limits` before allocating (`layout::choose_layout`,
+`YpirShape`). The secret and the noise are sampled by the same constant-time discrete Gaussian sampler (no shuffle, no rejection
+sampling). `Debug` of a state, a database or a query prints
+no key material.
+
+**What is not ported or claimed.** Standard YPIR (the DoublePIR first pass, `lwe.rs`, `matmul`, `transpose`,
+`convolution`, `bits`), the `K`-client batching and the `Measurement` plumbing of the reference; `AdditivePir` and
+`LinearAnswerPir` (the design's digit layout for them, one element of `Z_{2^kappa}` per digit, needs `setup_group` and a
+shared key group; deferred); a security claim beyond the estimator's number above; seed-compressed keys (the keys are sent as the reference counts them, 56 bits
+per NTT word). The offline tables are `c * 100,614,144` bytes at `d = 2048` (a 1 GiB database at `c = 10` has about 1 GiB of
+tables, as in the reference), and the reference's own optimisation of skipping the row-1 work of the offline packing is not
+taken.
+
+*Checks:* the external known-answer value of the reference packing test (`47649720264253743`, `src/ypir/packing_ref.rs`), the
+layers against textbook arithmetic (first pass, hint, the LWE layer alone, the automorphism tables, the bit packing for every
+`kappa`), end-to-end round trips at the reference ring and at the conformance ring for every `kappa` from 1 to 16
+(`tests/ypir_round_trip.rs`, `tests/ypir_pir.rs`), the testkit's `IndexPir` laws on `YpirSp::tiny()`
+(`tests/ypir_conformance.rs`), sanity checks of the query (`tests/ypir_smoke.rs`, not proofs), adversarial keys, queries,
+databases and responses (errors, never panics), and the noise of the recovered response against the analysis
+(`tests/ypir_noise.rs`). Heavy tests (1000 queries, `rho = 2^17`, `N = 10^6`) are `#[ignore]`.

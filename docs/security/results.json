@@ -391,6 +391,51 @@
      "beta": "756"
     }
    }
+  },
+  {
+   "name": "ypir_sp",
+   "n": 2048,
+   "q": 66974689739603969,
+   "m": "oo",
+   "src": "YPIR+SP (P16): d=2048, q=Q1, the reference's error width 16.042421 (std 6.4) and the PAPER's secret, the same discrete Gaussian (Sec. 4.3); the reference code's sparse ternary 256/256 secret gives 121.35. Study: reports/Y2a-ypir-params.md, study/ypir/lattice/y2a-d2048_std6.4_Q1ref__*.json",
+   "attacks": {
+    "usvp": {
+     "rop": 132.55914559612964,
+     "beta": "356"
+    },
+    "bdd": {
+     "rop": 131.498428558367,
+     "beta": 351
+    },
+    "bdd_hybrid": {
+     "rop": 131.5158105828817,
+     "beta": 351
+    },
+    "bdd_mitm_hybrid": {
+     "rop": 241.75301216394243,
+     "beta": 357
+    },
+    "dual": {
+     "rop": 134.51930982374748,
+     "beta": 359
+    },
+    "dual_hybrid": {
+     "rop": 134.48188666931782,
+     "beta": "359"
+    }
+   },
+   "min": 131.498428558367,
+   "core_svp_min": 103.952,
+   "rough": {
+    "usvp": {
+     "rop": 103.952,
+     "beta": "356"
+    },
+    "dual_hybrid": {
+     "rop": 105.12000467552899,
+     "beta": "360"
+    }
+   }
   }
  ]
 }

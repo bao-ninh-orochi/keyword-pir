@@ -231,13 +231,14 @@ pub enum Flavor {
 }
 
 impl Flavor {
-    /// The flavor of a PIR catalogue id (`frodo`, `simple`, `mock`, `rms24`, `spiral`, `respire`). `rms24` answers one
-    /// cell per row, `spiral` one item per row and `respire` one record per row (tall arrangements, no linear answer),
-    /// so `auto` resolves as for `frodo`.
+    /// The flavor of a PIR catalogue id (`frodo`, `simple`, `mock`, `rms24`, `spiral`, `respire`, `ypir`). `rms24` answers
+    /// one cell per row, `spiral` one item per row, `respire` one record per row and `ypir` one bit-packed row of cells (tall
+    /// arrangements, no linear answer), so `auto` resolves as for `frodo`: `Flavor` only picks the defaults of the lane
+    /// adapters (`l0`, `rho`), and a PIR without `LinearAnswerPir` never meets a lane placement.
     #[must_use]
     pub fn from_pir_id(id: &str) -> Option<Self> {
         match id {
-            "frodo" | "rms24" | "spiral" | "respire" => Some(Flavor::Frodo),
+            "frodo" | "rms24" | "spiral" | "respire" | "ypir" => Some(Flavor::Frodo),
             "simple" | "mock" => Some(Flavor::Simple),
             _ => None,
         }

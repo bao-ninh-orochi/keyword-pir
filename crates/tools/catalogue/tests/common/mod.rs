@@ -46,11 +46,13 @@ pub fn store(m: usize, value_bytes: usize) -> VecKv {
 
 /// Tiny PIR parameters: `n = 64` keeps the toy bounds far below 2^-30. `rms24` has no LWE dimension (its defaults);
 /// `spiral` has none either: its `tiny` preset, whose bound is below 2^-60 at these sizes; `respire` has a fixed
-/// plaintext space and no `tiny` preset: its smallest one is `dev` (4096 records, below 2^-60 at these sizes).
+/// plaintext space and no `tiny` preset: its smallest one is `dev` (4096 records, below 2^-60 at these sizes). `ypir` has
+/// a `tiny` ring (degree 128): a setup of the reference ring costs about a second, the tiny one milliseconds.
 pub fn tiny_pir(r: &Registry, id: &str) -> keyword_pir_erased::DynPir {
     let p = match id {
         "spiral" => ParamMap::new().with("preset", "tiny"),
         "respire" => ParamMap::new().with("preset", "dev"),
+        "ypir" => ParamMap::new().with("kappa", 9i64).with("preset", "tiny"),
         "rms24" => ParamMap::new().with("kappa", 9i64),
         _ => ParamMap::new().with("kappa", 9i64).with("n", 64i64),
     };
