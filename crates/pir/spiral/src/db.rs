@@ -1,5 +1,5 @@
 // PORTED-FROM: interleaved-bff-pir crates/ibff-spiral/src/db.rs @ 7e440a716e416635608548d506045081bfbf953b (Apache-2.0)
-// Changed: the input is `&CellMatrix` (`u16` elements, one record per matrix row of `omega = lanes * width` elements) instead of `ibff_pir::RecordMatrix`; errors are `keyword_pir_core::Error` (`Mismatch` for the modulus, `ShapeMismatch` for the row count and the width, `TooLarge` for the allocation bound); `SpiralView::width` is `omega`. Phase 2: one doc line names `SpiralPir` instead of the phase-2 wrapper.
+// Changed: the input is `&CellMatrix` (`u16` elements, one record per matrix row of `omega = lanes * width` elements) instead of `ibff_pir::RecordMatrix`; errors are `keyword_pir_core::Error` (`Mismatch` for the modulus, `ShapeMismatch` for the row count and the width, `TooLarge` for the allocation bound); `SpiralView::width` is `omega`. Phase 2: one doc line names `SpiralPir` instead of the phase-2 wrapper. P14: the ring degree is `POLY_LEN` = `LATTICE.ring_degree` = 4096, so an item has `n^2 * 4096` coefficients (docs, the width error message and the `omega` bound comment).
 
 //! `SpiralDb` / `SpiralView` — the server's preprocessed database and the
 //! client's public view of it.
@@ -16,8 +16,8 @@
 //!   first-dimension row `⌊r / 2^ν2⌋`, fold index `r mod 2^ν2` (the index
 //!   split of the query). A matrix with fewer than `dim0 · 2^ν2` rows is
 //!   padded with zero items; more rows are an error.
-//! - **Coefficient order.** Cell `t` of a row (`t < width ≤ n² · 2048`) is
-//!   coefficient `t mod 2048` of the polynomial of trial `⌊t / 2048⌋`. A
+//! - **Coefficient order.** Cell `t` of a row (`t < width ≤ n² · 4096`) is
+//!   coefficient `t mod 4096` of the polynomial of trial `⌊t / 4096⌋`. A
 //!   decode returns the same order, so a row survives the round trip
 //!   coefficient for coefficient, and the coefficientwise sum of two rows is
 //!   the sum of their items (the position condition's premise).
@@ -27,7 +27,7 @@
 //!
 //! # Invariants
 //!
-//! - `rows ≤ params.num_items()` and `width ≤ n² · 2048`.
+//! - `rows ≤ params.num_items()` and `width ≤ n² · 4096`.
 //! - The buffer has exactly `db_words(params)` words.
 //! - The database remembers its parameter object, and the server steps
 //!   refuse a query or key built for another one.
@@ -57,7 +57,7 @@ pub struct SpiralDb {
 pub struct SpiralView {
     /// Number of records stored (the largest valid row index plus one).
     pub rows: u32,
-    /// Cells per record (`≤ n² · 2048`).
+    /// Cells per record (`≤ n² · 4096`).
     pub width: u32,
 }
 
@@ -68,7 +68,7 @@ impl SpiralDb {
     ///
     /// - [`Error::Mismatch`] if the matrix modulus is not `p`.
     /// - [`Error::ShapeMismatch`] if it has more rows than the database shape
-    ///   holds, or its row width `ω` exceeds the item capacity `n² · 2048`.
+    ///   holds, or its row width `ω` exceeds the item capacity `n² · 4096`.
     /// - [`Error::TooLarge`] if the buffer would exceed the parameter set's
     ///   limit.
     ///
@@ -93,7 +93,7 @@ impl SpiralDb {
         let item_coefficients = params.config().item_coefficients();
         if records.omega() > item_coefficients {
             return Err(Error::ShapeMismatch {
-                what: "record width (n^2 * 2048 coefficients at most)",
+                what: "record width (n^2 * ring-degree coefficients at most)",
                 expected: item_coefficients,
                 got: records.omega(),
             });
@@ -103,7 +103,7 @@ impl SpiralDb {
             .limits()
             .check("spiral database", words.saturating_mul(2))?;
 
-        // `omega <= n^2 * 2048 <= 2^15`, checked above.
+        // `omega <= n^2 * 4096 <= 2^16`, checked above.
         let (rows, width) = (records.rows(), records.omega() as u32);
         let trials = inner.n * inner.n;
         let mut data = vec![0u64; words as usize];

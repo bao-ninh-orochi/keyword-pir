@@ -81,7 +81,7 @@ pub fn check_key_bytes(cfg: &SpiralConfig, bytes: &[u8]) -> Result<()> {
 }
 
 /// Check an encoded answer of `cfg` before `Client::decode_response_raw`: exact length (`response_bytes`), every
-/// `q2_bits`-bit entry of the first row below `q2`. There is no padding: the entries fill `2048 * (n q2_bits +
+/// `q2_bits`-bit entry of the first row below `q2`. There is no padding: the entries fill `d * (n q2_bits +
 /// n^2 (kappa + 2))` bits, a multiple of 64. The entries of the other rows have `log2(4p)` bits, so every bit pattern is below their modulus `4p`.
 ///
 /// # Errors
@@ -170,7 +170,7 @@ impl Wire for SpiralPublic {
         }
         if u64::from(width) > config.item_coefficients() {
             return Err(Error::ShapeMismatch {
-                what: "cell width (n^2 * 2048 elements at most)",
+                what: "cell width (n^2 * ring-degree elements at most)",
                 expected: config.item_coefficients(),
                 got: u64::from(width),
             });
@@ -184,7 +184,7 @@ impl Wire for SpiralPublic {
     }
 }
 
-/// `qu`: a seed and one polynomial modulo `q`, `16416` bytes (`Params::query_bytes`), no framing.
+/// `qu`: a seed and one polynomial modulo `q`, `32800` bytes (`Params::query_bytes`), no framing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SpiralQuery {
     pub(crate) bytes: Vec<u8>,
@@ -282,7 +282,7 @@ mod tests {
         m[36..44].copy_from_slice(&0u64.to_le_bytes());
         assert!(SpiralPublic::from_bytes(&m).is_err());
         let mut m = b.clone();
-        m[44..48].copy_from_slice(&2049u32.to_le_bytes());
+        m[44..48].copy_from_slice(&4097u32.to_le_bytes());
         assert!(matches!(
             SpiralPublic::from_bytes(&m),
             Err(Error::ShapeMismatch { .. })

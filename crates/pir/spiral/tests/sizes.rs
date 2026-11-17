@@ -33,7 +33,8 @@ fn setup(
 #[test]
 fn every_size_equals_the_real_buffer_or_wire_length() {
     let pir = SpiralPir::tiny();
-    for (cells, width) in [(1u64, 3u32), (683, 3), (4097, 3), (300, 8)] {
+    // 1, 2 and 7 items of 4096 coefficients (Lambda = 1365 cells of 3 elements), and 1 item of 512 cells of 8.
+    for (cells, width) in [(1u64, 3u32), (1366, 3), (8191, 3), (300, 8)] {
         let (mut s, _) = setup(&pir, cells, width, 1, 2);
         let plan = pir.plan_for(&s.public).unwrap();
         let (q, st) = pir
@@ -105,7 +106,8 @@ fn the_named_sets_plan_the_upload_the_vendored_source_computes() {
 fn the_upload_survives_the_wire_and_answers_the_same() {
     use keyword_pir_spiral::SpiralConfig;
     let pir = SpiralPir::tiny();
-    let (mut s, _) = setup(&pir, 683, 3, 7, 8);
+    // 1366 cells of 3 elements: 2 items, so the shape is `dim0 = 1`, `nu2 = 1`.
+    let (mut s, _) = setup(&pir, 1366, 3, 7, 8);
     let upload = s.server.upload_bytes();
     let plan = pir.plan_for(&s.public).unwrap();
     let cfg = SpiralConfig {
@@ -124,7 +126,7 @@ fn the_upload_survives_the_wire_and_answers_the_same() {
         .query(
             &s.public,
             &mut s.client,
-            700,
+            1400,
             &mut ChaCha20Rng::seed_from_u64(9),
         )
         .unwrap();

@@ -7,15 +7,15 @@
 //! `d` cells sit at equal coefficient positions (position condition).
 //!
 //! Technique: the development parameters of the interleaved-bff-pir preset `dev-spiral-l256-d3` (`n = 2`, `κ = 5`,
-//! `merge` shape `dim0 = 128`, `ν2 = 1`: 256 items of `n²·2048 = 8192`
-//! coefficients), fixed seeds, random databases filled to the item width
-//! `Λ·w = 8037`. Hard equalities: for many random index tuples at `d = 3`
+//! `merge` shape `dim0 = 128`, `ν2 = 1`: 256 items of `n²·4096 = 16384`
+//! coefficients at the crate's ring degree, `d = 4096`), fixed seeds, random databases filled to the width
+//! `Λ·w = 8037` of the preset at `d = 2048` (half an item here). Hard equalities: for many random index tuples at `d = 3`
 //! and `d = 4` the merged answer decodes to `Σ_j row_j mod p` at *every*
 //! coefficient; `recover_each` returns each row; one key and one public-
 //! parameter set serve all databases; the merged answer is exactly one
-//! answer long. The estimator's `2^-40` bound at these parameters is checked
-//! in `presets.rs`; here the margin is so large (`≈ 2^-180`) that any decode
-//! error would be a bug, not noise.
+//! answer long. The failure bound of the `Rust` estimator at these parameters is `≈ 2^-378` at
+//! `d = 4` (the exact gadget digit, `d = 4096`; `noise::log2_failure`): any decode error would be a bug, not
+//! noise.
 
 mod common;
 
@@ -43,7 +43,7 @@ const DEV_MERGE: SpiralConfig = SpiralConfig {
     q2_bits: 19,
 };
 
-/// `Λ · w = 19 · 423` cells of the preset's record.
+/// `Λ · w = 19 · 423` cells of the preset's record (half an item at `d = 4096`).
 const WIDTH: u32 = 8037;
 
 struct Setup {
@@ -200,10 +200,10 @@ fn setup_rejects_records_that_do_not_fit_the_parameter_set() {
     assert!(matches!(bad(mk(6, 2, 3)), Error::Mismatch { .. }));
     // More rows than `dim0 * 2^nu2`.
     assert!(matches!(bad(mk(5, 257, 3)), Error::ShapeMismatch { .. }));
-    // A row wider than an item (`n^2 * 2048`).
-    assert!(matches!(bad(mk(5, 2, 8193)), Error::ShapeMismatch { .. }));
+    // A row wider than an item (`n^2 * 4096`).
+    assert!(matches!(bad(mk(5, 2, 16385)), Error::ShapeMismatch { .. }));
     // Fewer rows than the shape holds is fine (zero items are added).
-    assert!(SpiralDb::from_records(&params, &mk(5, 5, 8192)).is_ok());
+    assert!(SpiralDb::from_records(&params, &mk(5, 5, 16384)).is_ok());
 }
 
 /// `ϱ = q mod p` (the deterministic error of one wrap of `Δ·Σ m_j` past `q`)

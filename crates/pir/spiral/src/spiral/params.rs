@@ -1,5 +1,5 @@
 // PORTED-FROM: interleaved-bff-pir crates/ibff-spiral/src/spiral/params.rs @ 7e440a716e416635608548d506045081bfbf953b (MIT, Copyright (c) 2023, Blyss Inc.)
-// Changed: comment only: the `ibff_spiral` paths of the kept header below are `keyword_pir_spiral` here; the body is unchanged.
+// Changed: the `ibff_spiral` paths of the kept header below are `keyword_pir_spiral` here. P14 (ring degree 4096): `Q2_VALUES` is the table of the largest prime below `2^bits` that is `1 mod 8192` (the upstream table has four entries that are not, so `Client::init` panicked), `MIN_Q2_BITS` is 16 (no such prime below `2^16`) and the new `MAX_Q2_BITS` is 30 (the u32 NTT; the table loses the sizes 31..36, which `Client::init` cannot run); the rest of the body is unchanged.
 // PORTED-FROM: blyssprivacy/sdk lib/spiral-rs/src/params.rs @ fdb7206 (MIT, Copyright (c) 2023, Blyss Inc.)
 // Changed:
 //  - `crate::` paths become `crate::spiral::` (the vendored modules live under
@@ -23,45 +23,25 @@ use crate::spiral::{arith::*, client::SEED_LENGTH, ntt::*, number_theory::*, pol
 
 pub const MAX_MODULI: usize = 4;
 
-pub static MIN_Q2_BITS: u64 = 14;
-pub static Q2_VALUES: [u64; 37] = [
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    12289,
-    12289,
-    61441,
-    65537,
-    65537,
-    520193,
-    786433,
-    786433,
-    3604481,
-    7340033,
-    16515073,
-    33292289,
-    67043329,
-    132120577,
-    268369921,
-    469762049,
-    1073479681,
-    2013265921,
-    4293918721,
-    8588886017,
-    17175674881,
-    34359214081,
-    68718428161,
+/// Smallest `q2_bits` with a response modulus: a prime `q2 = 1 mod 2d` below `2^bits` exists from 16 bits on at
+/// `d = 4096` (`2d = 8192`; there is none below `2^16`).
+pub static MIN_Q2_BITS: u64 = 16;
+/// Largest `q2_bits` the vendored NTT supports: its lazy butterflies keep residues below `4 q2` in a `u32`
+/// (`ntt_forward`: `two_times_modulus_small`), so `q2 < 2^30`; at 31 bits the first multiplication overflows, from
+/// 33 bits `q2` does not fit a `u32` (`build_ntt_tables`). This holds at any ring degree.
+pub const MAX_Q2_BITS: u64 = 30;
+
+/// The response modulus `q2` of each bit size: **the largest prime below `2^bits` that is `1 mod 8192`**, the
+/// condition for a negacyclic NTT of degree `d = 4096` (`ntt::build_ntt_tables` needs a primitive `2d`-th root of
+/// unity modulo `q2`); `0` where there is none (below 16 bits). The rule is checked by
+/// `tests/q2_table.rs`, which recomputes every entry. Upstream's table (`blyssprivacy/sdk` `lib/spiral-rs`
+/// `params.rs`) holds primes `= 1 mod 4096` chosen by another rule, four of which (12289, 12289, 61441, 520193 for
+/// 14, 15, 16 and 19 bits) are `4097 mod 8192`, so `Client::init` panicked at `d = 4096`; it also lists sizes 31 to
+/// 36, which the NTT cannot run.
+pub static Q2_VALUES: [u64; MAX_Q2_BITS as usize + 1] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 40961, 114689, 188417, 417793, 1032193,
+    2056193, 4169729, 8380417, 16760833, 33538049, 67084289, 134176769, 268369921, 536813569,
+    1073692673,
 ];
 
 /// The data of a parameter set. Held behind [`Params`], a cheap-to-clone

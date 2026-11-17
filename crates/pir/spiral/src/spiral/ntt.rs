@@ -1,6 +1,9 @@
 // PORTED-FROM: interleaved-bff-pir crates/ibff-spiral/src/spiral/ntt.rs @ 7e440a716e416635608548d506045081bfbf953b (MIT, Copyright (c) 2023, Blyss Inc.)
 // Changed: rand 0.10 / rand_core 0.10 in the tests only: `keyword_pir_core::rand_core::Rng`, `rng.next_u64()` for
-// `rng.random()` (the same stream); the body outside the tests is unchanged.
+// `rng.random()` (the same stream); the body outside the tests is unchanged. P14: the tests `ntt_forward_correct` and
+// `ntt_inverse_correct` take the buffer size and the second-residue offset from `params.poly_len` instead of the
+// literal 2048 (the crate's ring degree is 4096, `params::LATTICE`); `build_ntt_tables_correct` stays at 2048 explicitly
+// (a table checksum of the shipped ring, which the vendored code still supports).
 // PORTED-FROM: blyssprivacy/sdk lib/spiral-rs/src/ntt.rs @ fdb7206 (MIT, Copyright (c) 2023, Blyss Inc.)
 // Changed:
 //  - `crate::` paths become `crate::spiral::` (the vendored modules live under
@@ -203,26 +206,28 @@ mod test {
     #[test]
     fn ntt_forward_correct() {
         let params = get_params();
-        let mut v1 = vec![0u64; 2 * 2048];
+        let d = params.poly_len;
+        let mut v1 = vec![0u64; 2 * d];
         v1[0] = 100;
-        v1[2048] = 100;
+        v1[d] = 100;
         ntt_forward(&params, v1.as_mut_slice());
         assert_eq!(v1[50], 100);
-        assert_eq!(v1[2048 + 50], 100);
+        assert_eq!(v1[d + 50], 100);
     }
 
     #[test]
     fn ntt_inverse_correct() {
         let params = get_params();
-        let mut v1 = vec![0u64; 2 * 2048];
+        let d = params.poly_len;
+        let mut v1 = vec![0u64; 2 * d];
         for i in 0..v1.len() {
             v1[i] = 100;
         }
         ntt_inverse(&params, v1.as_mut_slice());
         assert_eq!(v1[0], 100);
-        assert_eq!(v1[2048], 100);
+        assert_eq!(v1[d], 100);
         assert_eq!(v1[50], 0);
-        assert_eq!(v1[2048 + 50], 0);
+        assert_eq!(v1[d + 50], 0);
     }
 
     #[test]

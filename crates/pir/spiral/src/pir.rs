@@ -9,7 +9,7 @@
 use keyword_pir_core::rand_core::CryptoRng;
 use keyword_pir_core::{
     BoundForm, BuildCtx, Caps, CellArray, DbShape, Error, IndexPir, Limits, Log2Prob, PirBounds,
-    PirInfo, PirSetup, PlainSpace, Plan, Profile, Result, Sizes, Work,
+    PirInfo, PirSetup, PlainSpace, Plan, Profile, Result, SecurityClaim, Sizes, Work,
 };
 
 use crate::db::SpiralDb;
@@ -25,7 +25,7 @@ use crate::wire::{PUBLIC_BYTES, SpiralAnswer, SpiralPublic, SpiralQuery, check_a
 pub const SALT_LABEL: &str = "spiral/salt";
 
 /// Label of the bound `Plan.bounds.paper`: the paper-conservative estimator of `noise.rs` (`Model::Paper`: the
-/// factor `d = 2048` restored in the key-switching terms, the GSW term scaled by `d * (5 sigma)^2`).
+/// factor `d = 4096` restored in the key-switching terms, the GSW term scaled by `d * (5 sigma)^2`).
 pub const PAPER_BOUND_LABEL: &str = "spiral-paper";
 
 /// Label of the bound `Plan.bounds.alt`: the vendored Rust estimator with the `x32` allowance on the pre-switch
@@ -33,7 +33,7 @@ pub const PAPER_BOUND_LABEL: &str = "spiral-paper";
 pub const RUST_BOUND_LABEL: &str = "spiral-rust-x32";
 
 /// Spiral over `Z_{2^kappa}` for a template configuration. A cell of `w` elements is one of the
-/// `Lambda = floor(n^2 * 2048 / w)` slots of a Spiral item; see [`layout`](crate::layout).
+/// `Lambda = floor(n^2 * 4096 / w)` slots of a Spiral item; see [`layout`](crate::layout).
 ///
 /// The template's `dim0` is the largest first dimension and its `nu2` the fold dimension of a large database;
 /// a database of `N` cells gets `items = ceil(N / Lambda)` items, `nu2 = min(nu2, ceil(log2 items))` and
@@ -61,8 +61,8 @@ impl SpiralPir {
         })
     }
 
-    /// The smallest set the conformance suites use: `n = 1`, `kappa = 8`, gadgets 8/4/8/28, `q2` of 20 bits,
-    /// databases of up to `128 * 4` items. The paper-conservative failure bound is below `2^-100` at every
+    /// The smallest set the conformance suites use: `n = 1`, `kappa = 8`, gadgets 15/3/7/15, `q2` of 22 bits,
+    /// databases of up to `128 * 4` items. Both failure bounds are below `2^-60` at every
     /// shape it serves (`tests/bounds.rs` pins the values). **Not a deployment set.**
     #[must_use]
     pub fn tiny() -> Self {
@@ -237,8 +237,13 @@ impl IndexPir for SpiralPir {
             caps: Caps::HINTLESS.union(Caps::CLIENT_KEYS),
             servers: 1,
             profile: Profile::Reference,
-            // Pending the security ruling P10: no claim is made for the vendored parameters.
-            security: None,
+            // P10 and P14: the lattice of every configuration is `params::LATTICE` (d = 4096), 244.8 bits by the full
+            // lattice estimator, above the 128 of the yardstick (`reports/S0-security.md` 5.1, row
+            // `v_sp_ii_d4096_sp256`). The claim is the yardstick, not the estimate.
+            security: Some(SecurityClaim {
+                bits: 128.0,
+                assumption: "RLWE d=4096, lattice-estimator 7d59f86 full (MATZOV) 244.8 bits (P10)",
+            }),
         }
     }
 
